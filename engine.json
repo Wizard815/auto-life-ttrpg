@@ -1,5 +1,5 @@
 {
-	"_read_me": "The Auto-Life engine this kit runs on. tools/get_engine.sh fetches exactly this commit. 1c47e88 = auto-life main (2026-12-10): the engine hooks, the gate fixes, hidden places, weather, terrain.",
+	"_read_me": "The Auto-Life engine this kit runs on. tools/get_engine.sh fetches exactly this commit. 0da2915 = auto-life main (2026-12-10): engine hooks, gate fixes, hidden places, weather, terrain, dungeons v2, the save/load fix. Move it with tools/check_upstream.sh --repin.",
 	"repo": "https://github.com/Wizard815/auto-life.git",
-	"commit": "1c47e884ee54a29cd21e1975b2f937ba1710199e"
+	"commit": "0da291503fe54e6b1b597233b3168376897de7a3"
 }
