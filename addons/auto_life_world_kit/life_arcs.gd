@@ -33,6 +33,12 @@ extends LifeModule
 ## Plans in motion: in_motion { step } marks the first steps as already done when the world starts.
 ## Clues: a done beat with a "clue" puts that line in the talk where it happened (event "arc_clue"), so players can
 ## find a secret plot by what the world says.
+## Storylets (Façade, Old World): a beat can list "options", different ways the moment can come, each with
+## requires (conditions that must hold), its own roles, do, text, clue, gist, and weight / priority. On its day the
+## beat takes an option the world allows: options whose people are all there first, then the highest priority, then a
+## weighted pick with the arc's own dice. With none allowed it waits its window, then echoes or is turned. A beat's
+## "gist" is the story point it reached; a later beat's requires can test { gist: g }, so arcs link through what
+## happened, not through a fixed tree. requires also takes { dead: id } and { not: condition }.
 ## Protection while it matters: a beat's "protect": [roles] keeps whoever fills those roles from dying by the
 ## world's hand (battle, illness, old age, a happening) while the beat waits; players can still kill them (as_player
 ## or ctx by_player), and the beat then reroutes. Once the beat is resolved the protection ends.
@@ -226,6 +232,7 @@ func complete(arc_id: String, beat_id: String, deed := 1.0, by := "") -> void:
 	r.state = "by_players"
 	r.done_day = w.day()
 	var b := beat(arc_id, beat_id)
+	r.gist = str(b.get("gist", ""))
 	w.event("arc_beat", b.get("place", ""), b.get("text", beat_id), _meta(arc_id, { "beat": beat_id, "by": by, "major": tier(arc_id, beat_id, "importance") >= 6 },
 		"%s did it" % (_name(by) if by != "" else "the players")))
 	_clue(arc_id, b)
@@ -506,6 +513,20 @@ func _come(a: Dictionary, b: Dictionary, r: Dictionary, due: int) -> void:
 	if float(r.hold) < _r("threshold", 0.5):
 		_turn(a.id, b, r, true)
 		return
+	var way := ""
+	if b.has("options"):
+		var opt := _pick_option(a, b)
+		if opt.is_empty():
+			if w.day() < due + int(b.get("window_days", 0)):
+				return  # no way the world allows yet: wait inside the window
+			if b.has("echo"):
+				_echo(a.id, b, r)
+			else:
+				_turn(a.id, b, r, false)
+			return
+		r.option = opt.id
+		way = _way_text(a.id, b, opt)
+		b = _with_option(b, opt)
 	var filled := {}
 	var stand := {}
 	for role: String in _roles(a, b):
@@ -532,8 +553,8 @@ func _come(a: Dictionary, b: Dictionary, r: Dictionary, due: int) -> void:
 	if stand.is_empty():
 		r.state = "done"
 		var doers := _people(filled)
-		w.event("arc_beat", _place(b, filled), text, _meta(a.id, { "beat": b.id, "major": tier(a.id, b.id, "importance") >= 6 },
-			"it was meant to be (fate %d)%s" % [tier(a.id, b.id, "fate"), (" and " + doers + " saw it through") if doers != "" else ""]))
+		w.event("arc_beat", _place(b, filled), text, _meta(a.id, { "beat": b.id, "option": r.get("option", ""), "major": tier(a.id, b.id, "importance") >= 6 },
+			"it was meant to be (fate %d)%s%s" % [tier(a.id, b.id, "fate"), (" and " + doers + " saw it through") if doers != "" else "", way]))
 	else:
 		r.state = "rerouted"
 		var why := []
@@ -542,8 +563,9 @@ func _come(a: Dictionary, b: Dictionary, r: Dictionary, due: int) -> void:
 			var spec: Dictionary = roles[role]
 			var gone: String = _name(str(spec.agent)) if spec.has("agent") else "the %s" % role
 			why.append("%s was gone, so %s stood in" % [gone, _name(stand[role])])
-		w.event("arc_rerouted", _place(b, filled), text, _meta(a.id, { "beat": b.id, "stand_ins": stand, "major": tier(a.id, b.id, "importance") >= 6 },
-			"; ".join(why)))
+		w.event("arc_rerouted", _place(b, filled), text, _meta(a.id, { "beat": b.id, "option": r.get("option", ""), "stand_ins": stand, "major": tier(a.id, b.id, "importance") >= 6 },
+			"; ".join(why) + way))
+	r.gist = str(b.get("gist", ""))
 	_clue(a.id, b)
 	arc_changed.emit(a.id, b.id, r.state)
 
@@ -552,6 +574,7 @@ func _echo(arc_id: String, b: Dictionary, r: Dictionary) -> void:
 	r.state = "echoed"
 	r.done_day = w.day()
 	var e: Dictionary = b.echo
+	r.gist = str(e.get("gist", ""))
 	_run(arc_id, b, e.get("do", []), {})
 	w.event("arc_echo", b.get("place", ""), e.get("text", "an echo of what was meant: %s" % b.get("text", b.id)),
 		_meta(arc_id, { "beat": b.id, "major": tier(arc_id, b.id, "importance") >= 6 }, "nobody could do it in time, so only an echo of it came"))
@@ -599,6 +622,92 @@ func _clue(arc_id: String, b: Dictionary) -> void:
 	if b.has("clue"):
 		w.event("arc_clue", b.get("place", ""), b.clue, { "arc": arc_id, "beat": b.id, "heat": tier(arc_id, b.id, "importance") / 10.0,
 			"vis": ["all"], "because": "something happened here" })
+
+
+# --- Storylets: options, requires, gists ----------------------------------------------------------------------
+
+## The option a beat takes now: among those whose requires hold, the ones whose people are all there come first; then
+## the highest priority; then a weighted pick with the arc's own dice. {} when the world allows none of them.
+func _pick_option(a: Dictionary, b: Dictionary) -> Dictionary:
+	var allowed := []
+	var ready := []
+	for o: Dictionary in b.options:
+		var bo := _with_option(b, o)
+		if not requires(a.id, bo, o.get("requires", [])):
+			continue
+		allowed.append(o)
+		var roles := _roles(a, bo)
+		if roles.keys().all(func(role): return _fill(roles[role]) != ""):
+			ready.append(o)
+	var pool := ready if not ready.is_empty() else allowed
+	if pool.is_empty():
+		return {}
+	var top := -INF
+	for o: Dictionary in pool:
+		top = maxf(top, float(o.get("priority", 0)))
+	pool = pool.filter(func(o): return float(o.get("priority", 0)) == top)
+	var total := 0.0
+	for o: Dictionary in pool:
+		total += maxf(0.0, float(o.get("weight", 1.0)))
+	var pick := _roll(a.id, b.id, w.day()) * total
+	for o: Dictionary in pool:
+		pick -= maxf(0.0, float(o.get("weight", 1.0)))
+		if pick < 0.0:
+			return o
+	return pool.back()
+
+
+## The beat as this option tells it: the option's fields over the beat's, its roles added to the beat's.
+func _with_option(b: Dictionary, o: Dictionary) -> Dictionary:
+	var out := b.duplicate()
+	out.erase("options")
+	for k: String in o:
+		if k in ["id", "requires", "weight", "priority"]:
+			continue
+		if k == "roles":
+			var roles: Dictionary = b.get("roles", {}).duplicate()
+			for role: String in o.roles:
+				roles[role] = o.roles[role]
+			out.roles = roles
+		else:
+			out[k] = o[k]
+	return out
+
+
+func _way_text(arc_id: String, b: Dictionary, o: Dictionary) -> String:
+	var conds := []
+	for c: Dictionary in o.get("requires", []):
+		conds.append(_cond_text(_bind(arc_id, _with_option(b, o), c)))
+	return "; it came this way (%s)%s" % [o.id, (" because " + ", ".join(conds)) if not conds.is_empty() else ""]
+
+
+## Do these conditions hold? The engine's fate conditions (alive, holds, lord, agent_alive, at_war, at_peace, has_law,
+## "$role" allowed), plus { gist: g } (some beat reached that story point), { dead: id }, and { not: condition }.
+func requires(arc_id: String, b: Dictionary, conds: Array) -> bool:
+	for c: Dictionary in conds:
+		if not _holds_cond(arc_id, b, c):
+			return false
+	return true
+
+
+func _holds_cond(arc_id: String, b: Dictionary, c: Dictionary) -> bool:
+	if c.has("not"):
+		return not _holds_cond(arc_id, b, c.not)
+	var bound := _bind(arc_id, b, c)
+	if bound.has("gist"):
+		return reached(str(bound.gist))
+	if bound.has("dead"):
+		return not w.agents.alive(str(bound.dead))
+	return w.fate.rests(bound)
+
+
+## Has any beat (in any arc) reached this story point?
+func reached(gist: String) -> bool:
+	for arc_id: String in s.get("arcs", {}):
+		for id: String in s.arcs[arc_id].beats:
+			if str(s.arcs[arc_id].beats[id].get("gist", "")) == gist:
+				return true
+	return false
 
 
 # --- Because and who may know (the shared event keys: vis, because) ---------------------------------------------

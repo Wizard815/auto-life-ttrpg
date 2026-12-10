@@ -48,6 +48,7 @@ func _init() -> void:
 	_drivers()
 	_protect()
 	_because()
+	_storylets()
 	_lore_run()
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
@@ -307,6 +308,38 @@ func _because() -> void:
 	for e: Dictionary in ev:
 		if str(e.kind) in ["arc_beat", "arc_rerouted", "arc_echo", "fate_turned", "omen", "arc_clue"]:
 			check(e.has("vis") and e.has("because") and str(e.because) != "", "every kit event carries vis and because (%s)" % e.kind)
+
+
+func _storylets() -> void:
+	var arcs := [
+		{ "id": "feud", "beats": [{ "id": "end", "day": 5, "options": [
+			{ "id": "treaty", "requires": [{ "at_peace": ["crown", "rebels"] }], "text": "a treaty is signed", "gist": "feud_over" },
+			{ "id": "duel", "requires": [{ "at_war": ["crown", "rebels"] }], "roles": { "champion": { "agent": "captain" } },
+				"text": "{champion} fights a duel to end it", "gist": "feud_over" } ] }] },
+		{ "id": "ready", "beats": [{ "id": "b", "day": 5, "options": [
+			{ "id": "jarl_speaks", "roles": { "who": { "agent": "jarl" } }, "text": "the jarl speaks", "priority": 1 },
+			{ "id": "captain_speaks", "roles": { "who": { "agent": "captain" } }, "text": "the captain speaks" } ] }] },
+		{ "id": "after", "beats": [{ "id": "b", "day": 8, "options": [
+			{ "id": "usurp", "requires": [{ "gist": "feud_over" }, { "dead": "jarl" }], "priority": 2, "text": "a usurper rises" },
+			{ "id": "quiet", "requires": [{ "not": { "gist": "feud_over" } }], "text": "all is quiet" } ] }] },
+		{ "id": "none", "beats": [{ "id": "b", "day": 5, "window_days": 3, "options": [
+			{ "id": "x", "requires": [{ "dead": "king" }], "text": "the king's funeral" } ] }] }]
+	var w := world(arcs)
+	var ev := kinds(w)
+	var lt: LifeArcs = w.module("arcs")
+	w.agents.kill("jarl", "test")
+	w.advance_days(6)
+	check(lt.record("feud", "end").option == "duel", "the option the world allows is taken (at war: a duel, not a treaty)")
+	var e: Dictionary = of(ev, "arc_beat").filter(func(x): return x.arc == "feud")[0]
+	check(str(e.text).contains(w.agents.agent("captain").name) and str(e.because).contains("duel"), "it is told as that option, and says why: %s" % e.because)
+	check(lt.record("ready", "b").option == "captain_speaks", "an option whose people are all there beats a higher-priority one that needs a stand-in")
+	check(lt.reached("feud_over"), "a beat records the story point it reached")
+	w.advance_days(4)
+	check(lt.record("after", "b").option == "usurp", "a later beat branches on what happened (a gist, a death)")
+	check(lt.state("none", "b") == "turned", "when the world allows no option, it waits its window, then is turned")
+	var w2 := world([arcs[2]])
+	w2.advance_days(10)
+	check((w2.module("arcs") as LifeArcs).record("after", "b").option == "quiet", "with no feud ended, the quiet option: %s" % (w2.module("arcs") as LifeArcs).record("after", "b").get("option", ""))
 
 
 ## On the busy continent: a fate-10 war between two realms at peace comes on its day in every seed, with stand-ins
