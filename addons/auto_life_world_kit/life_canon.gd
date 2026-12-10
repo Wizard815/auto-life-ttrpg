@@ -19,6 +19,10 @@ extends LifeModule
 ## f (either side, the one acting, or the law's faction), tags [..] (any of a happening's tags), ids [..] (happening
 ## ids), law, place, agent, forced (true for a law forced by history or fate).
 ## Protected "against" defaults: a person against death, a place against ruin.
+## Protected "while": { arc, beat } makes a protection last only while that arc beat waits (or, with no beat, while any
+## beat of the arc waits): when its part in the story is over, the person is mortal again (Oblivion's lesson: a
+## protection that never ends breaks other stories). Needs the arcs feature; without it the protection always holds
+## and the kit report warns.
 ## Modes (owner L46, L47): law never breaks. fate_bound holds in fate_bound_hold of worlds (0.99): the roll is made
 ## once per world, protection and act, not on every try, so a world that tries every day doesn't wear it down. It gives
 ## way to players. players_only never happens by the world's own hand, only by players.
@@ -152,6 +156,8 @@ func _match(rule: Dictionary, action: String, ctx: Dictionary) -> bool:
 
 
 func _protects(p: Dictionary, action: String, ctx: Dictionary) -> bool:
+	if p.has("while") and not _while_waits(p.while):
+		return false
 	if p.has("who"):
 		if not (p.get("against", ["death"]) as Array).has(action):
 			return false
@@ -161,6 +167,26 @@ func _protects(p: Dictionary, action: String, ctx: Dictionary) -> bool:
 			return false
 		return str(ctx.get("place", ctx.get("town", ""))) == str(p.place)
 	return false
+
+
+func _while_waits(c) -> bool:
+	var arcs := w.module("arcs")
+	if arcs == null or not (c is Dictionary):
+		return true
+	var st: Dictionary = s.get("arcs", {}).get(str(c.get("arc", "")), {})
+	if st.is_empty():
+		return false
+	if c.has("beat"):
+		return str(st.beats.get(str(c.beat), {}).get("state", "")) == "waiting"
+	for id: String in st.beats:
+		if st.beats[id].state == "waiting":
+			return true
+	return false
+
+
+## True while a player's act is being done (as_player): other gates (arc protections) use it too.
+func acting_player() -> bool:
+	return _player > 0
 
 
 ## Does a fate-bound protection hold in this world? One roll per world seed, protection and act (not per day or per
@@ -248,4 +274,6 @@ func _check_rules() -> Array:
 		for a in p.get("against", []):
 			if not ACTIONS.has(str(a)):
 				out.append("unknown action '%s' in a protection" % a)
+		if p.has("while") and not w.data.has("arcs"):
+			out.append("a protection lasts 'while' an arc waits, but this world has no arcs: it always holds")
 	return out

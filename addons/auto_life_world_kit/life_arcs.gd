@@ -33,6 +33,9 @@ extends LifeModule
 ## Plans in motion: in_motion { step } marks the first steps as already done when the world starts.
 ## Clues: a done beat with a "clue" puts that line in the talk where it happened (event "arc_clue"), so players can
 ## find a secret plot by what the world says.
+## Protection while it matters: a beat's "protect": [roles] keeps whoever fills those roles from dying by the
+## world's hand (battle, illness, old age, a happening) while the beat waits; players can still kill them (as_player
+## or ctx by_player), and the beat then reroutes. Once the beat is resolved the protection ends.
 ## Drivers act on purpose: in the drive_days before a beat (default its lead_days), the people who fill its roles work
 ## toward it. They go to its place in time (the engine's own travel: no one is moved by magic), the side that starts a
 ## fated war gathers men for it (gather), they stay committed (no defecting or founding a house of their own while
@@ -78,6 +81,7 @@ func _r(id: String, default: float) -> float:
 
 func setup() -> void:
 	w.add_gate(_committed)
+	w.add_gate(_protected)
 	s.arcs = {}
 	for arc: Dictionary in _list():
 		var st := { "beats": {}, "known_by": arc.get("known_by", []).duplicate() }
@@ -441,6 +445,42 @@ func _gather_of(a: Dictionary, b: Dictionary, who: Dictionary) -> Dictionary:
 func _roll(arc_id: String, beat_id: String, day: int) -> float:
 	_rng.seed = hash([int(data.get("seed", 1)), arc_id, beat_id, day])
 	return _rng.randf()
+
+
+var _player := 0
+
+
+## Runs a player's act (as canon.as_player does): a beat's protect gives way to players.
+func as_player(act: Callable) -> void:
+	_player += 1
+	act.call()
+	_player -= 1
+
+
+## A beat's protect roles: their fillers can't die by the world's hand while it waits.
+func _protected(action: String, ctx: Dictionary) -> bool:
+	if action != "death" or not s.has("arcs"):
+		return true
+	if bool(ctx.get("by_player", false)):
+		return true
+	if _player > 0:
+		return true
+	var canon := w.module("canon")
+	if canon != null and canon.acting_player():
+		return true
+	var id := str(ctx.get("agent", ""))
+	for a: Dictionary in _list():
+		for b: Dictionary in a.get("beats", []):
+			if not b.has("protect"):
+				continue
+			var r: Dictionary = s.arcs.get(a.id, {}).get("beats", {}).get(b.id, {})
+			if r.get("state", "") != "waiting":
+				continue
+			var roles := _roles(a, b)
+			for role in b.protect:
+				if roles.has(role) and _fill(roles[role]) == id:
+					return false
+	return true
 
 
 ## Drivers stay committed: no defecting or founding a house of their own while their beat waits.

@@ -46,6 +46,7 @@ func _init() -> void:
 	_world_rules_win()
 	_save_load()
 	_drivers()
+	_protect()
 	_lore_run()
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
@@ -239,6 +240,37 @@ func _drivers() -> void:
 	var w3 := world([{ "id": "q", "roles": { "envoy": { "agent": "king" } }, "beats": [{ "id": "m", "day": 30, "place": "millbrook", "drivers": [] }] }])
 	w3.advance_days(25)
 	check(w3.agents.agent("king").at == start, "drivers: [] means nobody works toward it")
+
+
+func _protect() -> void:
+	var arcs := [{ "id": "heir", "roles": { "heir": { "agent": "reeve" } }, "beats": [
+		{ "id": "crowned", "day": 30, "protect": ["heir"], "text": "{heir} is crowned" } ] }]
+	var w := world(arcs)
+	var lt: LifeArcs = w.module("arcs")
+	w.agents.kill("reeve", "illness")
+	check(w.agents.alive("reeve"), "while the beat waits, the world can't kill whoever fills a protected role")
+	w.advance_days(31)
+	check(lt.state("heir", "crowned") == "done", "the beat happens with them")
+	w.agents.kill("reeve", "illness")
+	check(not w.agents.alive("reeve"), "once the beat is done, they are mortal again")
+	var w2 := world(arcs)
+	var lt2: LifeArcs = w2.module("arcs")
+	lt2.as_player(func() -> void: w2.agents.kill("reeve", "slain by the party"))
+	check(not w2.agents.alive("reeve"), "players can still kill them")
+	w2.advance_days(31)
+	check(lt2.state("heir", "crowned") == "rerouted", "and the beat reroutes: %s" % lt2.state("heir", "crowned"))
+	# World rules: a protection that lasts only while an arc beat waits.
+	var w3 := world([{ "id": "duel", "beats": [{ "id": "b", "day": 10 }] }],
+		{ "canon": { "protected": [{ "who": "captain", "mode": "law", "while": { "arc": "duel", "beat": "b" } }] } })
+	w3.agents.kill("captain", "test")
+	check(w3.agents.alive("captain"), "canon protection with while: holds while its beat waits")
+	w3.advance_days(12)
+	w3.agents.kill("captain", "test")
+	check(not w3.agents.alive("captain"), "and ends when the beat is done")
+	var w4 := LifeWorld.new(LifeWorld.merge_data(LifeWorld.load_json("res://tests/data/fantasy_vale.json"),
+		{ "canon": { "protected": [{ "who": "captain", "while": { "arc": "x" } }] } }))
+	var kit := LifeKit.attach(w4)
+	check(kit.report_text().contains("no arcs"), "a while-protection in a world without arcs is warned about")
 
 
 ## On the busy continent: a fate-10 war between two realms at peace comes on its day in every seed, with stand-ins
