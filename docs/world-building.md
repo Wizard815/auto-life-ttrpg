@@ -536,7 +536,7 @@ Everything the DM knows is data the sim can use. The DM never fights the sim; th
 
 
 How this uses the DM's knowledge against the sim:
-- **Drivers act on purpose** (not built yet). People with a role in an arc weigh their arc's next step in their own choices (recruit,
+- **Drivers act on purpose** (built: go, gather, stay committed, leave traces). People with a role in an arc weigh their arc's next step in their own choices (recruit,
   move, buy, hide). It's a real goal, so the sim plays them as smart, not random.
 - **Clues fall out on their own.** Each step done by a secret arc makes events, and with gossip on those become rumours
   ("hooded strangers buying lamp oil"). The players can find the plot by what the world says, and `known_by` grows as

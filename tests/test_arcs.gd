@@ -45,6 +45,7 @@ func _init() -> void:
 	_quests()
 	_world_rules_win()
 	_save_load()
+	_drivers()
 	_lore_run()
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
@@ -205,6 +206,39 @@ func _save_load() -> void:
 	w.advance_days(60)
 	w2.advance_days(60)
 	check(w.to_bytes() == w2.to_bytes(), "after a load, arcs and the world go on exactly the same")
+
+
+func _drivers() -> void:
+	# The king must be at millbrook (4 days by road) on day 30; the crown starts a fated war; the plot leaves traces.
+	var arcs := [{ "id": "summit", "secret": true, "tiers": { "importance": 10, "fate": 9 }, "roles": { "envoy": { "agent": "king" } }, "beats": [
+		{ "id": "meet", "day": 30, "place": "millbrook", "drive_days": 20, "text": "{envoy} comes to millbrook",
+			"lead_clues": ["the king's riders were seen on the millbrook road", "rooms are made ready at millbrook"] },
+		{ "id": "war", "day": 60, "drive_days": 25, "roles": { "side": { "faction": "crown" } },
+			"do": { "do": "war", "a": "$side", "b": "goblins" }, "text": "the crown marches on the goblins" } ] }]
+	var w := world(arcs)
+	var ev := kinds(w)
+	var lt: LifeArcs = w.module("arcs")
+	var start: String = w.agents.agent("king").at
+	w.advance_days(9)
+	check(w.agents.agent("king").at == start, "before the drive, the king stays at home (%s)" % start)
+	check(w.allows("defect", { "agent": "king", "from": "crown" }), "and may still do as he likes")
+	w.advance_days(3)
+	check(not w.allows("defect", { "agent": "king", "from": "crown" }) and not w.allows("found", { "agent": "king", "from": "crown", "town": "x" }), "in the drive a driver stays committed: no defecting, no founding")
+	check(w.allows("defect", { "agent": "jarl", "from": "rebels" }), "others are free")
+	w.advance_days(19)
+	check(lt.state("summit", "meet") == "done" and w.agents.agent("king").at == "millbrook", "the king went to millbrook by road, in time: %s" % w.agents.agent("king").at)
+	check(lt.record("summit", "meet").drive.going.has("envoy"), "the drive is recorded for the GM")
+	var clues := of(ev, "arc_clue").filter(func(e): return e.get("lead", false))
+	check(clues.size() >= 1, "a secret plot's drivers leave traces in the talk: %d" % clues.size())
+	check(w.allows("defect", { "agent": "king", "from": "crown" }), "once the beat is done, he's free again")
+	var base := world([])
+	base.advance_days(59)
+	w.advance_days(28)
+	var gathered := float(lt.record("summit", "war").drive.gathered)
+	check(gathered > 5.0 and float(w.s.factions.crown.pool) > float(base.s.factions.crown.pool), "before a fated war its side gathers men: +%d (crown %d, %d without the arc)" % [gathered, w.s.factions.crown.pool, base.s.factions.crown.pool])
+	var w3 := world([{ "id": "q", "roles": { "envoy": { "agent": "king" } }, "beats": [{ "id": "m", "day": 30, "place": "millbrook", "drivers": [] }] }])
+	w3.advance_days(25)
+	check(w3.agents.agent("king").at == start, "drivers: [] means nobody works toward it")
 
 
 ## On the busy continent: a fate-10 war between two realms at peace comes on its day in every seed, with stand-ins

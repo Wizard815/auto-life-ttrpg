@@ -32,7 +32,13 @@ extends LifeModule
 ## hatred grows; a fated fall: the town's guards thin). The lean is stronger the more fate-bound it is.
 ## Plans in motion: in_motion { step } marks the first steps as already done when the world starts.
 ## Clues: a done beat with a "clue" puts that line in the talk where it happened (event "arc_clue"), so players can
-## find a secret plot by what the world says. Quests: beats the players do; complete(arc, beat, deed, by) marks one
+## find a secret plot by what the world says.
+## Drivers act on purpose: in the drive_days before a beat (default its lead_days), the people who fill its roles work
+## toward it. They go to its place in time (the engine's own travel: no one is moved by magic), the side that starts a
+## fated war gathers men for it (gather), they stay committed (no defecting or founding a house of their own while
+## their beat waits; "committed": false turns that off), and a plot leaves traces: lead_clues lines turn up in the talk
+## where its drivers are (each check, chance importance / 20). A beat's "drivers": [roles] picks who drives (default:
+## every role a person fills); [] means nobody does. Quests: beats the players do; complete(arc, beat, deed, by) marks one
 ## done by them and pushes every beat it touches.
 ##
 ## data "arcs": [ { id, kind (plot, quest, arc), main (bool: main story), secret (bool), tiers { difficulty,
@@ -40,7 +46,9 @@ extends LifeModule
 ##   id, day | date ("y-m-d") | after (beat id) + after_days, window_days, place, tiers (override), roles (override),
 ##   do: action or [actions] (the engine's script actions; "$role" in any field is the role's id), text ("{role}" is
 ##   the role's name), rests_on [conditions, "$role" allowed], lead_days, echo { do, text }, clue,
-##   touches: [{ arc, beat, relevance }] (for quests) } ] } ]
+##   touches: [{ arc, beat, relevance }] (for quests), drivers [roles], drive_days, committed (default true),
+##   gather { role, rate (share of the pool a day, 0.01), max (times the pool at the start of the drive, 1.5) }
+##   (default for a war beat: its first side gathers), lead_clues [lines] } ] } ]
 ## Role specs: { agent: id } | { lord_of: faction } | { member_of: faction } (the most renowned) | { faction: id }
 ##             | { place: id } | { any: [specs] } (the first that is filled); a role may add stand_ins: [specs].
 ## data "arc_rules": { fate_curve: { "1": 0.1 ... "10": 0.99 }, player_power: 10, check_every: 7, slip: 0.1,
@@ -69,6 +77,7 @@ func _r(id: String, default: float) -> float:
 
 
 func setup() -> void:
+	w.add_gate(_committed)
 	s.arcs = {}
 	for arc: Dictionary in _list():
 		var st := { "beats": {}, "known_by": arc.get("known_by", []).duplicate() }
@@ -249,6 +258,8 @@ func daily() -> void:
 				_drift(a.id, b)
 			if w.day() >= due - int(b.get("lead_days", _r("lead_days", 30))) and w.day() < due:
 				_lean(a.id, b)
+			if w.day() >= due - _drive_days(b) and w.day() < due + int(b.get("window_days", 0)):
+				_drive(a, b, r, due, check)
 			if w.day() >= due:
 				_come(a, b, r, due)
 
@@ -331,6 +342,122 @@ func _feel(f: String, other: String, how: String, amount: float) -> void:
 	if not row.has(how):
 		row[how] = {}
 	row[how][other] = clampf(float(row[how].get(other, 0.0)) + amount, 0.0, 1.0)
+
+
+# --- Drivers ------------------------------------------------------------------------------------------------------
+
+func _drive_days(b: Dictionary) -> int:
+	return int(b.get("drive_days", b.get("lead_days", _r("lead_days", 30))))
+
+
+## The roles of a beat that drive it: its "drivers", or every role a person fills.
+func _driver_roles(a: Dictionary, b: Dictionary) -> Array:
+	var roles := _roles(a, b)
+	if b.has("drivers"):
+		return (b.drivers as Array).filter(func(x): return roles.has(x))
+	return roles.keys().filter(func(x): return _person_spec(roles[x]))
+
+
+func _person_spec(spec: Dictionary) -> bool:
+	return spec.has("agent") or spec.has("lord_of") or spec.has("member_of") or (spec.has("any") and (spec.any as Array).any(func(x): return _person_spec(x)))
+
+
+## Who drives a beat right now: role -> agent id (stand-ins included).
+func drivers(arc_id: String, beat_id: String) -> Dictionary:
+	var a := arc(arc_id)
+	var b := beat(arc_id, beat_id)
+	var out := {}
+	for role: String in _driver_roles(a, b):
+		var spec: Dictionary = _roles(a, b)[role]
+		var who := _fill(spec)
+		if who == "":
+			who = _stand_in(spec)
+		if who != "" and w.agents.alive(who):
+			out[role] = who
+	return out
+
+
+func _drive(a: Dictionary, b: Dictionary, r: Dictionary, due: int, check: bool) -> void:
+	if not r.has("drive"):
+		r.drive = { "going": {}, "gathered": 0.0, "clues": 0, "start_pool": {} }
+	var d: Dictionary = r.drive
+	var who := drivers(a.id, b.id)
+	var filled: Dictionary = _swap({ "p": b.get("place", "") }, who)
+	var place := str(filled.p)
+	# Go: be at the beat's place on its day, by the roads.
+	if place != "" and (s.settlements.has(place) or data.get("places", []).any(func(p): return p.id == place)):
+		for role: String in who:
+			var ag := w.agents.agent(who[role])
+			if ag.get("at", "") == place or ag.get("state", "") != "idle":
+				continue
+			var days := w.map.days(ag.at, place)
+			if days < 0.0 or days > float(due - w.day() + int(b.get("window_days", 0))) + 1.0:
+				continue
+			w.agents._travel(ag, place)
+			if ag.state == "away":
+				d.going[role] = place
+	# Gather: the side that starts a fated war grows its host.
+	var g := _gather_of(a, b, who)
+	if not g.is_empty() and s.factions.has(g.faction) and s.factions[g.faction].get("alive", false):
+		var f: String = g.faction
+		if not d.start_pool.has(f):
+			d.start_pool[f] = float(s.factions[f].pool)
+		var cap := float(d.start_pool[f]) * float(g.get("max", 1.5))
+		var pool := float(s.factions[f].pool)
+		if pool < cap:
+			var add := minf(cap - pool, maxf(pool, 1.0) * float(g.get("rate", 0.01)) * resist(a.id, b.id))
+			s.factions[f].pool = pool + add
+			d.gathered = float(d.gathered) + add
+	# Traces: a plot's drivers are seen at work.
+	if check and b.has("lead_clues") and not who.is_empty():
+		var lines: Array = b.lead_clues
+		var p := float(tier(a.id, b.id, "importance")) / 20.0
+		if _roll(a.id, b.id, w.day()) < p:
+			var any_driver: String = who.values()[w.day() % who.size()]
+			var at: String = w.agents.agent(any_driver).get("at", place)
+			w.event("arc_clue", at, lines[int(d.clues) % lines.size()], { "arc": a.id, "beat": b.id, "lead": true })
+			d.clues = int(d.clues) + 1
+
+
+## The beat's gathering side: its "gather", or for a war beat the first side.
+func _gather_of(a: Dictionary, b: Dictionary, who: Dictionary) -> Dictionary:
+	var roles := _roles(a, b)
+	var filled := {}
+	for role: String in roles:
+		filled[role] = who.get(role, _fill(roles[role]))
+	if b.has("gather"):
+		var g: Dictionary = b.gather.duplicate()
+		var id := str(filled.get(g.get("role", ""), ""))
+		g.faction = id if s.factions.has(id) else str(w.agents.agent(id).get("faction", ""))
+		return g
+	for act in (b.get("do", []) if b.get("do", []) is Array else [b.get("do", {})]):
+		if act is Dictionary and act.get("do", "") == "war":
+			var side := str(_swap(act, filled).get("a", ""))
+			return { "faction": side if s.factions.has(side) else str(w.agents.agent(side).get("faction", "")) }
+	return {}
+
+
+## Its own dice for drivers, seeded from the world, the beat and the day: the world's own dice are untouched.
+func _roll(arc_id: String, beat_id: String, day: int) -> float:
+	_rng.seed = hash([int(data.get("seed", 1)), arc_id, beat_id, day])
+	return _rng.randf()
+
+
+## Drivers stay committed: no defecting or founding a house of their own while their beat waits.
+func _committed(action: String, ctx: Dictionary) -> bool:
+	if not action in ["defect", "found"] or not s.has("arcs"):
+		return true
+	var id := str(ctx.get("agent", ""))
+	for a: Dictionary in _list():
+		for b: Dictionary in a.get("beats", []):
+			if not b.get("committed", true):
+				continue
+			var r: Dictionary = s.arcs.get(a.id, {}).get("beats", {}).get(b.id, {})
+			if r.get("state", "") != "waiting" or int(r.get("due", -1)) < 0 or w.day() < int(r.due) - _drive_days(b):
+				continue
+			if drivers(a.id, b.id).values().has(id):
+				return false
+	return true
 
 
 func _come(a: Dictionary, b: Dictionary, r: Dictionary, due: int) -> void:

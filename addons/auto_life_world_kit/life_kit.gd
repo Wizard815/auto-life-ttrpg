@@ -47,12 +47,15 @@ func _start() -> void:
 			row.state = "off"
 		else:
 			var script: GDScript = load(MANIFEST.get_base_dir().path_join(f.script))
-			w.add_module(id, script.new(w))
-			row.state = "partly on" if not row.without.is_empty() else "on"
+			if script == null or not script.can_instantiate():
+				row.state = "broken"
+			else:
+				w.add_module(id, script.new(w))
+				row.state = "partly on" if not row.without.is_empty() else "on"
 		_report.append(row)
 
 
-## One row per feature: { feature, label, state (on, partly on, off, not built, unused), missing (requires that are
+## One row per feature: { feature, label, state (on, partly on, off, broken, not built, unused), missing (requires that are
 ## not there), without (uses that are not there) }.
 func report() -> Array:
 	return _report.duplicate(true)
@@ -66,6 +69,8 @@ func report_text() -> String:
 			line += ", needs " + ", ".join(r.missing)
 		elif r.state == "partly on":
 			line += ", works without " + ", ".join(r.without)
+		elif r.state == "broken":
+			line += ", its script did not load (see the error above)"
 		elif r.state == "not built":
 			line += ", the world asks for it but this kit doesn't have it yet"
 		lines.append(line)

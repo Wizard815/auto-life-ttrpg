@@ -5,6 +5,13 @@
 set -e
 cd "$(dirname "$0")/.."
 read -r REPO COMMIT < <(python3 -c 'import json; d=json.load(open("engine.json")); print(d["repo"], d["commit"])')
+# Try another engine without changing the pin: ENGINE_REPO (a URL or a local auto-life checkout) and ENGINE_COMMIT.
+REPO=${ENGINE_REPO:-$REPO}
+COMMIT=${ENGINE_COMMIT:-$COMMIT}
+if [ ${#COMMIT} -lt 40 ] || [ -n "$ENGINE_REPO" ]; then
+	FULL=$(git ls-remote "$REPO" 2>/dev/null | awk -v c="$COMMIT" '$1 ~ "^"c || $2 == "refs/heads/"c {print $1; exit}')
+	[ -n "$FULL" ] && COMMIT=$FULL
+fi
 C=~/.cache/auto-life-ttrpg-engine/$COMMIT
 if [ ! -d "$C/addons/auto_life_world" ]; then
 	rm -rf "$C"; mkdir -p "$C"
