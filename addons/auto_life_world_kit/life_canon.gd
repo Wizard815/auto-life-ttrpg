@@ -236,6 +236,9 @@ func _factions(action: String, ctx: Dictionary) -> Array:
 
 
 func _people_of(id) -> String:
+	var pm := w.module("peoples")
+	if pm != null:
+		return pm.people_of(str(id))
 	return str(w.agents.agent(str(id)).get("people", ""))
 
 
