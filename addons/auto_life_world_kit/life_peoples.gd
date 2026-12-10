@@ -20,7 +20,11 @@ extends LifeModule
 ##              short-lived one dies of age from its "old" age on, death_per_year_after a year past it (own dice)
 ##   likes / hates   a faction of one people feels them toward factions of another (faction feelings, at the start)
 ##   marry      a gate: two people marry only if each one's people may marry the other's
-##   serve      a gate on going over to another side, where the engine says who to (betraying a town to "to")
+##   serve      a gate on taking service or going over to another side ("join" { agent, from, to } on engines that
+##              ask it, and a betrayal's "defect" with "to")
+##   names      kinds[p].names { male, female, surnames }: on engines with a naming hook (world.namer), anyone the
+##              engine names gets a name from their people's pools (a house keeps its own name as the surname); a game's
+##              own namer, if it set one first, is left alone
 ## card(id): { people, label, age, stage (child, adult, old), lifespan, faith, culture } for an info card.
 ## State s.peoples: { of: { agent id: people } }.
 
@@ -37,8 +41,10 @@ func kinds() -> Dictionary:
 
 
 func setup() -> void:
-	s.peoples = { "of": {} }
+	s.peoples = { "of": {}, "named": 0 }
 	w.add_gate(gate)
+	if "namer" in w and not (w.get("namer") as Callable).is_valid() and kinds().values().any(func(k): return k.has("names")):
+		w.set("namer", name_for)
 	for id: String in s.agents:
 		people_of(id)
 	_feelings()
@@ -75,6 +81,29 @@ func people_of(id: String) -> String:
 		if a.traits.has(t):
 			a.traits[t] = clampf(float(a.traits[t]) + float(k.traits[t]), 0.0, 1.0)
 	return p
+
+
+## A name for someone the engine is naming (world.namer): from the pools of the people they would be, "" when that
+## people has none (the engine's own name is used then). Its own dice, counted in the save, so a load names the same.
+func name_for(ctx: Dictionary) -> String:
+	var p := _work_out({ "class": ctx.get("class", ""), "faction": ctx.get("faction", ""), "home": ctx.get("place", ""), "id": str(ctx) })
+	var pools: Dictionary = kinds().get(p, {}).get("names", {})
+	if pools.is_empty():
+		return ""
+	var g := str(ctx.get("gender", ""))
+	var given: Array = pools.get(g, []) if g != "" and pools.has(g) else pools.get("male", []) + pools.get("female", [])
+	if given.is_empty():
+		return ""
+	s.peoples.named = int(s.peoples.get("named", 0)) + 1
+	_rng.seed = hash([int(data.get("seed", 1)), "name", int(s.peoples.named)])
+	var out := str(given[_rng.randi() % given.size()])
+	var house := str(ctx.get("house", ""))
+	var sur: Array = pools.get("surnames", [])
+	if house != "":
+		out += " " + house
+	elif not sur.is_empty():
+		out += " " + str(sur[_rng.randi() % sur.size()])
+	return out
 
 
 func _work_out(a: Dictionary) -> String:
@@ -195,6 +224,10 @@ func gate(action: String, ctx: Dictionary) -> bool:
 			var p := people_of(str(ctx.get("a", "")))
 			var q := people_of(str(ctx.get("b", "")))
 			return _may(p, q, "marry") and _may(q, p, "marry")
+		"join":
+			var p := people_of(str(ctx.get("agent", "")))
+			var q := faction_people(str(ctx.get("to", "")))
+			return q == "" or _may(p, q, "serve")
 		"defect":
 			if ctx.has("to"):
 				var p := people_of(str(ctx.get("agent", "")))

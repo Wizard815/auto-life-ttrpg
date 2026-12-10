@@ -81,5 +81,25 @@ func _init() -> void:
 	w3.advance_days(400)
 	w4.advance_days(400)
 	check(w3.to_bytes() == w4.to_bytes(), "after a load, peoples and the world go on exactly the same")
+	_hooks()
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
+
+
+## On engines with the join gate and the naming hook (auto-life 41982f3 on); skipped on older engines.
+func _hooks() -> void:
+	var probe := world()
+	if not ("namer" in probe):
+		print("  (engine has no naming hook or join gate yet: skipped)")
+		return
+	check(not probe.allows("join", { "agent": "jarl", "from": "rebels", "to": "crown" }), "join: a dwarf won't take service with a human realm")
+	check(probe.allows("join", { "agent": "king", "from": "crown", "to": "rebels" }), "join: a human may")
+	var pe: Dictionary = PEOPLES.duplicate(true)
+	pe.kinds.dwarf.names = { "male": ["Durin", "Balin"], "female": ["Dis"], "surnames": ["Stonebeard"] }
+	var w := world({}, pe)
+	check((w.get("namer") as Callable).is_valid(), "a people with name pools sets the world's namer")
+	var n: String = w.call("new_name", "male", { "faction": "rebels", "place": "stonegate" })
+	check(n.begins_with("Durin") or n.begins_with("Balin"), "someone of a dwarf realm gets a dwarf name: %s" % n)
+	check(str(w.call("new_name", "female", { "faction": "rebels", "house": "Ironfist" })) == "Dis Ironfist", "a house keeps its name as the surname")
+	var h: String = w.call("new_name", "male", { "faction": "crown" })
+	check(not h.begins_with("Durin") and not h.begins_with("Balin"), "a people without pools keeps the engine's names: %s" % h)
