@@ -26,7 +26,7 @@ print(kit.report_text())          # every feature: on, partly on (and what it wo
 |---|---|---|
 | kit manifest and report | `addons/auto_life_world_kit/kit.json` | built |
 | world rules and protected | `canon` | built: `law` (world rules: never war, peace, marriage, founding... by sides, peoples, tags, law), `protected` people and places with modes `law`, `fate_bound` (holds in about 99% of worlds, gives way to players) and `players_only`; players act through `canon.as_player(...)`; breaks are kept for fate to work around |
-| fate-bound arcs (roles, reroute, convergence, 1–10 tiers) | `arcs` | next |
+| arcs, plots and quests | `arcs`, `arc_rules` | built: beats with roles and three 1–10 tiers (difficulty, importance, fate); holds that drift when what a beat rests on breaks; the quest push formula; on its day a beat happens, or a stand-in fills an empty role, or it waits inside its window, or its echo happens, or it is turned; the lead-up leans the world toward it; plans already in motion; clues in the talk; quests the players complete. Not yet: drivers choosing their next step on purpose |
 | peoples | `peoples` | planned |
 | causes and groups | `causes` | planned |
 | feel sliders | `macros` | planned |
@@ -37,7 +37,7 @@ The engine is not copied into this repo. `engine.json` pins the Auto-Life commit
 `tools/get_engine.sh` fetches it (with two test worlds) into gitignored folders.
 
 ```bash
-bash test.sh        # fetches the engine if needed, then runs tests/test_kit.gd on a local copy with Godot 4.7
+bash test.sh        # fetches the engine if needed, then runs every tests/test_*.gd on a local copy with Godot 4.7
 ```
 
 Set `GODOT=/path/to/godot` if Godot is somewhere else.

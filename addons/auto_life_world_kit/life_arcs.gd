@@ -1,0 +1,520 @@
+class_name LifeArcs
+extends LifeModule
+## Arcs, plots and quests the GM plans (the kit's "arcs" feature; design: docs/world-building.md, section 6 "Arcs").
+## An arc is a chain of beats. Each beat has roles (who must do it), a date or a place in the chain, what happens,
+## and three tiers from 1 (lowest) to 10 (highest), owner 2026-12-10:
+##   difficulty  how hard it is to stop or to do: divides how much one deed counts
+##   importance  how much it matters: multiplies how much a deed counts, how loud it is (major events), its clues
+##   fate        how bound it is: how much of the world's drift and the players' pushes it shrugs off
+##
+## Each waiting beat has a HOLD (1 = sure). When what it rests on stops being true (rests_on, the same conditions as
+## the engine's fate: alive, holds, lord, agent_alive, at_war, at_peace, has_law) the hold slips a little each check,
+## less the more fate-bound it is; while it is true it creeps back. Players move it with push(): the quest push
+## formula (owner L52):
+##   push = deed (0 failed, 0.5 partial, 1 done, 1.5 brilliant) x relevance (1 the quest IS the beat, 0.5 a main-story
+##          quest of the same arc, 0.15 a side quest touching it) x (0.5 + importance / 10) / (difficulty / 5)
+##          x push_scale, against the beat's player resist (resist ^ player_power: a fate-10 beat keeps about 90% of
+##          a push away, so it takes many deeds or many parties to turn it).
+##
+## When a beat is due (owner L47: players can break canon, and the world still gets as near the plot point as logic
+## allows):
+##   hold under the threshold    turned: the players changed it ("fate_turned")
+##   every role filled           it happens ("arc_beat")
+##   a role empty (dead, gone)   a stand-in fills it: the role's stand_ins in order, then by default the lord of the
+##                               role's faction, then its most renowned member ("arc_rerouted")
+##   still empty                 it waits, up to window_days, in case someone comes (a shift in time)
+##   window over                 its echo, a smaller version with the same meaning, if it has one ("arc_echo")
+##   no echo                     turned ("fate_turned", with nobody to blame: the world moved on)
+## Nothing is ever brought back from the dead or moved by magic to make a beat happen: roles only take the living,
+## and every act still goes through the world's gates (world rules, protections).
+##
+## Convergence: in the lead_days before a beat, the world leans toward what it rests on (a fated war: the two sides'
+## hatred grows; a fated fall: the town's guards thin). The lean is stronger the more fate-bound it is.
+## Plans in motion: in_motion { step } marks the first steps as already done when the world starts.
+## Clues: a done beat with a "clue" puts that line in the talk where it happened (event "arc_clue"), so players can
+## find a secret plot by what the world says. Quests: beats the players do; complete(arc, beat, deed, by) marks one
+## done by them and pushes every beat it touches.
+##
+## data "arcs": [ { id, kind (plot, quest, arc), main (bool: main story), secret (bool), tiers { difficulty,
+##                  importance, fate }, roles { role: spec }, in_motion { step }, beats: [ {
+##   id, day | date ("y-m-d") | after (beat id) + after_days, window_days, place, tiers (override), roles (override),
+##   do: action or [actions] (the engine's script actions; "$role" in any field is the role's id), text ("{role}" is
+##   the role's name), rests_on [conditions, "$role" allowed], lead_days, echo { do, text }, clue,
+##   touches: [{ arc, beat, relevance }] (for quests) } ] } ]
+## Role specs: { agent: id } | { lord_of: faction } | { member_of: faction } (the most renowned) | { faction: id }
+##             | { place: id } | { any: [specs] } (the first that is filled); a role may add stand_ins: [specs].
+## data "arc_rules": { fate_curve: { "1": 0.1 ... "10": 0.99 }, player_power: 10, check_every: 7, slip: 0.1,
+##                     recover: 0.02, threshold: 0.5, push_scale: 1.0, lead_days: 30, lean: 0.02 }
+## State s.arcs: { arc id: { beats: { beat id: { state, hold, due, done_day, filled, stand_ins, pushes, omen } } } }
+## Beat states: waiting, done, rerouted, echoed, turned, by_players.
+
+signal arc_changed(arc_id: String, beat_id: String, what: String)
+
+const CURVE := { 1: 0.1, 2: 0.25, 3: 0.4, 4: 0.55, 5: 0.7, 6: 0.8, 7: 0.88, 8: 0.95, 9: 0.975, 10: 0.99 }
+const RESOLVED := ["done", "rerouted", "echoed", "turned", "by_players"]
+
+var _rng := RandomNumberGenerator.new()
+
+
+func _list() -> Array:
+	return data.get("arcs", [])
+
+
+func _rules() -> Dictionary:
+	return data.get("arc_rules", {})
+
+
+func _r(id: String, default: float) -> float:
+	return float(_rules().get(id, default))
+
+
+func setup() -> void:
+	s.arcs = {}
+	for arc: Dictionary in _list():
+		var st := { "beats": {}, "known_by": arc.get("known_by", []).duplicate() }
+		var step := int(arc.get("in_motion", {}).get("step", 0))
+		var i := 0
+		for b: Dictionary in arc.get("beats", []):
+			var bs := { "state": "waiting", "hold": 1.0, "due": -1, "done_day": -1, "filled": {}, "stand_ins": {}, "pushes": [], "omen": false }
+			if i < step:
+				bs.state = "done"
+				bs.done_day = -1
+				bs.in_motion = true
+			st.beats[b.id] = bs
+			i += 1
+		s.arcs[arc.id] = st
+
+
+# --- Questions --------------------------------------------------------------------------------------------------
+
+func arc(id: String) -> Dictionary:
+	for a: Dictionary in _list():
+		if a.id == id:
+			return a
+	return {}
+
+
+func beat(arc_id: String, beat_id: String) -> Dictionary:
+	for b: Dictionary in arc(arc_id).get("beats", []):
+		if b.id == beat_id:
+			return b
+	return {}
+
+
+func tier(arc_id: String, beat_id: String, which: String) -> int:
+	var b := beat(arc_id, beat_id)
+	return clampi(int(b.get("tiers", {}).get(which, arc(arc_id).get("tiers", {}).get(which, 5))), 1, 10)
+
+
+## The share of the world's drift a beat shrugs off, from its fate tier (arc_rules.fate_curve).
+func resist(arc_id: String, beat_id: String) -> float:
+	var t := tier(arc_id, beat_id, "fate")
+	var curve: Dictionary = _rules().get("fate_curve", {})
+	return clampf(float(curve.get(str(t), CURVE[t])), 0.0, 1.0)
+
+
+## The share of a player's push it shrugs off: resist ^ player_power (fate 10: about 0.9; fate 5: about 0.03).
+func player_resist(arc_id: String, beat_id: String) -> float:
+	return pow(resist(arc_id, beat_id), _r("player_power", 10.0))
+
+
+func hold(arc_id: String, beat_id: String) -> float:
+	return float(s.arcs.get(arc_id, {}).get("beats", {}).get(beat_id, {}).get("hold", -1.0))
+
+
+func state(arc_id: String, beat_id: String) -> String:
+	return str(s.arcs.get(arc_id, {}).get("beats", {}).get(beat_id, {}).get("state", ""))
+
+
+## The beat's record: { state, hold, due, done_day, filled { role: id }, stand_ins { role: id }, pushes }.
+func record(arc_id: String, beat_id: String) -> Dictionary:
+	return s.arcs.get(arc_id, {}).get("beats", {}).get(beat_id, {})
+
+
+## How an arc stands, for the GM's feed: on_track, wobbling (a waiting beat under the threshold, an omen), rerouted
+## (a beat happened with a stand-in or as an echo), turned (a beat was turned), done.
+func status(arc_id: String) -> String:
+	var st: Dictionary = s.arcs.get(arc_id, {})
+	if st.is_empty():
+		return ""
+	var out := "done"
+	var waiting := false
+	for b: Dictionary in arc(arc_id).get("beats", []):
+		var r: Dictionary = st.beats[b.id]
+		match r.state:
+			"turned":
+				return "turned"
+			"rerouted", "echoed":
+				out = "rerouted"
+			"waiting":
+				waiting = true
+				if float(r.hold) < _r("threshold", 0.5) or r.omen:
+					return "wobbling"
+	if waiting and out == "done":
+		return "on_track"
+	return out if not waiting else "rerouted"
+
+
+## Every arc for a GM's screen: [{ id, kind, status, beats: [{ id, state, hold, due }] }].
+func arcs() -> Array:
+	var out := []
+	for a: Dictionary in _list():
+		var beats := []
+		for b: Dictionary in a.get("beats", []):
+			var r: Dictionary = s.arcs[a.id].beats[b.id]
+			beats.append({ "id": b.id, "state": r.state, "hold": r.hold, "due": r.due })
+		out.append({ "id": a.id, "kind": a.get("kind", "plot"), "status": status(a.id), "secret": a.get("secret", false), "beats": beats })
+	return out
+
+
+# --- Players ----------------------------------------------------------------------------------------------------
+
+## How much one deed counts against (or for) a beat, before its resist (owner L52).
+func push_size(arc_id: String, beat_id: String, deed: float, relevance) -> float:
+	var rel := _relevance(relevance)
+	var imp := float(tier(arc_id, beat_id, "importance"))
+	var diff := float(tier(arc_id, beat_id, "difficulty"))
+	return deed * rel * (0.5 + imp / 10.0) / (diff / 5.0) * _r("push_scale", 1.0)
+
+
+func _relevance(r) -> float:
+	match str(r):
+		"beat":
+			return 1.0
+		"main":
+			return 0.5
+		"side":
+			return 0.15
+	return float(r)
+
+
+## A deed that bends a beat. against = true turns it away (the usual: players fighting a plot), false makes it surer.
+## relevance: "beat" (1), "main" (0.5), "side" (0.15), or a number. Returns the change in hold.
+func push(arc_id: String, beat_id: String, deed: float, relevance = "beat", by := "", why := "", against := true) -> float:
+	var r := record(arc_id, beat_id)
+	if r.is_empty() or r.state != "waiting":
+		return 0.0
+	var amount := push_size(arc_id, beat_id, deed, relevance) * (1.0 - player_resist(arc_id, beat_id))
+	if against:
+		amount = -amount
+	var before := float(r.hold)
+	r.hold = clampf(before + amount, 0.0, 1.0)
+	r.pushes.append({ "day": w.day(), "by": by, "amount": amount, "why": why })
+	_omen(arc_id, beat_id)
+	arc_changed.emit(arc_id, beat_id, "pushed")
+	return float(r.hold) - before
+
+
+## The players did a quest beat: it is done by them, and every beat it touches is pushed (deed 1 = done).
+func complete(arc_id: String, beat_id: String, deed := 1.0, by := "") -> void:
+	var r := record(arc_id, beat_id)
+	if r.is_empty() or r.state != "waiting":
+		return
+	r.state = "by_players"
+	r.done_day = w.day()
+	var b := beat(arc_id, beat_id)
+	w.event("arc_beat", b.get("place", ""), b.get("text", beat_id), { "arc": arc_id, "beat": beat_id, "by": by, "major": tier(arc_id, beat_id, "importance") >= 6 })
+	_clue(arc_id, b)
+	for t: Dictionary in b.get("touches", []):
+		push(t.arc, t.beat, deed, t.get("relevance", "side"), by, "%s: %s" % [arc_id, beat_id], t.get("against", true))
+	arc_changed.emit(arc_id, beat_id, "by_players")
+
+
+## A player (or party, or faction) learns of an arc: it is in known_by from then on.
+func learn(arc_id: String, who: String) -> void:
+	var kb: Array = s.arcs.get(arc_id, {}).get("known_by", [])
+	if not kb.has(who):
+		kb.append(who)
+
+
+# --- The day ------------------------------------------------------------------------------------------------------
+
+func daily() -> void:
+	if _list().is_empty():
+		return
+	var check := w.day() % int(_r("check_every", 7)) == 0
+	for a: Dictionary in _list():
+		var st: Dictionary = s.arcs.get(a.id, {})
+		if st.is_empty():
+			continue
+		for b: Dictionary in a.get("beats", []):
+			var r: Dictionary = st.beats[b.id]
+			if r.state != "waiting":
+				continue
+			var due := int(r.due) if int(r.due) >= 0 and not b.has("after") else _due_day(a, b)
+			r.due = due
+			if due < 0:
+				continue
+			if check:
+				_drift(a.id, b)
+			if w.day() >= due - int(b.get("lead_days", _r("lead_days", 30))) and w.day() < due:
+				_lean(a.id, b)
+			if w.day() >= due:
+				_come(a, b, r, due)
+
+
+func _due_day(a: Dictionary, b: Dictionary) -> int:
+	if b.has("day"):
+		return int(b.day)
+	if b.has("date"):
+		return _day_of(str(b.date))
+	if b.has("after"):
+		var prev: Dictionary = s.arcs[a.id].beats.get(b.after, {})
+		if prev.is_empty() or not RESOLVED.has(prev.state):
+			return -1
+		return maxi(int(prev.done_day), 0) + int(b.get("after_days", 0))
+	return -1
+
+
+## World day of a "y-m-d" date (the first day whose date string reaches it).
+func _day_of(date: String) -> int:
+	if w.date_string(0) >= date:
+		return 0
+	var lo := 0
+	var hi := 1
+	while w.date_string(hi) < date:
+		lo = hi
+		hi *= 2
+		if hi > 400000:
+			return -1
+	while lo + 1 < hi:
+		var mid := (lo + hi) / 2
+		if w.date_string(mid) < date:
+			lo = mid
+		else:
+			hi = mid
+	return hi
+
+
+## Each check: the hold slips for every support that is broken, or creeps back, by (1 - resist).
+func _drift(arc_id: String, b: Dictionary) -> void:
+	var r := record(arc_id, b.id)
+	var keep := 1.0 - resist(arc_id, b.id)
+	var broken := 0
+	for c: Dictionary in b.get("rests_on", []):
+		if not w.fate.rests(_bind(arc_id, b, c)):
+			broken += 1
+	if broken > 0:
+		r.hold = maxf(0.0, float(r.hold) - _r("slip", 0.1) * broken * keep)
+	else:
+		r.hold = minf(1.0, float(r.hold) + _r("recover", 0.02) * keep)
+	_omen(arc_id, b.id)
+
+
+## The lead-up: the world leans toward what a beat rests on, more the more fate-bound it is.
+func _lean(arc_id: String, b: Dictionary) -> void:
+	var lean := _r("lean", 0.02) * resist(arc_id, b.id)
+	for raw: Dictionary in b.get("rests_on", []):
+		var c := _bind(arc_id, b, raw)
+		if w.fate.rests(c):
+			continue
+		if c.has("at_war"):
+			_feel(c.at_war[0], c.at_war[1], "hates", lean)
+			_feel(c.at_war[1], c.at_war[0], "hates", lean)
+		elif c.has("at_peace"):
+			_feel(c.at_peace[0], c.at_peace[1], "likes", lean)
+			_feel(c.at_peace[1], c.at_peace[0], "likes", lean)
+		elif c.has("holds"):
+			var place: String = c.holds[1]
+			if s.settlements.has(place) and w.factions.owner_of(place) != c.holds[0]:
+				s.settlements[place].guards = float(s.settlements[place].guards) * (1.0 - lean)
+
+
+func _feel(f: String, other: String, how: String, amount: float) -> void:
+	if not s.factions.has(f) or not s.factions.has(other):
+		return
+	if not s.has("feelings"):
+		s.feelings = {}
+	if not s.feelings.has(f):
+		s.feelings[f] = { "likes": {}, "hates": {} }
+	var row: Dictionary = s.feelings[f]
+	if not row.has(how):
+		row[how] = {}
+	row[how][other] = clampf(float(row[how].get(other, 0.0)) + amount, 0.0, 1.0)
+
+
+func _come(a: Dictionary, b: Dictionary, r: Dictionary, due: int) -> void:
+	if float(r.hold) < _r("threshold", 0.5):
+		_turn(a.id, b, r, true)
+		return
+	var filled := {}
+	var stand := {}
+	for role: String in _roles(a, b):
+		var spec: Dictionary = _roles(a, b)[role]
+		var who := _fill(spec)
+		if who == "":
+			who = _stand_in(spec)
+			if who != "":
+				stand[role] = who
+		if who == "":
+			if w.day() < due + int(b.get("window_days", 0)):
+				return  # a shift: wait inside the window, someone may come
+			if b.has("echo"):
+				_echo(a.id, b, r)
+			else:
+				_turn(a.id, b, r, false)
+			return
+		filled[role] = who
+	r.filled = filled
+	r.stand_ins = stand
+	r.done_day = w.day()
+	_run(a.id, b, b.get("do", []), filled)
+	var text := _text(b.get("text", b.id), filled)
+	if stand.is_empty():
+		r.state = "done"
+		w.event("arc_beat", _place(b, filled), text, { "arc": a.id, "beat": b.id, "major": tier(a.id, b.id, "importance") >= 6 })
+	else:
+		r.state = "rerouted"
+		w.event("arc_rerouted", _place(b, filled), text, { "arc": a.id, "beat": b.id, "stand_ins": stand, "major": tier(a.id, b.id, "importance") >= 6 })
+	_clue(a.id, b)
+	arc_changed.emit(a.id, b.id, r.state)
+
+
+func _echo(arc_id: String, b: Dictionary, r: Dictionary) -> void:
+	r.state = "echoed"
+	r.done_day = w.day()
+	var e: Dictionary = b.echo
+	_run(arc_id, b, e.get("do", []), {})
+	w.event("arc_echo", b.get("place", ""), e.get("text", "an echo of what was meant: %s" % b.get("text", b.id)),
+		{ "arc": arc_id, "beat": b.id, "major": tier(arc_id, b.id, "importance") >= 6 })
+	arc_changed.emit(arc_id, b.id, "echoed")
+
+
+func _turn(arc_id: String, b: Dictionary, r: Dictionary, by_push: bool) -> void:
+	r.state = "turned"
+	r.done_day = w.day()
+	var by := {}
+	if by_push:
+		for p: Dictionary in r.pushes:
+			if float(p.amount) < 0.0 and p.by != "":
+				by[p.by] = float(by.get(p.by, 0.0)) - float(p.amount)
+	w.event("fate_turned", b.get("place", ""), b.get("turned_text", "what was meant is turned aside: %s" % b.get("text", b.id)),
+		{ "arc": arc_id, "beat": b.id, "by": by.keys(), "major": tier(arc_id, b.id, "importance") >= 4 })
+	arc_changed.emit(arc_id, b.id, "turned")
+
+
+func _omen(arc_id: String, beat_id: String) -> void:
+	var r := record(arc_id, beat_id)
+	if not r.omen and float(r.hold) < _r("threshold", 0.5):
+		r.omen = true
+		var b := beat(arc_id, beat_id)
+		w.event("omen", b.get("place", ""), "what was meant wavers: %s" % b.get("text", beat_id), { "arc": arc_id, "beat": beat_id })
+
+
+func _clue(arc_id: String, b: Dictionary) -> void:
+	if b.has("clue"):
+		w.event("arc_clue", b.get("place", ""), b.clue, { "arc": arc_id, "beat": b.id, "heat": tier(arc_id, b.id, "importance") / 10.0 })
+
+
+# --- Roles ---------------------------------------------------------------------------------------------------------
+
+func _roles(a: Dictionary, b: Dictionary) -> Dictionary:
+	var out: Dictionary = a.get("roles", {}).duplicate()
+	for k: String in b.get("roles", {}):
+		out[k] = b.roles[k]
+	return out
+
+
+## Who fills a role now ("" = nobody: the person is dead, the faction is gone).
+func _fill(spec: Dictionary) -> String:
+	if spec.has("agent"):
+		return str(spec.agent) if w.agents.alive(str(spec.agent)) else ""
+	if spec.has("lord_of"):
+		return w.agents.lord_of(str(spec.lord_of))
+	if spec.has("member_of"):
+		return _renowned(str(spec.member_of))
+	if spec.has("faction"):
+		return str(spec.faction) if s.factions.get(spec.faction, {}).get("alive", false) else ""
+	if spec.has("place"):
+		return str(spec.place) if s.settlements.has(spec.place) or data.get("places", []).any(func(p): return p.id == spec.place) else ""
+	if spec.has("any"):
+		for sub: Dictionary in spec.any:
+			var who := _fill(sub)
+			if who != "":
+				return who
+	return ""
+
+
+## A stand-in when the role is empty: its own stand_ins in order, then (for a person of a faction) the lord of that
+## faction, then its most renowned member.
+func _stand_in(spec: Dictionary) -> String:
+	for sub: Dictionary in spec.get("stand_ins", []):
+		var who := _fill(sub)
+		if who != "":
+			return who
+	var f := ""
+	if spec.has("agent"):
+		f = str(w.agents.agent(str(spec.agent)).get("faction", ""))
+	elif spec.has("lord_of"):
+		f = str(spec.lord_of)
+	elif spec.has("member_of"):
+		f = str(spec.member_of)
+	if f == "" or f == "free" or not s.factions.get(f, {}).get("alive", false):
+		return ""
+	var lord := w.agents.lord_of(f)
+	if lord != "" and lord != str(spec.get("agent", "")):
+		return lord
+	return _renowned(f)
+
+
+func _renowned(f: String) -> String:
+	var best := ""
+	var top := -1.0
+	for a: Dictionary in w.agents.of_faction(f):
+		if a.get("role", "") == "child":
+			continue
+		var fame := float(a.get("fame", 0.0))
+		if fame > top or (fame == top and str(a.id) < best):
+			top = fame
+			best = a.id
+	return best
+
+
+## A condition or action with "$role" swapped for whoever fills that role now.
+func _bind(arc_id: String, b: Dictionary, c: Dictionary) -> Dictionary:
+	var a := arc(arc_id)
+	var roles := _roles(a, b)
+	var filled := {}
+	for role: String in roles:
+		filled[role] = _fill(roles[role])
+		if filled[role] == "":
+			filled[role] = _stand_in(roles[role])
+	return _swap(c, filled)
+
+
+func _swap(v, filled: Dictionary):
+	if v is String and v.begins_with("$"):
+		return filled.get(v.substr(1), v)
+	if v is Array:
+		return (v as Array).map(func(x): return _swap(x, filled))
+	if v is Dictionary:
+		var out := {}
+		for k in v:
+			out[k] = _swap(v[k], filled)
+		return out
+	return v
+
+
+func _run(arc_id: String, b: Dictionary, acts, filled: Dictionary) -> void:
+	var list: Array = acts if acts is Array else [acts]
+	for act in list:
+		if act is Dictionary and not act.is_empty():
+			var bound: Dictionary = _swap(act, filled)
+			if bound.has("text"):
+				bound.text = _text(str(bound.text), filled)
+			w.history.do_action(bound)
+
+
+func _text(t: String, filled: Dictionary) -> String:
+	for role: String in filled:
+		var id: String = filled[role]
+		var nm: String = str(w.agents.agent(id).get("name", id)) if w.agents.agent(id).size() > 0 else id
+		t = t.replace("{%s}" % role, nm)
+	return t
+
+
+func _place(b: Dictionary, filled: Dictionary) -> String:
+	var p = b.get("place", "")
+	if p is String and p.begins_with("$"):
+		return str(filled.get(p.substr(1), ""))
+	return str(p)

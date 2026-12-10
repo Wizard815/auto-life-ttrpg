@@ -231,8 +231,8 @@ marry, kill, sack or ruin a town, pass a law, spawn, a happening by tag. `ctx` c
     { "never": "happening", "tags": ["plague", "undead"] }
   ],
   "fate_bound": [
-    { "id": "siege_of_ironhold", "date": "3-10-01", "beat": { "do": "war", "a": "redcap", "b": "ironhold" },
-      "roles": { "attacker": { "lead_of": "redcap" } }, "window_days": 60 }
+    { "id": "siege_of_ironhold", "date": "3-10-01", "do": { "do": "war", "a": "redcap", "b": "ironhold" },
+      "roles": { "attacker": { "lord_of": "redcap" } }, "window_days": 60 }
   ],
   "protected": [
     { "who": "queen_ela", "mode": "players_only" },
@@ -283,10 +283,10 @@ happening chains today). The arc has default tiers, and any beat can set its own
 "arcs": [
   { "id": "fall_of_the_deep_halls", "kind": "plot", "tiers": { "difficulty": 7, "importance": 9, "fate": 8 },
     "beats": [
-      { "id": "omens", "day": 30, "beat": { "do": "event", "kind": "omen" }, "tiers": { "fate": 4 } },
-      { "id": "siege", "date": "3-10-01", "roles": { "attacker": { "lead_of": "redcap" } },
-        "beat": { "do": "war", "a": "redcap", "b": "ironhold" }, "window_days": 60, "then": ["fall"] },
-      { "id": "fall", "beat": { "do": "ruin", "place": "deep_halls" }, "tiers": { "fate": 10, "difficulty": 9 } } ] },
+      { "id": "omens", "day": 30, "do": { "do": "event", "kind": "omen", "text": "omens" }, "tiers": { "fate": 4 } },
+      { "id": "siege", "date": "3-10-01", "roles": { "attacker": { "lord_of": "redcap" } },
+        "do": { "do": "war", "a": "redcap", "b": "ironhold" }, "window_days": 60 },
+      { "id": "fall", "after": "siege", "after_days": 20, "do": { "do": "event", "kind": "fall", "place": "deep_halls", "text": "the deep halls fall" }, "tiers": { "fate": 10, "difficulty": 9 } } ] },
   { "id": "lost_heir", "kind": "quest", "for": "players", "tiers": { "difficulty": 3, "importance": 5, "fate": 2 } }
 ]
 ```
@@ -532,8 +532,11 @@ Everything the DM knows is data the sim can use. The DM never fights the sim; th
   "known_by": [] } ]
 ```
 
+(`cause_heat` and `nudge` are planned with causes and groups; the rest of this works today.)
+
+
 How this uses the DM's knowledge against the sim:
-- **Drivers act on purpose.** People with a role in an arc weigh their arc's next step in their own choices (recruit,
+- **Drivers act on purpose** (not built yet). People with a role in an arc weigh their arc's next step in their own choices (recruit,
   move, buy, hide). It's a real goal, so the sim plays them as smart, not random.
 - **Clues fall out on their own.** Each step done by a secret arc makes events, and with gossip on those become rumours
   ("hooded strangers buying lamp oil"). The players can find the plot by what the world says, and `known_by` grows as
@@ -574,9 +577,11 @@ The forecast is the GM's, but players can earn a glimpse of it in two ways:
 - `relevance`: 1 if the quest *is* that beat, 0.5 if it's a main-story quest in the same arc, 0.15 if it's a side
   quest that touches it, 0 if unrelated. Quests set `main` or `side` and the arcs they touch.
 - `importance` and `difficulty`: the beat's tiers.
-- The push then fights the beat's fate resist (`fate_curve`). With the starting curve, one main-story quest that *is*
-  a fate-10 beat takes the hold from 1 to about 0.9: it shakes, it isn't broken. Several big deeds, or several
-  parties, break it (L46). `push_scale` tunes the whole thing. Batch runs check those numbers before they're set.
+- The push then fights the beat's **player resist**, `resist ^ player_power` (default 10), where `resist` comes from
+  the fate curve. The world's own drift fights the full `resist` (fate 10: 0.99), but players fight a softer one
+  (fate 10: about 0.9; fate 8: about 0.6; fate 5: about 0.03). So one main-story quest that *is* a fate-10 beat takes
+  its hold from 1 to about 0.9: it shakes, it isn't broken. Five or six of those, or several parties, break it (L46),
+  while the world alone almost never does. `push_scale` tunes the whole thing. **Built** (`life_arcs.gd`).
 
 ### Maps and distance
 
