@@ -31,6 +31,16 @@ print(kit.report_text())          # every feature: on, partly on (and what it wo
 | causes and groups | `causes` | planned |
 | feel sliders | `macros` | planned |
 
+## Events
+
+Every event the kit makes carries the keys agreed with Auto-Life for all events:
+- `vis`: who may know it: `["all"]`, or for a secret arc `["gm"]` plus `"party:<id>"` for each party that has learned
+  of it (`arcs.learn(arc, who)`);
+- `because`: a short machine-made reason ("Bram was gone, so Ela stood in", "it was turned by party1", "what it rests
+  on broke (at peace crown / rebels)").
+
+Clues are for everyone, and their `because` gives nothing away.
+
 ## Engine and tests
 
 The engine is not copied into this repo. `engine.json` pins the Auto-Life commit the kit runs on, and

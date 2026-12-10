@@ -226,7 +226,8 @@ func complete(arc_id: String, beat_id: String, deed := 1.0, by := "") -> void:
 	r.state = "by_players"
 	r.done_day = w.day()
 	var b := beat(arc_id, beat_id)
-	w.event("arc_beat", b.get("place", ""), b.get("text", beat_id), { "arc": arc_id, "beat": beat_id, "by": by, "major": tier(arc_id, beat_id, "importance") >= 6 })
+	w.event("arc_beat", b.get("place", ""), b.get("text", beat_id), _meta(arc_id, { "beat": beat_id, "by": by, "major": tier(arc_id, beat_id, "importance") >= 6 },
+		"%s did it" % (_name(by) if by != "" else "the players")))
 	_clue(arc_id, b)
 	for t: Dictionary in b.get("touches", []):
 		push(t.arc, t.beat, deed, t.get("relevance", "side"), by, "%s: %s" % [arc_id, beat_id], t.get("against", true))
@@ -419,7 +420,8 @@ func _drive(a: Dictionary, b: Dictionary, r: Dictionary, due: int, check: bool) 
 		if _roll(a.id, b.id, w.day()) < p:
 			var any_driver: String = who.values()[w.day() % who.size()]
 			var at: String = w.agents.agent(any_driver).get("at", place)
-			w.event("arc_clue", at, lines[int(d.clues) % lines.size()], { "arc": a.id, "beat": b.id, "lead": true })
+			w.event("arc_clue", at, lines[int(d.clues) % lines.size()], { "arc": a.id, "beat": b.id, "lead": true, "vis": ["all"],
+				"because": "someone is at work on something here" })
 			d.clues = int(d.clues) + 1
 
 
@@ -529,10 +531,19 @@ func _come(a: Dictionary, b: Dictionary, r: Dictionary, due: int) -> void:
 	var text := _text(b.get("text", b.id), filled)
 	if stand.is_empty():
 		r.state = "done"
-		w.event("arc_beat", _place(b, filled), text, { "arc": a.id, "beat": b.id, "major": tier(a.id, b.id, "importance") >= 6 })
+		var doers := _people(filled)
+		w.event("arc_beat", _place(b, filled), text, _meta(a.id, { "beat": b.id, "major": tier(a.id, b.id, "importance") >= 6 },
+			"it was meant to be (fate %d)%s" % [tier(a.id, b.id, "fate"), (" and " + doers + " saw it through") if doers != "" else ""]))
 	else:
 		r.state = "rerouted"
-		w.event("arc_rerouted", _place(b, filled), text, { "arc": a.id, "beat": b.id, "stand_ins": stand, "major": tier(a.id, b.id, "importance") >= 6 })
+		var why := []
+		var roles := _roles(a, b)
+		for role: String in stand:
+			var spec: Dictionary = roles[role]
+			var gone: String = _name(str(spec.agent)) if spec.has("agent") else "the %s" % role
+			why.append("%s was gone, so %s stood in" % [gone, _name(stand[role])])
+		w.event("arc_rerouted", _place(b, filled), text, _meta(a.id, { "beat": b.id, "stand_ins": stand, "major": tier(a.id, b.id, "importance") >= 6 },
+			"; ".join(why)))
 	_clue(a.id, b)
 	arc_changed.emit(a.id, b.id, r.state)
 
@@ -543,7 +554,7 @@ func _echo(arc_id: String, b: Dictionary, r: Dictionary) -> void:
 	var e: Dictionary = b.echo
 	_run(arc_id, b, e.get("do", []), {})
 	w.event("arc_echo", b.get("place", ""), e.get("text", "an echo of what was meant: %s" % b.get("text", b.id)),
-		{ "arc": arc_id, "beat": b.id, "major": tier(arc_id, b.id, "importance") >= 6 })
+		_meta(arc_id, { "beat": b.id, "major": tier(arc_id, b.id, "importance") >= 6 }, "nobody could do it in time, so only an echo of it came"))
 	arc_changed.emit(arc_id, b.id, "echoed")
 
 
@@ -556,7 +567,8 @@ func _turn(arc_id: String, b: Dictionary, r: Dictionary, by_push: bool) -> void:
 			if float(p.amount) < 0.0 and p.by != "":
 				by[p.by] = float(by.get(p.by, 0.0)) - float(p.amount)
 	w.event("fate_turned", b.get("place", ""), b.get("turned_text", "what was meant is turned aside: %s" % b.get("text", b.id)),
-		{ "arc": arc_id, "beat": b.id, "by": by.keys(), "major": tier(arc_id, b.id, "importance") >= 4 })
+		_meta(arc_id, { "beat": b.id, "by": by.keys(), "major": tier(arc_id, b.id, "importance") >= 4 },
+			("it was turned by " + ", ".join(by.keys().map(func(x): return _name(x)))) if not by.is_empty() else "nobody was left to do it"))
 	arc_changed.emit(arc_id, b.id, "turned")
 
 
@@ -565,12 +577,72 @@ func _omen(arc_id: String, beat_id: String) -> void:
 	if not r.omen and float(r.hold) < _r("threshold", 0.5):
 		r.omen = true
 		var b := beat(arc_id, beat_id)
-		w.event("omen", b.get("place", ""), "what was meant wavers: %s" % b.get("text", beat_id), { "arc": arc_id, "beat": beat_id })
+		var broke := []
+		for c: Dictionary in b.get("rests_on", []):
+			var bound := _bind(arc_id, b, c)
+			if not w.fate.rests(bound):
+				broke.append(_cond_text(bound))
+		var pushers := {}
+		for p: Dictionary in r.pushes:
+			if float(p.amount) < 0.0 and p.by != "":
+				pushers[_name(p.by)] = true
+		var why := []
+		if not broke.is_empty():
+			why.append("what it rests on broke (%s)" % ", ".join(broke))
+		if not pushers.is_empty():
+			why.append("%s worked against it" % ", ".join(pushers.keys()))
+		w.event("omen", b.get("place", ""), "what was meant wavers: %s" % b.get("text", beat_id),
+			_meta(arc_id, { "beat": beat_id }, "; ".join(why) if not why.is_empty() else "its hold slipped"))
 
 
 func _clue(arc_id: String, b: Dictionary) -> void:
 	if b.has("clue"):
-		w.event("arc_clue", b.get("place", ""), b.clue, { "arc": arc_id, "beat": b.id, "heat": tier(arc_id, b.id, "importance") / 10.0 })
+		w.event("arc_clue", b.get("place", ""), b.clue, { "arc": arc_id, "beat": b.id, "heat": tier(arc_id, b.id, "importance") / 10.0,
+			"vis": ["all"], "because": "something happened here" })
+
+
+# --- Because and who may know (the shared event keys: vis, because) ---------------------------------------------
+
+## Who may know of an arc's events: everyone, or for a secret arc the GM plus whoever has learned of it (learn()).
+func vis(arc_id: String) -> Array:
+	if not arc(arc_id).get("secret", false):
+		return ["all"]
+	var out := ["gm"]
+	for who in s.arcs.get(arc_id, {}).get("known_by", []):
+		var k := str(who)
+		out.append(k if k.contains(":") else "party:" + k)
+	return out
+
+
+func _meta(arc_id: String, extra: Dictionary, because: String) -> Dictionary:
+	var out := extra.duplicate()
+	out.arc = arc_id
+	out.vis = vis(arc_id)
+	out.because = because
+	return out
+
+
+func _name(id: String) -> String:
+	var a := w.agents.agent(id)
+	return str(a.get("name", id)) if not a.is_empty() else id
+
+
+## The people among a beat's filled roles, by name.
+func _people(filled: Dictionary) -> String:
+	var out := []
+	for role: String in filled:
+		if not w.agents.agent(str(filled[role])).is_empty():
+			out.append(_name(str(filled[role])))
+	return ", ".join(out)
+
+
+func _cond_text(c: Dictionary) -> String:
+	for k: String in c:
+		var v = c[k]
+		if v is Array:
+			return "%s %s" % [k.replace("_", " "), " / ".join((v as Array).map(func(x): return _name(str(x))))]
+		return "%s %s" % [k.replace("_", " "), _name(str(v))]
+	return "?"
 
 
 # --- Roles ---------------------------------------------------------------------------------------------------------

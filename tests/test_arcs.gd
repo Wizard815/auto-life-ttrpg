@@ -47,6 +47,7 @@ func _init() -> void:
 	_save_load()
 	_drivers()
 	_protect()
+	_because()
 	_lore_run()
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
@@ -271,6 +272,41 @@ func _protect() -> void:
 		{ "canon": { "protected": [{ "who": "captain", "while": { "arc": "x" } }] } }))
 	var kit := LifeKit.attach(w4)
 	check(kit.report_text().contains("no arcs"), "a while-protection in a world without arcs is warned about")
+
+
+func _because() -> void:
+	var arcs := [
+		{ "id": "open", "tiers": { "fate": 8 }, "roles": { "ruler": { "lord_of": "crown" } }, "beats": [{ "id": "b", "day": 3, "text": "{ruler} holds court" }] },
+		{ "id": "plot", "secret": true, "beats": [
+			{ "id": "r", "day": 3, "roles": { "envoy": { "agent": "jarl", "stand_ins": [{ "agent": "captain" }] } }, "text": "{envoy} rides", "clue": "hoofprints" },
+			{ "id": "t", "day": 40, "rests_on": [{ "at_peace": ["crown", "rebels"] }], "text": "the secret pact", "lead_clues": ["whispers"], "drive_days": 30,
+				"roles": { "agent": { "agent": "captain" } } } ] }]
+	var w := world(arcs)
+	var ev := kinds(w)
+	var lt: LifeArcs = w.module("arcs")
+	w.agents.kill("jarl", "test")
+	w.advance_days(5)
+	var beat_ev: Dictionary = of(ev, "arc_beat")[0]
+	check(beat_ev.vis == ["all"] and str(beat_ev.because).contains("fate 8") and str(beat_ev.because).contains(w.agents.agent("king").name), "a public beat: vis all, and because names the fate and who did it: %s" % beat_ev.because)
+	var re: Dictionary = of(ev, "arc_rerouted")[0]
+	check(re.vis == ["gm"], "a secret arc's events are for the GM only")
+	check(str(re.because).contains(w.agents.agent("jarl").name) and str(re.because).contains(w.agents.agent("captain").name), "a reroute says who was gone and who stood in: %s" % re.because)
+	var clue: Dictionary = of(ev, "arc_clue")[0]
+	check(clue.vis == ["all"] and not str(clue.because).contains("plot"), "a clue is for everyone, and its because gives nothing away")
+	lt.learn("plot", "party1")
+	for i in 3:
+		lt.push("plot", "t", 1.5, "beat", "party1")
+	var omen: Dictionary = of(ev, "omen")[0]
+	check(omen.vis == ["gm", "party:party1"], "once a party learns of a plot, they may know its news: %s" % [omen.vis])
+	check(str(omen.because).contains("party1"), "an omen says why it wavers: %s" % omen.because)
+	w.advance_days(40)
+	var lead := of(ev, "arc_clue").filter(func(e): return e.get("lead", false))
+	check(lead.is_empty() or lead[0].vis == ["all"], "lead clues are for everyone")
+	var turned: Dictionary = of(ev, "fate_turned")[0]
+	check(str(turned.because).contains("party1"), "a turned beat says who turned it: %s" % turned.because)
+	for e: Dictionary in ev:
+		if str(e.kind) in ["arc_beat", "arc_rerouted", "arc_echo", "fate_turned", "omen", "arc_clue"]:
+			check(e.has("vis") and e.has("because") and str(e.because) != "", "every kit event carries vis and because (%s)" % e.kind)
 
 
 ## On the busy continent: a fate-10 war between two realms at peace comes on its day in every seed, with stand-ins
