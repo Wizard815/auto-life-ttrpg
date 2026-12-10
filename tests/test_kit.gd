@@ -121,12 +121,25 @@ func _fate_bound() -> void:
 	var w := LifeWorld.new(vale_data({ "canon": { "protected": [{ "who": "x", "mode": "fate_bound" }] } }))
 	LifeKit.attach(w)
 	var c: LifeCanon = w.module("canon")
+	var first := c.gate("death", { "agent": "x", "why": "a" })
+	var same := true
+	for i in 60:
+		w.advance(24)
+		same = same and c.gate("death", { "agent": "x", "why": str(i), "place": "p%d" % i }) == first
+	check(same, "fate-bound is one roll per world: trying every day doesn't wear it down")
 	var held := 0
 	for i in 2000:
-		if not c.gate("death", { "agent": "x", "why": str(i), "place": "p%d" % i }):
+		w.data.seed = i + 1
+		if not c.gate("death", { "agent": "x", "why": str(i) }):
 			held += 1
-	check(held > 1940 and held < 2000, "fate-bound holds about 99%% of the time, never always: %d of 2000" % held)
-	check(c.broken().size() == 2000 - held, "each time fate let go is kept")
+	check(held > 1940 and held < 2000, "fate-bound holds in about 99%% of worlds, never all: %d of 2000" % held)
+	check(c.broken().size() == (2000 - held) + (61 if first else 0), "each time fate let go is kept")
+	w.data.seed = 1
+	var w2 := LifeWorld.new(vale_data({ "canon": { "fate_bound_hold": 0.0,
+		"protected": [{ "who": "x", "mode": "fate_bound" }, { "who": "x", "mode": "law" }] } }))
+	LifeKit.attach(w2)
+	var c2: LifeCanon = w2.module("canon")
+	check(not c2.gate("death", { "agent": "x" }) and c2.broken().is_empty(), "a break later refused by a rule is not kept")
 	check(c.gate("death", { "agent": "x", "by_player": true }), "fate-bound gives way to players")
 	var before := w.rng.state
 	c.gate("death", { "agent": "x" })

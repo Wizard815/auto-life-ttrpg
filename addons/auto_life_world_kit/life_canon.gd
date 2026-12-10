@@ -19,8 +19,9 @@ extends LifeModule
 ## f (either side, the one acting, or the law's faction), tags [..] (any of a happening's tags), ids [..] (happening
 ## ids), law, place, agent, forced (true for a law forced by history or fate).
 ## Protected "against" defaults: a person against death, a place against ruin.
-## Modes (owner L46, L47): law never breaks. fate_bound holds against the world fate_bound_hold of the time (0.99), and
-## gives way to players. players_only never happens by the world's own hand, only by players.
+## Modes (owner L46, L47): law never breaks. fate_bound holds in fate_bound_hold of worlds (0.99): the roll is made
+## once per world, protection and act, not on every try, so a world that tries every day doesn't wear it down. It gives
+## way to players. players_only never happens by the world's own hand, only by players.
 ## Players act through as_player(callable) (or ctx "by_player": true). What players break is kept in broken() for fate
 ## to work around later.
 ##
@@ -52,6 +53,8 @@ func as_player(act: Callable) -> void:
 
 func gate(action: String, ctx: Dictionary) -> bool:
 	var by_player: bool = _player > 0 or bool(ctx.get("by_player", false))
+	# Breaks are kept only once every rule has said yes, so a later refusal leaves no break that never happened.
+	var breaks: Array = []
 	for rule: Dictionary in _cfg().get("law", []):
 		if _names(rule.get("never", ""), action) and _match(rule, action, ctx):
 			_refuse(action, ctx, rule.get("text", "world rule"))
@@ -65,12 +68,14 @@ func gate(action: String, ctx: Dictionary) -> bool:
 			_refuse(action, ctx, why)
 			return false
 		if by_player:
-			_broken(action, ctx, why, mode)
+			breaks.append([why, mode])
 			continue
-		if mode == "players_only" or _holds(action, ctx):
+		if mode == "players_only" or _holds(action, p):
 			_refuse(action, ctx, why)
 			return false
-		_broken(action, ctx, why, mode)
+		breaks.append([why, mode])
+	for b: Array in breaks:
+		_broken(action, ctx, b[0], b[1])
 	return true
 
 
@@ -158,10 +163,11 @@ func _protects(p: Dictionary, action: String, ctx: Dictionary) -> bool:
 	return false
 
 
-## A fate-bound protection holds against the world fate_bound_hold of the time. Its own dice, seeded from the world,
-## the day and the act, so the world's own dice (and so its whole future) are untouched by asking.
-func _holds(action: String, ctx: Dictionary) -> bool:
-	_rng.seed = hash([int(data.get("seed", 1)), w.day(), action, str(ctx.get("agent", "")), str(ctx.get("place", ""))])
+## Does a fate-bound protection hold in this world? One roll per world seed, protection and act (not per day or per
+## try), so it holds in fate_bound_hold of worlds however often the world tries. Its own dice, so the world's own dice
+## (and so its whole future) are untouched by asking.
+func _holds(action: String, p: Dictionary) -> bool:
+	_rng.seed = hash([int(data.get("seed", 1)), action, str(p.get("who", "")), str(p.get("place", ""))])
 	return _rng.randf() < float(_cfg().get("fate_bound_hold", 0.99))
 
 
