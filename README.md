@@ -43,6 +43,16 @@ bash test.sh        # fetches the engine if needed, then runs every tests/test_*
 Set `GODOT=/path/to/godot` if Godot is somewhere else. To try another engine without changing the pin:
 `ENGINE_REPO=/path/to/auto-life ENGINE_COMMIT=main bash test.sh` (a URL or a local checkout, a commit or a branch).
 
+## Staying in step with Auto-Life
+
+The game Auto-Life and this kit move together until they are ready to diverge: one engine, two layers. Generic sim
+mechanics go into the engine (github.com/Wizard815/auto-life, main); the tabletop layer stays here. After every engine
+change on main, run:
+
+```bash
+bash tools/check_upstream.sh --repin    # tests the kit on auto-life main, and moves the pin there if every check passes
+```
+
 ## License
 
 Source-available under the [PolyForm Shield License 1.0.0](LICENSE); [LICENSING.md](LICENSING.md) explains it in
