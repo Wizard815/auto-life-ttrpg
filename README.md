@@ -1,0 +1,48 @@
+# Auto-Life TTRPG
+
+A world kit for tabletop role-playing games, built on the [Auto-Life](https://github.com/Wizard815/auto-life)
+living-world engine. It builds a world from its lore and keeps it on that lore while it runs, so a GM's world keeps
+living between sessions: rulers rise and fall, groups form around shared causes, rumours travel, and the lore's
+fixed points still happen. It is meant to run behind [Alexandria](https://github.com/Wizard815/alexandria), and lives
+here until it works as a full Alexandria mod.
+
+Auto-Life itself is the engine for video games; this kit is its tabletop brother. The kit never changes the engine:
+it plugs into three small hooks the engine offers (`add_module`, `has_module`, `allows`), and a world without the
+kit's data runs exactly as it would without the kit.
+
+Design: [docs/world-building.md](docs/world-building.md).
+
+## Use
+
+```gdscript
+var w := LifeWorld.new(data)
+var kit := LifeKit.attach(w)      # after a load too: LifeKit.attach(w), then w.from_bytes(save)
+print(kit.report_text())          # every feature: on, partly on (and what it works without), off (and why), not built
+```
+
+## Built
+
+| Feature | Data | State |
+|---|---|---|
+| kit manifest and report | `addons/auto_life_world_kit/kit.json` | built |
+| world rules and protected | `canon` | built: `law` (world rules: never war, peace, marriage, founding... by sides, peoples, tags, law), `protected` people and places with modes `law`, `fate_bound` (holds in about 99% of worlds, gives way to players) and `players_only`; players act through `canon.as_player(...)`; breaks are kept for fate to work around |
+| fate-bound arcs (roles, reroute, convergence, 1–10 tiers) | `arcs` | next |
+| peoples | `peoples` | planned |
+| causes and groups | `causes` | planned |
+| feel sliders | `macros` | planned |
+
+## Engine and tests
+
+The engine is not copied into this repo. `engine.json` pins the Auto-Life commit the kit runs on, and
+`tools/get_engine.sh` fetches it (with two test worlds) into gitignored folders.
+
+```bash
+bash test.sh        # fetches the engine if needed, then runs tests/test_kit.gd on a local copy with Godot 4.7
+```
+
+Set `GODOT=/path/to/godot` if Godot is somewhere else.
+
+## License
+
+Source-available under the [PolyForm Shield License 1.0.0](LICENSE); [LICENSING.md](LICENSING.md) explains it in
+plain English.

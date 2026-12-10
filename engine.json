@@ -1,0 +1,5 @@
+{
+	"_read_me": "The Auto-Life engine this kit runs on. tools/get_engine.sh fetches exactly this commit. 672deb2 = auto-life branch dnd (engine hooks 90e2ab4) plus the engine gate fixes. Move it to an auto-life main commit once main on GitHub has the hooks.",
+	"repo": "https://github.com/Wizard815/auto-life.git",
+	"commit": "672deb26e02f31fd129ec2dced04aa69dbb7838b"
+}

@@ -1,0 +1,12 @@
+{
+	"id": "world_kit",
+	"name": "Auto-Life world kit (the TTRPG Super-Addon)",
+	"requires": ["core"],
+	"features": {
+		"canon":   { "label": "World rules and protected", "script": "life_canon.gd", "requires": [], "uses": ["fate", "ambition", "laws", "happenings", "people"] },
+		"peoples": { "label": "Peoples and cultures", "script": "", "requires": ["people"], "uses": ["personality", "meetings"] },
+		"causes":  { "label": "Causes and groups", "script": "", "requires": ["people", "factions"], "uses": ["gossip", "renown", "personality", "plans"] },
+		"arcs":    { "label": "Arcs, plots and quests", "script": "", "requires": ["fate"], "uses": ["gossip", "renown"] },
+		"macros":  { "label": "Feel sliders", "script": "", "requires": [], "uses": [] }
+	}
+}
