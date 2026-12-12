@@ -1,5 +1,6 @@
 {
 	"id": "world_kit",
+	"version": "0.5.0",
 	"name": "Auto-Life world kit (the TTRPG Super-Addon)",
 	"requires": ["core"],
 	"features": {

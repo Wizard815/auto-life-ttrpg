@@ -413,36 +413,19 @@ game's dialogue):
 
 ## 11. Alexandria
 
-- The Super-Addon ships as one Alexandria **code mod**, `auto-life`. It runs Auto-Life headless as a sidecar (an
-  optional container, like the ollama and whisper examples in `deploy/examples/`).
-- Alexandria side, `requires`: the world clock, People, and the leak guard. `uses`: DownTime, Encounters, story events,
-  Biblio, and MANA. Features light up only for what the world has on.
-- **Needed in Alexandria:** a `clockPassed(worldId, days, parts)` hook (code-mod hooks today are only `roll`, `damage` and
-  `foesHalfDown`), an approval queue (the sim proposes, and the GM approves or edits before players see it), and MCP tools
-  so Minerva can read the sim's state.
-
-### The Living World in the wiki (L59)
-
-The sim is built from Alexandria's wiki, lore and story bible, and it gets its **own place in the wiki**: tracked
-separately, but linked into everything, so the sim stays true to the world and the world shows what the sim is doing.
-
-- **Reads:** Biblio articles, the library, the story bible and the timeline are what the importer builds from (section
-  12), and re-sync keeps reading them.
-- **Its own branch:** a Biblio branch, **Living World**, that the sim writes and the lore never mixes with. Lore
-  articles stay the GM's canon text, and sim pages are the record of what has happened since the campaign began.
-  - one page per town, faction, notable person and group: who rules now, wars, deaths, groups, renown, recent events;
-  - a **Chronicle** page: the story sifter's top stories by month;
-  - an **Arcs** page: each arc on track, wobbling, rerouted or turned (GM only);
-  - a **Drift** page: the drift alarm's measure and the lore conflicts answered.
-- **Linked both ways:** each sim page links to its lore article, and each lore article shows a small "Living World"
-  link to its sim page. Minerva, search and the story bible read both, so an answer can say what the lore says and
-  what's true now.
-- **Levels:** new sim pages start GM only. The GM can share a page, or let a region's rumours become a player page
-  (what that region believes, from word of mouth, which may be wrong).
-- **Writes** go through Biblio's own approval cards, or straight in if the GM says so. Biblio's versions keep every
-  change, so the GM can see how a town's page changed week by week.
-- The sim's own save is still the truth for the simulation. The Living World pages are its readable mirror, rebuilt
-  from the save whenever it changes.
+- **Built (2026-12-12):** the mod lives in this repo, not in Alexandria's (owner: "its a whole repo itself. just have
+  the mod link to the repo"). `codemod.json` at the root points Alexandria at `alexandria/index.mjs`. Install it by
+  cloning this repo into Alexandria's code mods folder; see `alexandria/README.md`.
+- The sim runs in a sidecar: Godot headless (`server/life_server.gd`, `server/life_service.gd`), one Auto-Life world
+  per Alexandria world, saved after every change, behind a shared token. `docker/` has its image and a compose
+  override for Alexandria.
+- The mod ships the "Auto-Life living world" house rule (per world, under Mods). It follows the world clock
+  (Alexandria's event hub, plus a catch-up every 5 minutes): whole days passed are lived, once. It gives the GM
+  status, news, digest, arcs and deed routes; players get the date and news filtered by the sim's `vis`. It also adds
+  MCP tools for Minerva.
+- Nothing is needed in Alexandria itself. A `clockPassed` hook would still be cleaner than listening to clock events,
+  and an approval queue (the GM releasing news before players see it) and the Living World pages in Biblio are the
+  next steps.
 
 ## 12. Alexandria: import, the DM's levers, maps (owner L53, 2026-12-10)
 
