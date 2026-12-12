@@ -63,6 +63,11 @@ change on main, run:
 bash tools/check_upstream.sh --repin    # tests the kit on auto-life main, and moves the pin there if every check passes
 ```
 
+## Changes
+
+`main` takes changes only through pull requests: work on a branch, run `bash test.sh`, open a PR. A PR is merged once
+every check passes.
+
 ## License
 
 Source-available under the [PolyForm Shield License 1.0.0](LICENSE); [LICENSING.md](LICENSING.md) explains it in
