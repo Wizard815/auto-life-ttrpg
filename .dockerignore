@@ -1,0 +1,5 @@
+.git
+.godot
+addons/auto_life_world
+worlds/continent
+tests/data/fantasy_vale.json

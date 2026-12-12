@@ -41,6 +41,11 @@ Every event the kit makes carries the keys agreed with Auto-Life for all events:
 
 Clues are for everyone, and their `because` gives nothing away.
 
+## Alexandria
+
+This repo is also an Alexandria code mod: clone it into Alexandria's code mods folder and run the sidecar (Godot
+headless, `server/`). See [alexandria/README.md](alexandria/README.md). Nothing goes into Alexandria's own repo.
+
 ## Engine and tests
 
 The engine is not copied into this repo. `engine.json` pins the Auto-Life commit the kit runs on, and

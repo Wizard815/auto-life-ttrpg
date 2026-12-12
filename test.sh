@@ -21,4 +21,9 @@ for t in tests/test_*.gd; do
 	"$G" --headless --path . -s "$t" 2>&1 | grep -v -e "^Godot Engine" -e "^$"
 	[ "${PIPESTATUS[0]}" = 0 ] || fail=1
 done
+if command -v node >/dev/null; then
+	echo "== alexandria/test (the code mod, with a real sidecar)"
+	LIFE_RUN_DIR="$L" GODOT="$G" node --test --test-reporter=dot alexandria/test/*.test.mjs 2>&1 | tail -n 3
+	[ "${PIPESTATUS[0]}" = 0 ] || fail=1
+fi
 exit $fail
