@@ -149,7 +149,7 @@ test('a sidecar that is down is a clear 502, not a crash', async () => {
 
 test('the MCP tools call the mod routes', () => {
   const names = mod.mcpTools.map((t) => t.name);
-  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
+  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
   const b = mod.mcpTools.find((t) => t.name === 'auto_life_builder');
   assert.ok(b.write && b.gmOnly);
   assert.deepEqual(b.call({ op: 'view' }), { method: 'GET', path: 'codemods/auto-life/builder' });
@@ -238,4 +238,27 @@ test('the world builder: GM only, reads an export Alexandria kept, refuses to bu
   assert.equal((await r.call('POST', '/builder/explode', { world: 'wb' })).statusCode, 404, 'unknown steps are refused');
   const view = await r.call('GET', '/builder', { world: 'wb' });
   assert.equal(view.body.map.name, 'Atlas');
+});
+
+test('the engine\'s newer parts: a place card, dungeons, weather, the GM\'s levers', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wv');
+  assert.equal((await r.call('POST', '/link', { world: 'wv', body: { world: 'continent', seed: 2 } })).statusCode, 200);
+  assert.equal((await r.call('POST', '/advance', { world: 'wv', body: { days: 20 } })).statusCode, 200);
+  assert.equal((await r.call('GET', '/here', { world: 'wv' })).statusCode, 409, 'no party place yet and no ?place');
+  const places = (await r.call('GET', '/places', { world: 'wv' })).body.places;
+  const town = places.find((p) => p.market).id;
+  const card = await r.call('GET', '/here', { world: 'wv', query: { place: town } });
+  assert.equal(card.statusCode, 200, JSON.stringify(card.body));
+  assert.ok(card.body.weather && Array.isArray(card.body.dungeons));
+  assert.equal((await r.call('GET', '/here', { world: 'wv', role: 'player', query: { place: town } })).statusCode, 403, 'players only see where the party is');
+  const dl = await r.call('GET', '/dungeons', { world: 'wv', role: 'player' });
+  assert.ok(dl.body.dungeons.length > 0 && !('holder' in dl.body.dungeons[0]));
+  assert.ok((await r.call('GET', '/weather', { world: 'wv' })).body.on);
+  assert.equal((await r.call('POST', '/state', { world: 'wv', role: 'player', body: { target: town, state: 'boom' } })).statusCode, 403);
+  const st = await r.call('POST', '/state', { world: 'wv', body: { target: town, state: 'boom', why: 'a fair' } });
+  assert.equal(st.statusCode, 200, JSON.stringify(st.body));
+  assert.ok(d.notes.some((n) => n.type === 'mods-note' && /started boom/.test(n.data.text)));
+  assert.equal((await r.call('POST', '/reveal', { world: 'wv', body: { place: town } })).statusCode, 404, 'a town is not hidden');
 });
