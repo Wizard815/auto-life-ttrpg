@@ -1,0 +1,118 @@
+<!doctype html>
+<!-- The Game Master's Living world page, shown inside Alexandria (Mods → Living world). Alexandria serves it sandboxed:
+     no network, no cookies. Every call goes through Alexandria's frame bridge (alx:call) to this mod's own routes. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --bg: Canvas; --fg: CanvasText; --card: transparent; --line: color-mix(in srgb, var(--fg) 18%, transparent); --accent: #6a8; --input: var(--bg);
+    color-scheme: light dark; font: 14px/1.45 var(--font, system-ui, sans-serif); }
+  body { margin: 0; padding: 4px 2px 16px; color: var(--fg); background: transparent; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
+  h2 { font-size: 15px; margin: 0 0 8px; }
+  .muted { opacity: .7; } .small { font-size: 12px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button, select, input { font: inherit; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--input); color: var(--fg); }
+  button { cursor: pointer; } button:not([disabled]):hover { border-color: var(--accent); } button[disabled] { opacity: .5; cursor: default; }
+  ul { margin: 0; padding-left: 18px; } li { margin: 2px 0; }
+  table { border-collapse: collapse; width: 100%; } td, th { text-align: left; padding: 3px 6px; border-bottom: 1px solid color-mix(in srgb, var(--fg) 10%, transparent); }
+  .err { color: #c55; } .ok { color: #4a4; } .warn { color: #c90; }
+  .tag { display: inline-block; padding: 0 6px; border-radius: 6px; font-size: 12px; background: color-mix(in srgb, var(--fg) 10%, transparent); }
+</style>
+</head>
+<body>
+<div id="err" class="err" role="alert"></div>
+<section id="link-box"><h2>Living world</h2><div id="link">Loading…</div></section>
+<section id="feat-box" hidden><h2>What the world runs</h2><div id="features"></div></section>
+<section id="arcs-box" hidden><h2>Arcs, plots and quests</h2><div id="arcs"></div></section>
+<section id="towns-box" hidden><h2>Towns and places</h2><p class="small muted">Match your towns to the living world's places. Matched towns get living prices, a job board and "since you were here".</p><div id="towns"></div></section>
+<section id="jobs-box" hidden><h2>Job board where the party is</h2><div id="jobs"></div></section>
+<section id="news-box" hidden><h2>Latest news (everything)</h2><div id="news"></div></section>
+<script>
+const MOD = 'auto-life';
+let seq = 0, plugins = {};
+const waiting = new Map();
+// Alexandria sends its theme in the hello, so the page matches the app (dark or light).
+function applyTheme(t) {
+  if (!t) return;
+  const r = document.documentElement.style;
+  for (const [k, v] of [['--bg', t.bg], ['--fg', t.fg], ['--card', t.card], ['--accent', t.accent], ['--line', t.border], ['--font', t.font && t.font + ', system-ui, sans-serif'], ['--input', t.bg]]) if (v) r.setProperty(k, v);
+  r.setProperty('color-scheme', t.dark ? 'dark' : 'light');
+}
+window.addEventListener('message', (e) => {
+  const m = e.data || {};
+  if (m.type === 'alx:reply' && waiting.has(m.id)) { const w = waiting.get(m.id); waiting.delete(m.id); m.ok ? w.ok(m.data) : w.no(new Error(m.error)); }
+  if (m.type === 'alx:hello') { applyTheme(m.theme); plugins = m.plugins || {}; load(); }
+  if (m.type === 'alx:event') load();
+});
+const call = (method, p, body) => new Promise((ok, no) => { const id = ++seq; waiting.set(id, { ok, no }); parent.postMessage({ type: 'alx:call', id, method, path: `/codemods/${MOD}/${p}`, body }, '*'); });
+const el = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const show = (id, on) => { el(id).hidden = !on; };
+const fit = () => parent.postMessage({ type: 'alx:height', height: document.documentElement.scrollHeight + 8 }, '*');
+const err = (e) => { el('err').textContent = e ? String(e.message || e) : ''; fit(); };
+parent.postMessage({ type: 'alx:listen', types: ['mods-note', 'clock', 'shop-here'] }, '*');
+
+async function act(fn) { try { err(null); await fn(); await load(); } catch (e) { err(e); } }
+
+async function load() {
+  let st;
+  try { st = await call('GET', 'status'); } catch (e) { el('link').innerHTML = `<p class="err">${esc(e.message)}</p>`; return fit(); }
+  if (!st.linked) {
+    el('link').innerHTML = `<p>This world has no living world yet. Start one:</p>
+      <div class="row"><select id="w"><option value="continent">Random continent</option><option value="vale">Small valley (test)</option></select>
+      <label class="small">Seed <input id="seed" type="number" value="1" style="width:6em"></label><button id="go">Start the living world</button></div>
+      <p class="small muted">It starts at today's world date and lives every day the clock passes from now on.</p>`;
+    el('go').onclick = () => act(() => call('POST', 'link', { world: el('w').value, seed: Number(el('seed').value) || 1 }));
+    ['feat-box', 'arcs-box', 'towns-box', 'jobs-box', 'news-box'].forEach((x) => show(x, false));
+    return fit();
+  }
+  const behind = Math.floor((st.clockMinutes - st.syncedMinutes) / 1440);
+  el('link').innerHTML = `<p><strong>${esc(st.date)}</strong> <span class="muted">(sim day ${st.day})</span>
+      ${behind > 0 ? `<span class="warn">· ${behind} day${behind === 1 ? '' : 's'} behind the world clock</span>` : '<span class="ok">· in step with the world clock</span>'}</p>
+    ${st.lastError ? `<p class="err small">Last problem: ${esc(st.lastError)}</p>` : ''}
+    <div class="row"><button id="sync">Catch up now</button><label class="small">Live <input id="days" type="number" min="1" max="3650" value="7" style="width:5em"> days by hand</label><button id="adv">Go</button>
+    <button id="unlink" title="Stop following the clock (the living world is kept)">Unlink</button></div>`;
+  el('sync').onclick = () => act(() => call('POST', 'sync'));
+  el('adv').onclick = () => act(() => call('POST', 'advance', { days: Number(el('days').value) }));
+  el('unlink').onclick = () => act(() => call('POST', 'unlink', {}));
+  show('feat-box', true);
+  el('features').innerHTML = `<ul>${(st.report || []).map((f) => `<li><span class="tag">${esc(f.state)}</span> <strong>${esc(f.label || f.feature)}</strong>${f.state === 'off' && f.missing?.length ? ` <span class="small muted">needs ${esc(f.missing.join(', '))}</span>` : ''}${f.state === 'partly on' && f.without?.length ? ` <span class="small muted">works without ${esc(f.without.join(', '))}</span>` : ''}</li>`).join('')}</ul>`;
+  await Promise.all([arcs(), towns(), jobs(), news()]);
+  fit();
+}
+
+async function arcs() {
+  show('arcs-box', plugins.arcs !== false);
+  if (plugins.arcs === false) return;
+  const a = (await call('GET', 'arcs').catch(() => ({ arcs: [] }))).arcs || [];
+  el('arcs').innerHTML = a.length ? `<table><tr><th>Arc</th><th>Kind</th><th>How it stands</th></tr>${a.map((x) => `<tr><td>${esc(x.id)}${x.secret ? ' <span class="tag">secret</span>' : ''}</td><td>${esc(x.kind)}</td><td>${esc(typeof x.status === 'string' ? x.status : JSON.stringify(x.status))}</td></tr>`).join('')}</table>` : '<p class="muted small">No arcs in this world.</p>';
+}
+
+async function towns() {
+  show('towns-box', true);
+  let t;
+  try { t = await call('GET', 'places'); } catch (e) { el('towns').innerHTML = `<p class="err small">${esc(e.message)}</p>`; return; }
+  const opts = (sel) => `<option value="">(not matched)</option>${t.places.map((p) => `<option value="${esc(p.id)}"${p.id === sel ? ' selected' : ''}>${esc(p.name)}${p.market ? '' : ' (no market)'}</option>`).join('')}`;
+  el('towns').innerHTML = t.towns.length
+    ? `<table><tr><th>Your town</th><th>Living-world place</th></tr>${t.towns.map((x) => `<tr><td>${esc(x.name)}</td><td><select data-town="${esc(x.id)}">${opts(x.place)}</select>${x.place && !x.matched ? ' <span class="small muted">(by name)</span>' : ''}</td></tr>`).join('')}</table>`
+    : '<p class="small muted">No towns yet: make them under Shops → Towns.</p>';
+  el('towns').querySelectorAll('select').forEach((s) => { s.onchange = () => act(() => call('POST', 'places/map', { town: s.dataset.town, place: s.value })); });
+}
+
+async function jobs() {
+  show('jobs-box', plugins.jobs !== false);
+  if (plugins.jobs === false) return;
+  const j = await call('GET', 'jobs').catch((e) => ({ jobs: [], note: e.message }));
+  el('jobs').innerHTML = j.jobs.length ? `<ul>${j.jobs.map((x) => `<li><strong>${esc(x.kind.replace(/_/g, ' '))}</strong>: ${esc(x.target)} (${esc(x.faction)}) · reward ${x.reward}</li>`).join('')}</ul>` : `<p class="small muted">${esc(j.note || 'No jobs posted here right now.')}</p>`;
+}
+
+async function news() {
+  show('news-box', true);
+  const n = (await call('GET', 'news?limit=15').catch(() => ({ events: [] }))).events || [];
+  el('news').innerHTML = n.length ? `<ul>${n.map((e) => `<li><span class="small muted">day ${e.day}</span> ${esc(e.text)}${typeof e.because === 'string' && e.because ? ` <span class="small muted">because ${esc(e.because)}</span>` : ''}</li>`).join('')}</ul>` : '<p class="small muted">Nothing yet.</p>';
+}
+fit();
+</script>
+</body>
+</html>

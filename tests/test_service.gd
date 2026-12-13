@@ -57,6 +57,25 @@ func _init() -> void:
 	check((sv.worlds.t1 as LifeWorld).to_bytes() == (again.worlds.t1 as LifeWorld).to_bytes(), "a reloaded world goes on exactly the same")
 	check(sv.handle("POST", "/w/t1/create", {}, { "world": "vale", "seed": 2 })[0] == 200, "a built-in world can be made too (and replaces the old one)")
 	check(sv.handle("POST", "/w/t1/delete", {}, {})[0] == 200 and sv.handle("GET", "/w/t1/status", {}, {})[0] == 404, "a world can be deleted")
+	# One sidecar for every table world: places, markets and jobs; idle worlds leave memory and come back from disk.
+	sv.handle("POST", "/w/v1/create", {}, { "world": "vale", "seed": 3 })
+	sv.handle("POST", "/w/v2/create", {}, { "world": "vale", "seed": 4 })
+	r = sv.handle("GET", "/w/v1/places", {}, {})
+	check(r[0] == 200 and r[1].places.any(func(p): return p.id == "millbrook" and p.market), "places list the sim's places and markets")
+	r = sv.handle("GET", "/w/v1/market", { "place": "millbrook" }, {})
+	check(r[0] == 200 and float(r[1].index) > 0.0 and not (r[1].goods as Dictionary).is_empty(), "a market's prices against the base: index %s" % r[1].get("index"))
+	check(sv.handle("GET", "/w/v1/market", { "place": "atlantis" }, {})[0] == 404, "no market, no prices")
+	r = sv.handle("GET", "/w/v1/jobs", { "place": "millbrook", "reach": 30 }, {})
+	check(r[0] == 200 and r[1].jobs is Array, "a town's job board: %d jobs" % r[1].get("jobs", []).size())
+	var v1_day := int(sv.handle("POST", "/w/v1/advance", {}, { "days": 3 })[1].day)
+	sv.max_loaded = 1
+	sv.sweep()
+	check(sv.worlds.size() == 1, "at most max_loaded worlds stay in memory: %d" % sv.worlds.size())
+	check(int(sv.handle("GET", "/w/v1/status", {}, {})[1].day) == v1_day and sv.worlds.has("v1") and sv.worlds.size() == 1, "a dropped world loads again from disk, where it was")
+	sv.max_loaded = 8
+	sv.idle_ms = -1
+	sv.sweep()
+	check(sv.worlds.is_empty() and sv.handle("GET", "/health", {}, {})[1].loaded == 0, "idle worlds leave memory")
 	check(LifeService.may_know({ "vis": ["gm", "party:main"] }, ["main"]) and not LifeService.may_know({ "vis": ["gm"] }, ["main"]) and LifeService.may_know({}, []), "may_know: parties, the GM, and events everyone may know")
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)

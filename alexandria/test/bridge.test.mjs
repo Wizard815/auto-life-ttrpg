@@ -44,7 +44,10 @@ function fakeRouter() {
 function deps(url = `http://127.0.0.1:${PORT}`) {
   const db = new DatabaseSync(':memory:');
   db.exec(`CREATE TABLE mods (world_id TEXT, id TEXT, enabled INTEGER, PRIMARY KEY (world_id, id));
-           CREATE TABLE clock_worlds (world_id TEXT PRIMARY KEY, minutes INTEGER NOT NULL DEFAULT 0);`);
+           CREATE TABLE clock_worlds (world_id TEXT PRIMARY KEY, minutes INTEGER NOT NULL DEFAULT 0);
+           CREATE TABLE codemod_plugins (world_id TEXT, mod TEXT, plugin TEXT, enabled INTEGER, PRIMARY KEY (world_id, mod, plugin));
+           CREATE TABLE shop_towns (id TEXT PRIMARY KEY, world_id TEXT, name TEXT);
+           CREATE TABLE shop_here (world_id TEXT PRIMARY KEY, town_id TEXT);`);
   db.exec(mod.schema);
   const taps = [];
   const notes = [];
@@ -136,7 +139,65 @@ test('a sidecar that is down is a clear 502, not a crash', async () => {
 
 test('the MCP tools call the mod routes', () => {
   const names = mod.mcpTools.map((t) => t.name);
-  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
+  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
   assert.equal(mod.mcpTools[0].call({ limit: 5 }).path, 'codemods/auto-life/news?limit=5&since_day=0');
   assert.ok(mod.mcpTools.find((t) => t.name === 'auto_life_push').write);
+});
+
+const plugin = (d, w, p, on) => d.db.prepare('INSERT OR REPLACE INTO codemod_plugins (world_id, mod, plugin, enabled) VALUES (?, ?, ?, ?)').run(w, 'auto-life', p, on ? 1 : 0);
+
+test('towns match places; the party arriving tells the GM what changed; prices and jobs follow the sim', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'w5');
+  assert.equal((await r.call('POST', '/link', { world: 'w5', body: { world: 'vale', seed: 5 } })).statusCode, 200);
+  d.db.prepare("INSERT INTO shop_towns (id, world_id, name) VALUES ('t1', 'w5', 'Millbrook'), ('t2', 'w5', 'Somewhere Else')").run();
+  const pl = (await r.call('GET', '/places', { world: 'w5' })).body;
+  assert.ok(pl.places.some((p) => p.id === 'millbrook' && p.market), JSON.stringify(pl.places.slice(0, 3)));
+  assert.deepEqual(pl.towns.map((t) => [t.name, t.place, t.matched]), [['Millbrook', 'millbrook', false], ['Somewhere Else', null, false]], 'matched by name');
+  assert.equal((await r.call('GET', '/places', { world: 'w5', role: 'player' })).statusCode, 403);
+  assert.equal((await r.call('POST', '/places/map', { world: 'w5', body: { town: 't2', place: 'nowhere' } })).statusCode, 400);
+  assert.equal((await r.call('POST', '/places/map', { world: 'w5', body: { town: 't2', place: 'kingsreach' } })).body.place, 'kingsreach');
+  const hooks = mod.hooks(d, { chat() {}, gmNote() {} });
+  // First visit: noted; then the world lives a while; the second visit gets what happened since.
+  await mod.__arrived(d, 'w5', { id: 't1', name: 'Millbrook' });
+  assert.ok(d.notes.some((n) => /party is in Millbrook/.test(n.data.text)));
+  await r.call('POST', '/advance', { world: 'w5', body: { days: 40 } });
+  const again = await mod.__arrived(d, 'w5', { id: 't1', name: 'Millbrook' });
+  assert.equal(again.place, 'millbrook');
+  assert.ok(d.notes.some((n) => /since the party was last in Millbrook|nothing worth telling/.test(n.data.text)));
+  // Prices: the first ask fills the cache (null now), then the sim's level comes through.
+  hooks.townPrices('w5', { id: 't1', name: 'Millbrook' });
+  await r.call('GET', '/market', { world: 'w5', query: { place: 'millbrook' } });
+  const pct = hooks.townPrices('w5', { id: 't1', name: 'Millbrook' });
+  assert.equal(typeof pct, 'number');
+  assert.ok(pct >= -50 && pct <= 200);
+  plugin(d, 'w5', 'market', false);
+  assert.equal(hooks.townPrices('w5', { id: 't1', name: 'Millbrook' }), null, 'living markets off: no change to prices');
+  // Jobs: where the party is (shop_here), for players too; off: a clear 409.
+  d.db.prepare("INSERT OR REPLACE INTO shop_here (world_id, town_id) VALUES ('w5', 't1')").run();
+  const jobs = await r.call('GET', '/jobs', { world: 'w5', role: 'player' });
+  assert.equal(jobs.statusCode, 200, JSON.stringify(jobs.body));
+  assert.equal(jobs.body.place, 'millbrook');
+  assert.ok(Array.isArray(jobs.body.jobs));
+  plugin(d, 'w5', 'jobs', false);
+  assert.equal((await r.call('GET', '/jobs', { world: 'w5' })).statusCode, 409);
+  plugin(d, 'w5', 'news', false);
+  assert.equal((await r.call('GET', '/news', { world: 'w5', role: 'player' })).statusCode, 409, 'news off: players hear nothing');
+  assert.equal((await r.call('GET', '/news', { world: 'w5' })).statusCode, 200, 'the GM still sees it');
+});
+
+test('clockPassed syncs at once; health reports the sidecar', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'w6');
+  await r.call('POST', '/link', { world: 'w6', body: { world: 'vale', seed: 6 } });
+  setClock(d, 'w6', 2 * 1440 + 10);
+  mod.hooks(d, {}).clockPassed('w6', 0, 2 * 1440 + 10);
+  await sync(d, 'w6');
+  assert.equal((await r.call('GET', '/status', { world: 'w6' })).body.day, 2);
+  const h = await mod.health(d);
+  assert.equal(h.ok, true, h.detail);
+  assert.match(h.detail, /worlds in memory/);
+  assert.equal((await mod.health(deps('http://127.0.0.1:1'))).ok, false);
 });
