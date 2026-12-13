@@ -61,9 +61,17 @@
 </section>
 <section id="places-box" hidden><h2>Places</h2><div class="scroll" id="places"></div></section>
 <section id="roads-box" hidden><h2>Roads</h2><div class="row"><button id="propose">Propose roads again</button><span class="small muted">Your own roads and removals are kept.</span></div><div class="scroll" id="roads"></div></section>
+<section id="lore-box" hidden>
+  <h2>4. Sides, people and towns from your lore</h2>
+  <p class="small muted">A first guess from your pages' tags and Facts boxes (Side, Controlled by, Leader, Population, Known for, Role, Location, Member of, Seat, Rivals). Nothing is made up: each line says what it came from. Remove or change what's wrong.</p>
+  <h3 class="small">Sides that hold towns (factions)</h3><div class="scroll" id="lore-sides"></div>
+  <h3 class="small">Towns</h3><div class="scroll" id="lore-towns"></div>
+  <h3 class="small">People</h3><div class="scroll" id="lore-people"></div>
+  <h3 class="small">Groups with no town (kept for causes later)</h3><div id="lore-groups" class="small"></div>
+</section>
 <section id="build-box" hidden>
-  <h2>4. Build the living world</h2>
-  <p class="small muted">Makes this world's living world from the draft and follows the world clock from today. It replaces a living world already linked. Money, goods and factions from your export are not read yet: towns get plain stand-in markets by biome.</p>
+  <h2>5. Build the living world</h2>
+  <p class="small muted">Makes this world's living world from the draft and follows the world clock from today. It replaces a living world already linked. Markets start from the biome plus what each town is known for.</p>
   <div class="row"><label class="small">Seed <input id="seed" type="number" value="1" style="width:6em"></label><button id="build">Build the living world</button><span id="build-state" class="small"></span></div>
 </section>
 <script>
@@ -151,6 +159,7 @@ async function refresh() {
   el('lk-state').textContent = draft.map.name ? `Map "${draft.map.name}": ${draft.map.pins} pins, ${draft.places.length} places, ${draft.regions.length} regions.` : 'No export yet.';
   if (has && !el('img-state').textContent) el('img-state').textContent = `${draft.image_size.join(' × ')} px, grid ${draft.grid.w} × ${draft.grid.h}`;
   for (const id of ['edit', 'scale-box', 'places-box', 'roads-box', 'build-box']) el(id).hidden = !has;
+  await lore();
   if (!has) return fit();
   const opts = draft.places.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
   const [a, b] = [el('sa').value, el('sb').value];
@@ -170,6 +179,25 @@ async function refresh() {
   preview = await new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.src = 'data:image/png;base64,' + pv.png; });
   draw();
   hint();
+}
+
+async function lore() {
+  const g = await call('GET', 'builder/lore').catch(() => ({}));
+  el('lore-box').hidden = !g.factions;
+  if (!g.factions) return;
+  const why = Object.fromEntries((g.notes || []).map((n) => [n.kind + ':' + n.id, n.because]));
+  const sides = Object.entries(g.factions).filter(([id]) => id !== 'free');
+  const sideOpts = (sel) => `<option value="">nobody</option>${sides.map(([id, f]) => `<option value="${esc(id)}"${id === sel ? ' selected' : ''}>${esc(f.name || id)}</option>`).join('')}`;
+  el('lore-sides').innerHTML = `<table><tr><th>Side</th><th>Seat</th><th>Lord</th><th>Why</th><th></th></tr>${sides.map(([id, f]) => `<tr><td>${esc(f.name || id)}</td><td>${esc(f.seat || '')}</td><td>${esc(f.lord || '')}</td><td class="small muted">${esc(why['side:' + id] || '')}</td><td><button data-rm-side="${esc(id)}">Remove</button></td></tr>`).join('')}</table>`;
+  el('lore-towns').innerHTML = `<table><tr><th>Town</th><th>Held by</th><th>Size</th><th>Why</th></tr>${Object.entries(g.settlements).map(([id, t]) => `<tr><td>${esc(id)}</td><td><select data-owner="${esc(id)}">${sideOpts(t.owner)}</select></td><td>${t.size}</td><td class="small muted">${esc(why['town:' + id] || '')}</td></tr>`).join('')}</table>`;
+  const roles = ['lord', 'merchant', 'mercenary', 'priest', 'adventurer', 'commoner'];
+  el('lore-people').innerHTML = `<table><tr><th>Person</th><th>Role</th><th>Side</th><th>Home</th><th>Why</th><th></th></tr>${g.agents.map((a) => `<tr><td>${esc(a.name)}</td><td><select data-role="${esc(a.id)}">${roles.concat(roles.includes(a.role) ? [] : [a.role]).map((r) => `<option${r === a.role ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select></td><td>${esc(a.faction)}</td><td>${esc(a.home || '')}</td><td class="small muted">${esc(why['person:' + a.id] || '')}</td><td><button data-rm-person="${esc(a.id)}">Remove</button></td></tr>`).join('')}</table>`;
+  el('lore-groups').textContent = Object.values(g.groups || {}).map((x) => `${x.name} (${x.members.length})`).join(', ') || 'none';
+  const edit = (body) => act(async () => { await call('POST', 'builder/lore', body); await lore(); fit(); });
+  el('lore-sides').querySelectorAll('[data-rm-side]').forEach((b) => { b.onclick = () => edit({ kind: 'side', id: b.dataset.rmSide, remove: true }); });
+  el('lore-people').querySelectorAll('[data-rm-person]').forEach((b) => { b.onclick = () => edit({ kind: 'person', id: b.dataset.rmPerson, remove: true }); });
+  el('lore-people').querySelectorAll('[data-role]').forEach((s) => { s.onchange = () => edit({ kind: 'person', id: s.dataset.role, set: { role: s.value } }); });
+  el('lore-towns').querySelectorAll('[data-owner]').forEach((s) => { s.onchange = () => edit({ kind: 'town', id: s.dataset.owner, set: { owner: s.value } }); });
 }
 
 function draw() {

@@ -104,7 +104,7 @@ export function clockMinutes(d, worldId) {
 /** The sim's id for an Alexandria world. */
 export const lifeId = (worldId) => ('alx-' + String(worldId).replace(/[^A-Za-z0-9_-]/g, '_')).slice(0, 64);
 
-const BUILDER_OPS = new Set(['lk', 'image', 'settings', 'scale', 'paint', 'place', 'roads', 'road', 'build']);
+const BUILDER_OPS = new Set(['lk', 'image', 'settings', 'scale', 'paint', 'place', 'roads', 'road', 'lore', 'build']);
 /** Where Alexandria keeps a LegendKeeper source's uploaded .lk export (features/connections, lkexport.ts), if it has one. */
 function lkExportFile(d, sourceId) {
   if (!d.dataDir) return null;
@@ -336,6 +336,7 @@ function routes(d) {
   // ---- the world builder: a world from the GM's LegendKeeper export and its map picture only (owner 2026-12-13) ----
   r.get('/builder', handler(async (req, res) => { needGM(res); return sidecar(d, 'GET', `/w/${lifeId(worldOf(res))}/builder${req.query?.layers === '1' ? '?layers=1' : ''}`); }));
   r.get('/builder/preview', handler(async (_req, res) => { needGM(res); return sidecar(d, 'GET', `/w/${lifeId(worldOf(res))}/builder/preview`); }));
+  r.get('/builder/lore', handler(async (_req, res) => { needGM(res); return sidecar(d, 'GET', `/w/${lifeId(worldOf(res))}/builder/lore`); }));
   r.get('/builder/exports', handler(async (_req, res) => {
     needGM(res);
     let rows = [];
@@ -517,9 +518,9 @@ export default {
     { name: 'auto_life_jobs', description: "The job board where the party is (or at a living-world place): the jobs the living world's towns posted, with rewards. Real jobs only; never invent one.",
       props: { place: { type: 'string', description: "A sim place id; leave out for where the party is" }, reach: { type: 'integer', description: 'Also boards up to this many days away' } },
       call: (a) => ({ method: 'GET', path: path(`jobs?place=${q(a.place ?? '')}&reach=${q(a.reach ?? 0)}`) }) },
-    { name: 'auto_life_builder', description: "The world builder: the living world is built only from the GM's LegendKeeper export and its map picture. Layers on a grid over the map (water, height 1-255, biome 0 water 1 plains 2 forest 3 hills 4 mountains 5 snow 6 desert 7 wetland), places from the map's pins, roads over the land. op view: the draft (places, roads, grid size, settings). Edits: paint { layer, cells [[x,y]] or rect [x0,y0,x1,y1], value }, place { name, kind, at [x,y] pixels } or { id, kind } or { id, remove: true }, road { a, b, by: road|sea, days } or { a, b, remove: true }, roads {} (propose again; the GM's own roads are kept), scale { a, b, km }, settings { km_per_day, peak_m, ... }. Never build: the GM builds.", write: true, gmOnly: true,
-      props: { op: { type: 'string', enum: ['view', 'paint', 'place', 'road', 'roads', 'scale', 'settings'] }, args: { type: 'object', description: 'The step\'s fields' } }, required: ['op'],
-      call: (a) => (a.op === 'view' ? { method: 'GET', path: path('builder') } : { method: 'POST', path: path(`builder/${a.op}`), body: a.args ?? {} }) },
+    { name: 'auto_life_builder', description: "The world builder: the living world is built only from the GM's LegendKeeper export and its map picture. Layers on a grid over the map (water, height 1-255, biome 0 water 1 plains 2 forest 3 hills 4 mountains 5 snow 6 desert 7 wetland), places from the map's pins, roads over the land. op view: the draft (places, roads, grid size, settings). lore_view: the first guess of sides, people, town owners and goods from the export's tags and Facts, each with why. lore { kind: side|person|town, id, set {...} | remove: true | reset: true } fixes one. Edits: paint { layer, cells [[x,y]] or rect [x0,y0,x1,y1], value }, place { name, kind, at [x,y] pixels } or { id, kind } or { id, remove: true }, road { a, b, by: road|sea, days } or { a, b, remove: true }, roads {} (propose again; the GM's own roads are kept), scale { a, b, km }, settings { km_per_day, peak_m, ... }. Never build: the GM builds.", write: true, gmOnly: true,
+      props: { op: { type: 'string', enum: ['view', 'lore_view', 'lore', 'paint', 'place', 'road', 'roads', 'scale', 'settings'] }, args: { type: 'object', description: 'The step\'s fields' } }, required: ['op'],
+      call: (a) => (a.op === 'view' ? { method: 'GET', path: path('builder') } : a.op === 'lore_view' ? { method: 'GET', path: path('builder/lore') } : { method: 'POST', path: path(`builder/${a.op}`), body: a.args ?? {} }) },
     { name: 'auto_life_here', description: "What the living world says about a place right now (default: where the party is): the weather and roads snowed shut, a town's states (famine, boom, unrest...), its people and named notables, what draws visitors there, dungeons, and (GM) hidden places nearby. Players only get the party's place and what they could see.",
       props: { place: { type: 'string', description: "A sim place id; leave out for where the party is" } },
       call: (a) => ({ method: 'GET', path: path(`here?place=${q(a.place ?? '')}`) }) },
