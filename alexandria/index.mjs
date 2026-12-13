@@ -22,6 +22,12 @@
 //   POST places/map { town, place }   (GM) match an Alexandria town (shop town id) to a sim place (place: "" clears it)
 //   GET  jobs   ?place&reach    the job board at a sim place (default: where the party is)
 //   GET  market ?place          (GM) prices at a sim place against the base
+//   GET  builder ?layers=1      (GM) the world builder's draft for this world (the sidecar's /w/<id>/builder)
+//   GET  builder/exports        (GM) this world's LegendKeeper sources that have an uploaded .lk export
+//   GET  builder/preview        (GM) the draft's layers, roads and places as a picture ({ png } base64)
+//   POST builder/<op>           (GM) lk ({ source } = a LegendKeeper source's uploaded export, or { lk } base64, and
+//                               map), image, settings, scale, paint, place, roads, road, build. build makes the living
+//                               world from the draft and links it (like link). See server/life_builder_service.gd.
 //
 // Plugins (codemod.json "plugins", switched per world by the GM on the Mods page, Alexandria's codemod_plugins table):
 //   news      players hear the living world's news and "since you were here" (off: the GM still sees everything)
@@ -32,7 +38,8 @@
 // Hooks (Alexandria core/hooks.ts): clockPassed syncs at once (a slow timer still catches up anything missed),
 // arrived and townPrices as above. Health (Admin → Code mods) asks the sidecar's /health.
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const ID = 'auto-life';
 const MINUTES_PER_DAY = 1440;
@@ -89,6 +96,14 @@ export function clockMinutes(d, worldId) {
 /** The sim's id for an Alexandria world. */
 export const lifeId = (worldId) => ('alx-' + String(worldId).replace(/[^A-Za-z0-9_-]/g, '_')).slice(0, 64);
 
+const BUILDER_OPS = new Set(['lk', 'image', 'settings', 'scale', 'paint', 'place', 'roads', 'road', 'build']);
+/** Where Alexandria keeps a LegendKeeper source's uploaded .lk export (features/connections, lkexport.ts), if it has one. */
+function lkExportFile(d, sourceId) {
+  if (!d.dataDir) return null;
+  const f = join(d.dataDir, 'lk-exports', `${String(sourceId).replace(/[^\w-]/g, '_')}.json.gz`);
+  return existsSync(f) ? f : null;
+}
+
 const link = (d, worldId) => one(d, 'SELECT * FROM auto_life_worlds WHERE world_id = ?', worldId);
 const gmNote = (d, worldId, text) => { try { d.hub.emit(worldId, 'mods-note', { mod: ID, text: text.slice(0, 400) }, (v) => v.role === 'gm'); } catch { /* a note never breaks anything */ } };
 
@@ -107,7 +122,8 @@ export async function sidecar(d, method, path, body) {
   }
   let out = {};
   try { out = await res.json(); } catch { /* an empty or broken answer */ }
-  if (!res.ok) throw new SidecarError(out?.error ?? `The sidecar answered ${res.status}`);
+  // The sidecar's own refusals (a bad request, a step out of order) keep their status; anything else is a 502.
+  if (!res.ok) throw Object.assign(new SidecarError(out?.error ?? `The sidecar answered ${res.status}`), { status: res.status >= 400 && res.status < 500 && res.status !== 401 ? res.status : 502 });
   return out;
 }
 
@@ -237,7 +253,7 @@ function handler(fn) {
   return (req, res) => {
     Promise.resolve().then(() => fn(req, res)).then((out) => { if (out !== undefined && !res.headersSent) res.json(out); }).catch((e) => {
       if (res.headersSent) return;
-      if (e instanceof SidecarError) res.status(502).json({ error: e.message });
+      if (e instanceof SidecarError) res.status(e.status ?? 502).json({ error: e.message });
       else res.status(e.status ?? 500).json({ error: e.message ?? 'error' });
     });
   };
@@ -285,6 +301,40 @@ function routes(d) {
       ON CONFLICT(world_id) DO UPDATE SET life_id = excluded.life_id, synced_minutes = excluded.synced_minutes, linked_at = excluded.linked_at, last_error = NULL`,
     w, id, clockMinutes(d, w), new Date().toISOString());
     return { linked: true, lifeId: id, ...out };
+  }));
+
+  // ---- the world builder: a world from the GM's LegendKeeper export and its map picture only (owner 2026-12-13) ----
+  r.get('/builder', handler(async (req, res) => { needGM(res); return sidecar(d, 'GET', `/w/${lifeId(worldOf(res))}/builder${req.query?.layers === '1' ? '?layers=1' : ''}`); }));
+  r.get('/builder/preview', handler(async (_req, res) => { needGM(res); return sidecar(d, 'GET', `/w/${lifeId(worldOf(res))}/builder/preview`); }));
+  r.get('/builder/exports', handler(async (_req, res) => {
+    needGM(res);
+    let rows = [];
+    try { rows = all(d, "SELECT id, name, kind FROM sources WHERE world_id = ? AND kind LIKE 'legendkeeper%' ORDER BY name", worldOf(res)); } catch { /* no sources table */ }
+    return { exports: rows.filter((s) => lkExportFile(d, s.id)).map((s) => ({ source: s.id, name: s.name })) };
+  }));
+  r.post('/builder/:op', handler(async (req, res) => {
+    needGM(res);
+    const op = String(req.params.op);
+    if (!BUILDER_OPS.has(op)) throw fail(404, `No builder step "${op}"`);
+    const w = worldOf(res);
+    const id = lifeId(w);
+    let body = req.body ?? {};
+    if (op === 'lk' && body.source) {
+      // The export the GM already uploaded to a LegendKeeper source of this world (Alexandria keeps it gzipped).
+      const ok = one(d, "SELECT id FROM sources WHERE id = ? AND world_id = ? AND kind LIKE 'legendkeeper%'", String(body.source), w);
+      const file = ok && lkExportFile(d, ok.id);
+      if (!file) throw fail(404, 'That LegendKeeper source has no uploaded .lk export');
+      body = { lk: readFileSync(file).toString('base64'), map: body.map ?? '' };
+    }
+    const out = await sidecar(d, 'POST', `/w/${id}/builder/${op}`, body);
+    if (op === 'build') {
+      run(d, `INSERT INTO auto_life_worlds (world_id, life_id, synced_minutes, linked_at, last_error) VALUES (?, ?, ?, ?, NULL)
+        ON CONFLICT(world_id) DO UPDATE SET life_id = excluded.life_id, synced_minutes = excluded.synced_minutes, linked_at = excluded.linked_at, last_error = NULL`,
+      w, id, clockMinutes(d, w), new Date().toISOString());
+      placesCache.delete(w);
+      return { linked: true, lifeId: id, ...out };
+    }
+    return out;
   }));
 
   r.post('/unlink', handler(async (req, res) => {
@@ -437,6 +487,9 @@ export default {
     { name: 'auto_life_jobs', description: "The job board where the party is (or at a living-world place): the jobs the living world's towns posted, with rewards. Real jobs only; never invent one.",
       props: { place: { type: 'string', description: "A sim place id; leave out for where the party is" }, reach: { type: 'integer', description: 'Also boards up to this many days away' } },
       call: (a) => ({ method: 'GET', path: path(`jobs?place=${q(a.place ?? '')}&reach=${q(a.reach ?? 0)}`) }) },
+    { name: 'auto_life_builder', description: "The world builder: the living world is built only from the GM's LegendKeeper export and its map picture. Layers on a grid over the map (water, height 1-255, biome 0 water 1 plains 2 forest 3 hills 4 mountains 5 snow 6 desert 7 wetland), places from the map's pins, roads over the land. op view: the draft (places, roads, grid size, settings). Edits: paint { layer, cells [[x,y]] or rect [x0,y0,x1,y1], value }, place { name, kind, at [x,y] pixels } or { id, kind } or { id, remove: true }, road { a, b, by: road|sea, days } or { a, b, remove: true }, roads {} (propose again; the GM's own roads are kept), scale { a, b, km }, settings { km_per_day, peak_m, ... }. Never build: the GM builds.", write: true, gmOnly: true,
+      props: { op: { type: 'string', enum: ['view', 'paint', 'place', 'road', 'roads', 'scale', 'settings'] }, args: { type: 'object', description: 'The step\'s fields' } }, required: ['op'],
+      call: (a) => (a.op === 'view' ? { method: 'GET', path: path('builder') } : { method: 'POST', path: path(`builder/${a.op}`), body: a.args ?? {} }) },
     { name: 'auto_life_status', description: "The living world's date, its kit features and whether it is in step with the world clock.", gmOnly: true, props: {},
       call: () => ({ method: 'GET', path: path('status') }) },
     { name: 'auto_life_arcs', description: 'Every arc, plot and quest in the living world and how it stands (on track, wobbling, rerouted, turned, done).', gmOnly: true, props: {},

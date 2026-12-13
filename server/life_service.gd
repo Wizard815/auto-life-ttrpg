@@ -30,6 +30,7 @@ var used := {}     # id -> Time.get_ticks_msec() of its last request
 ## One sidecar serves every table world. Each is saved after every change, so a world nobody asked about for
 ## LIFE_IDLE_MINUTES (30) is dropped from memory and loaded again on its next request; at most LIFE_MAX_LOADED (8)
 ## stay loaded, the least recently used going first.
+var builder: LifeBuilderService  # the world builder's requests (/w/<id>/builder/...)
 var idle_ms := 30 * 60 * 1000
 var max_loaded := 8
 
@@ -68,6 +69,12 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 		sweep()
 		return [200, { "ok": true, "kit": _kit_version(), "engine": _engine(), "worlds": _ids(), "loaded": worlds.size(),
 			"idle_minutes": idle_ms / 60000, "max_loaded": max_loaded }]
+	if parts.size() >= 3 and parts.size() <= 4 and parts[0] == "w" and parts[2] == "builder":
+		if not _ok_id(parts[1]):
+			return [400, { "error": "a world id is letters, digits, - and _" }]
+		if builder == null:
+			builder = LifeBuilderService.new(self)
+		return builder.handle(parts[1], method, parts[3] if parts.size() == 4 else "", query, body)
 	if parts.size() != 3 or parts[0] != "w":
 		return [404, { "error": "no such request" }]
 	var id := parts[1]

@@ -52,6 +52,12 @@
 			"audience": "gm"
 		},
 		{
+			"id": "builder",
+			"title": "World builder",
+			"file": "alexandria/pages/builder.html",
+			"audience": "gm"
+		},
+		{
 			"id": "board",
 			"title": "News and jobs",
 			"file": "alexandria/pages/board.html",
