@@ -85,7 +85,7 @@ static func map_from_lk(lk, only := "") -> Array:
 					under_hidden = under_hidden or hidden.has(up)
 					up = parent.get(up, "")
 					guard += 1
-				var pin := { "type": str(q.get("type", "pin")), "name": str(q.get("name", "")), "page": names.get(rid, ""),
+				var pin := { "type": str(q.get("type", "pin")), "name": str(q.get("name", "")), "page": names.get(rid, ""), "page_id": rid if names.has(rid) else "",
 					"page_path": "/".join(path), "folder": folders.get(q.get("parentId"), ""), "hidden": under_hidden or bool(q.get("isHidden", false)) }
 				if q.get("pos") is Array and q.pos.size() == 2:
 					pin.pixel = [roundi(float(q.pos[1]) * zoom), roundi(-float(q.pos[0]) * zoom)]
@@ -384,7 +384,7 @@ static func places(pins: Array, layers: Dictionary, opts := {}) -> Dictionary:
 		used[id] = true
 		var cell := _land_cell(layers, Vector2i(int(at.x) / int(layers.cell), int(at.y) / int(layers.cell)))
 		out.append({ "id": id, "name": str(p.name), "kind": kind, "region": region if region != "" else "wild",
-			"at": [roundi(at.x), roundi(at.y)], "cell": [cell.x, cell.y], "page": p.get("page", "") })
+			"at": [roundi(at.x), roundi(at.y)], "cell": [cell.x, cell.y], "page": p.get("page", ""), "page_id": p.get("page_id", "") })
 	var reg_out := []
 	for r in regions:
 		reg_out.append({ "id": r.id, "name": r.name, "page": r.page })
