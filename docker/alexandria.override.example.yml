@@ -13,6 +13,8 @@ services:
     build:
       context: ./data/code-mods/auto-life
       dockerfile: docker/sidecar.Dockerfile
+    # init passes Docker's stop signal on to Godot, so stopping is quick (each change is already saved).
+    init: true
     environment:
       LIFE_TOKEN: ${AUTO_LIFE_TOKEN:?set AUTO_LIFE_TOKEN in .env}
     expose:
