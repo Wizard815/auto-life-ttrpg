@@ -2,7 +2,7 @@
 #   docker build -f docker/sidecar.Dockerfile -t auto-life-sidecar .
 #   docker run --init -e LIFE_TOKEN=change-me -v auto-life-data:/data -p 127.0.0.1:8095:8095 auto-life-sidecar
 # LIFE_TOKEN is required here: without it the server only listens inside its own container.
-# bash tools/docker_smoke.sh builds this image and checks it end to end.
+# sh tools/docker_smoke.sh builds this image and checks it end to end (needs only Docker).
 FROM debian:bookworm-slim
 ARG GODOT_VERSION=4.7.2
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip git python3 rsync \
