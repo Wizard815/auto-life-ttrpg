@@ -1,5 +1,5 @@
 {
-	"_read_me": "The Auto-Life engine this kit runs on. tools/get_engine.sh fetches exactly this commit. ad7014c = auto-life main (2026-12-13): adds LifeDraws (data 'draws', off without data) and dungeon_rules.ecology.quiet_when_tamed; no renames. Move it with tools/check_upstream.sh --repin.",
+	"_read_me": "The Auto-Life engine this kit runs on. tools/get_engine.sh fetches exactly this commit. 0c755a1 = auto-life main (2026-12-13): loot pools, tool harvest, species lore, start dungeons, region rank pool, partial taming (all off without data); no renames. Move it with tools/check_upstream.sh --repin.",
 	"repo": "https://github.com/Wizard815/auto-life.git",
-	"commit": "ad7014c8dbd93de4db97fda56ecc5de07aba0e82"
+	"commit": "0c755a13f288da23d96c1b1b1916bbfbad5aaf6d"
 }
