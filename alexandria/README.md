@@ -52,6 +52,17 @@ One sidecar serves all of a server's worlds. Each world is saved after every cha
 for `LIFE_IDLE_MINUTES` (30) leaves memory and loads again on its next request, and at most `LIFE_MAX_LOADED` (8)
 stay loaded at once (least recently used first out).
 
+### World builder (GM page)
+
+The living world can be built from your own world only: your LegendKeeper export and its map picture.
+**Mods → World builder**: pick the export you uploaded to one of this world's LegendKeeper sources (or upload a .lk
+file), then the map picture. The map's pins become places (kinds from the page folders: `Dungeons/` → dungeon), its
+region outlines or labels become regions, and the land is guessed from the picture's colours on a grid: water, height
+and biome. Fix it with the brush, add places that have no pin, add or remove roads (proposed over the land; sea links
+where no road reaches), set the scale from two places and the km between them, then **Build the living world**. Your
+edits are kept when you upload a newer export. Agents can help with the `auto_life_builder` tool (never builds).
+Money, goods and factions are not read from the export yet: towns get plain stand-in markets by biome.
+
 ## What players and the GM see
 
 - **GM:** everything: `status`, `news`, `digest`, `arcs`, and can record deeds (`push`, `complete`, `learn`).

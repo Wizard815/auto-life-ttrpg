@@ -5,7 +5,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync, mkdtempSync } from 'node:fs';
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import mod, { sync, lifeId } from '../index.mjs';
@@ -29,8 +30,17 @@ function fakeRouter() {
           status(c) { this.statusCode = c; return this; },
           json(o) { this.body = o; this.headersSent = true; resolve(this); },
         };
-        const req = { body, query };
-        const layers = stack.filter((l) => !l.m || (l.m === method && l.p === p));
+        const req = { body, query, params: {} };
+        const match = (l) => {
+          if (l.p === p) return true;
+          if (!l.p.includes(':')) return false;
+          const names = [];
+          const re = new RegExp('^' + l.p.replace(/:(\w+)/g, (_, n) => { names.push(n); return '([^/]+)'; }) + '$');
+          const m = re.exec(p);
+          if (m) names.forEach((n, k) => { req.params[n] = m[k + 1]; });
+          return !!m;
+        };
+        const layers = stack.filter((l) => !l.m || (l.m === method && match(l)));
         let i = 0;
         const next = () => { const l = layers[i++]; if (!l) return reject(new Error('no route ' + p)); l.fn(req, res, next); };
         next();
@@ -139,7 +149,11 @@ test('a sidecar that is down is a clear 502, not a crash', async () => {
 
 test('the MCP tools call the mod routes', () => {
   const names = mod.mcpTools.map((t) => t.name);
-  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
+  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
+  const b = mod.mcpTools.find((t) => t.name === 'auto_life_builder');
+  assert.ok(b.write && b.gmOnly);
+  assert.deepEqual(b.call({ op: 'view' }), { method: 'GET', path: 'codemods/auto-life/builder' });
+  assert.deepEqual(b.call({ op: 'road', args: { a: 'x', b: 'y' } }), { method: 'POST', path: 'codemods/auto-life/builder/road', body: { a: 'x', b: 'y' } });
   assert.equal(mod.mcpTools[0].call({ limit: 5 }).path, 'codemods/auto-life/news?limit=5&since_day=0');
   assert.ok(mod.mcpTools.find((t) => t.name === 'auto_life_push').write);
 });
@@ -200,4 +214,28 @@ test('clockPassed syncs at once; health reports the sidecar', async () => {
   assert.equal(h.ok, true, h.detail);
   assert.match(h.detail, /worlds in memory/);
   assert.equal((await mod.health(deps('http://127.0.0.1:1'))).ok, false);
+});
+
+test('the world builder: GM only, reads an export Alexandria kept, refuses to build an empty draft', async () => {
+  const d = deps();
+  d.dataDir = mkdtempSync(path.join(tmpdir(), 'alx-data-'));
+  d.db.exec("CREATE TABLE sources (id TEXT PRIMARY KEY, world_id TEXT, kind TEXT, name TEXT)");
+  d.db.prepare("INSERT INTO sources VALUES ('src_1', 'wb', 'legendkeeper-mcp', 'My world')").run();
+  const exp = { resources: [{ id: 'r', name: 'Atlas', documents: [{ id: 'd', type: 'map', map: { min_x: 0, max_x: 100, min_y: -100, max_y: 0, max_zoom: 0 },
+    content: { pins: [{ id: 'p1', type: 'pin', name: 'Townville', pos: [-20, 30] }, { id: 'p2', type: 'pin', name: 'Hamlet', pos: [-60, 70] }] } }] }] };
+  mkdirSync(path.join(d.dataDir, 'lk-exports'), { recursive: true });
+  writeFileSync(path.join(d.dataDir, 'lk-exports', 'src_1.json.gz'), gzipSync(JSON.stringify(exp)));
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wb');
+  assert.equal((await r.call('GET', '/builder', { role: 'player', world: 'wb' })).statusCode, 403, 'players cannot see the draft');
+  assert.deepEqual((await r.call('GET', '/builder/exports', { world: 'wb' })).body, { exports: [{ source: 'src_1', name: 'My world' }] });
+  const lk = await r.call('POST', '/builder/lk', { world: 'wb', body: { source: 'src_1' } });
+  assert.equal(lk.statusCode, 200, JSON.stringify(lk.body));
+  assert.equal(lk.body.map, 'Atlas');
+  assert.equal(lk.body.pins, 2);
+  assert.equal((await r.call('POST', '/builder/lk', { world: 'wb', body: { source: 'src_nope' } })).statusCode, 404, 'only this world\'s sources');
+  assert.equal((await r.call('POST', '/builder/build', { world: 'wb' })).statusCode, 409, 'no picture yet: nothing to build');
+  assert.equal((await r.call('POST', '/builder/explode', { world: 'wb' })).statusCode, 404, 'unknown steps are refused');
+  const view = await r.call('GET', '/builder', { world: 'wb' });
+  assert.equal(view.body.map.name, 'Atlas');
 });
