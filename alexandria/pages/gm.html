@@ -26,6 +26,9 @@
 <section id="feat-box" hidden><h2>What the world runs</h2><div id="features"></div></section>
 <section id="arcs-box" hidden><h2>Arcs, plots and quests</h2><div id="arcs"></div></section>
 <section id="towns-box" hidden><h2>Towns and places</h2><p class="small muted">Match your towns to the living world's places. Matched towns get living prices, a job board and "since you were here".</p><div id="towns"></div></section>
+<section id="here-box" hidden><h2>Where the party is</h2><div id="here"></div></section>
+<section id="dun-box" hidden><h2>Dungeons</h2><p class="small muted">Record what the party did: floors cleared, a boss beaten.</p><div id="dun"></div></section>
+<section id="wx-box" hidden><h2>Weather today</h2><div id="wx"></div></section>
 <section id="jobs-box" hidden><h2>Job board where the party is</h2><div id="jobs"></div></section>
 <section id="news-box" hidden><h2>Latest news (everything)</h2><div id="news"></div></section>
 <script>
@@ -78,7 +81,7 @@ async function load() {
   el('unlink').onclick = () => act(() => call('POST', 'unlink', {}));
   show('feat-box', true);
   el('features').innerHTML = `<ul>${(st.report || []).map((f) => `<li><span class="tag">${esc(f.state)}</span> <strong>${esc(f.label || f.feature)}</strong>${f.state === 'off' && f.missing?.length ? ` <span class="small muted">needs ${esc(f.missing.join(', '))}</span>` : ''}${f.state === 'partly on' && f.without?.length ? ` <span class="small muted">works without ${esc(f.without.join(', '))}</span>` : ''}</li>`).join('')}</ul>`;
-  await Promise.all([arcs(), towns(), jobs(), news()]);
+  await Promise.all([arcs(), towns(), here(), dungeons(), weather(), jobs(), news()]);
   fit();
 }
 
@@ -98,6 +101,37 @@ async function towns() {
     ? `<table><tr><th>Your town</th><th>Living-world place</th></tr>${t.towns.map((x) => `<tr><td>${esc(x.name)}</td><td><select data-town="${esc(x.id)}">${opts(x.place)}</select>${x.place && !x.matched ? ' <span class="small muted">(by name)</span>' : ''}</td></tr>`).join('')}</table>`
     : '<p class="small muted">No towns yet: make them under Shops → Towns.</p>';
   el('towns').querySelectorAll('select').forEach((s) => { s.onchange = () => act(() => call('POST', 'places/map', { town: s.dataset.town, place: s.value })); });
+}
+
+const wxText = (x) => x ? `${x.temp}°C${x.storm ? ', storm' : x.rain > 8 ? (x.temp <= 1 ? ', snowing' : ', raining') : ''}${x.snow > 0 ? `, ${x.snow} cm of snow lying` : ''}` : '';
+async function here() {
+  const h = await call('GET', 'here').catch((e) => ({ error: e.message }));
+  show('here-box', true);
+  if (h.error) { el('here').innerHTML = `<p class="small muted">${esc(h.error)}</p>`; return; }
+  const bits = [];
+  bits.push(`<p><strong>${esc(h.name)}</strong> <span class="small muted">${esc(h.region)}</span>${h.weather ? ` · ${esc(wxText(h.weather))}` : ''}</p>`);
+  if (h.closed_roads?.length) bits.push(`<p class="warn small">Snowed shut: the roads to ${h.closed_roads.map((r) => esc(r.to_name)).join(', ')}</p>`);
+  if (h.states?.length) bits.push(`<p class="small">${h.states.map((s) => `<span class="tag">${esc(s.state)} (${esc(s.phase)})</span>`).join(' ')}</p>`);
+  if (h.people) bits.push(`<p class="small">${h.people.total} people${h.people.happiness !== undefined ? ` · happiness ${h.people.happiness} · crime ${h.people.crime}` : ''}</p>`);
+  if (h.notables?.length) bits.push(`<p class="small">Notables: ${h.notables.map((n) => `${esc(n.name)}${n.role ? ` <span class="muted">(${esc(n.role)})</span>` : ''}`).join(', ')}</p>`);
+  if (h.draws?.length) bits.push(`<p class="small">Draws visitors: ${h.draws.map((x) => `${esc(x.name)} <span class="muted">(fame ${x.fame}, ${x.visitors} visiting)</span> <button data-fame="${esc(x.id)}">+ fame</button>`).join(', ')}</p>`);
+  if (h.hidden_near?.length) bits.push(`<p class="small">Hidden nearby: ${h.hidden_near.map((x) => `${esc(x.name)} <span class="muted">(${x.known_by ?? 0} know the way)</span> <button data-reveal="${esc(x.place)}">The party found it</button>`).join(', ')}</p>`);
+  el('here').innerHTML = bits.join('');
+  el('here').querySelectorAll('[data-fame]').forEach((b) => { b.onclick = () => act(() => call('POST', 'fame', { draw: b.dataset.fame, x: 0.2, why: 'a deed of the party' })); });
+  el('here').querySelectorAll('[data-reveal]').forEach((b) => { b.onclick = () => act(() => call('POST', 'reveal', { place: b.dataset.reveal })); });
+}
+async function dungeons() {
+  const d = (await call('GET', 'dungeons').catch(() => ({ dungeons: [] }))).dungeons || [];
+  show('dun-box', d.length > 0);
+  el('dun').innerHTML = `<table><tr><th>Dungeon</th><th>Where</th><th>Rank</th><th>Floors</th><th>Boss</th><th></th></tr>${d.map((x) => `<tr><td>${esc(x.id)}</td><td>${esc(x.place_name)}</td><td>${esc(x.rank || x.type)}</td><td>${x.floors_cleared} / ${x.floors}</td><td>${x.boss_alive ? esc(x.boss_name || 'alive') : '<span class="muted">beaten</span>'}</td><td><button data-floor="${esc(x.id)}"${x.floors_cleared >= x.floors ? ' disabled' : ''}>Floor cleared</button> <button data-boss="${esc(x.id)}"${x.boss_alive ? '' : ' disabled'}>Boss beaten</button></td></tr>`).join('')}</table>`;
+  el('dun').querySelectorAll('[data-floor]').forEach((b) => { b.onclick = () => act(() => call('POST', 'dungeon', { id: b.dataset.floor, floors: 1 })); });
+  el('dun').querySelectorAll('[data-boss]').forEach((b) => { b.onclick = () => act(() => call('POST', 'dungeon', { id: b.dataset.boss, boss: true })); });
+}
+async function weather() {
+  const w = await call('GET', 'weather').catch(() => ({ on: false }));
+  show('wx-box', !!w.on);
+  if (!w.on) return;
+  el('wx').innerHTML = `<table><tr><th>Region</th><th>Today</th></tr>${Object.entries(w.regions).map(([r, x]) => `<tr><td>${esc(r)}</td><td>${esc(wxText(x))}</td></tr>`).join('')}</table>${w.closed.length ? `<p class="warn small">Roads snowed shut: ${w.closed.map((c) => `${esc(c.a_name)} – ${esc(c.b_name)}`).join(', ')}</p>` : ''}`;
 }
 
 async function jobs() {

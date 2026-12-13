@@ -17,6 +17,13 @@ extends RefCounted
 ##   GET  /w/<id>/places                         every place: id, name, kind, region, whether it has a market (GM)
 ##   GET  /w/<id>/market   ?place                prices there: { index (vs base), relative (vs every market), goods }
 ##   GET  /w/<id>/jobs     ?place&reach          open jobs on the board there (and up to reach days away)
+##   GET  /w/<id>/here     ?place&who          a place card: weather, closed roads, states, people, draws, dungeons, hidden hints
+##   GET  /w/<id>/dungeons ?who                every dungeon not gone (GM: claim, neglect, breaks)
+##   GET  /w/<id>/weather                      today's weather per region and the roads snowed shut
+##   POST /w/<id>/reveal   { place, who, how }  a party learns the way to a hidden place
+##   POST /w/<id>/fame     { draw, x, why }     a deed makes a draw more (or less) famous
+##   POST /w/<id>/dungeon  { id, floors | boss: true, by }   the party cleared floors or beat the boss
+##   POST /w/<id>/state    { target, state, why } | { target, state, end: true }   a timed state on a town or side
 ##   POST /w/<id>/delete
 ## "who": "gm" (everything), or a comma list of ids the asker is (a party id, an account id): an event is theirs when
 ## its vis has "all", "party:<id>" or "agent:<id>" for one of them. Empty: only what everyone may know.
@@ -187,6 +194,63 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 					"target_name": _name_of(nm, str(c.get("target", ""))), "faction_name": _name_of(nm, str(c.get("faction", ""))) })
 			out.sort_custom(func(a, b): return a.reward > b.reward)
 			return [200, { "jobs": out }]
+		["GET", "here"]:
+			var place := str(query.get("place", ""))
+			if not _has_place(w, place):
+				return [404, { "error": "no place '%s'" % place }]
+			var who := _who(query.get("who", ""))
+			var nm := _names(w)
+			return [200, LifeWorldView.here(w, place, "gm" in who, who, func(x): return _name_of(nm, str(x)))]
+		["GET", "dungeons"]:
+			var nm := _names(w)
+			return [200, { "dungeons": LifeWorldView.dungeons(w, "gm" in _who(query.get("who", "")), func(x): return _name_of(nm, str(x))) }]
+		["GET", "weather"]:
+			var nm := _names(w)
+			return [200, LifeWorldView.weather(w, func(x): return _name_of(nm, str(x)))]
+		["POST", "reveal"]:
+			# The GM lets a party (or a person) know the way to a hidden place (they found it, a guide, a map).
+			var place := str(body.get("place", ""))
+			if not w.hidden.on() or not w.hidden.is_hidden(place):
+				return [404, { "error": "'%s' is not a hidden place" % place }]
+			var by := str(body.get("who", "main"))
+			w.hidden.found(by, place, str(body.get("how", "found")))
+			_save(id, w)
+			return [200, { "place": place, "knows_way": w.hidden.knows_way(by, place) }]
+		["POST", "fame"]:
+			# A deed makes a draw (a shrine, an inn, a relic) more or less famous: more people come.
+			var draw := str(body.get("draw", ""))
+			if not w.draws.on() or not w.draws.ids().has(draw):
+				return [404, { "error": "no draw '%s'" % draw }]
+			w.draws.add_fame(draw, clampf(float(body.get("x", 0.1)), -1.0, 1.0), str(body.get("why", "")))
+			_save(id, w)
+			return [200, { "draw": draw, "fame": w.draws.fame(draw) }]
+		["POST", "dungeon"]:
+			# The party cleared floors of a dungeon, or beat its boss.
+			var did := str(body.get("id", ""))
+			if not w.s.has("dungeons") or w.dungeons.dungeon(did).is_empty():
+				return [404, { "error": "no dungeon '%s'" % did }]
+			var by := str(body.get("by", "main"))
+			var out := {}
+			if body.get("boss", false):
+				out.spoils = w.dungeons.beat_boss(did, by)
+			else:
+				w.dungeons.clear_floor(did, by, clampi(int(body.get("floors", 1)), 1, 20))
+			_save(id, w)
+			var nm := _names(w)
+			out.dungeon = LifeWorldView._dungeon(w, did, true, func(x): return _name_of(nm, str(x)))
+			return [200, out]
+		["POST", "state"]:
+			# The GM starts or ends a timed state on a town or side (a plague, a festival, a siege), when the world has states.
+			if not w.states.on():
+				return [409, { "error": "this world has no timed states (data 'states')" }]
+			var target := str(body.get("target", ""))
+			var st := str(body.get("state", ""))
+			if body.get("end", false):
+				w.states.end(target, st)
+			elif not w.states.start(target, st, str(body.get("why", ""))):
+				return [400, { "error": "could not start '%s' on '%s'" % [st, target] }]
+			_save(id, w)
+			return [200, { "target": target, "states": w.states.states_of(target) }]
 		["POST", "push"], ["POST", "complete"], ["POST", "learn"]:
 			var arcs := w.module("arcs") as LifeArcs
 			if arcs == null:

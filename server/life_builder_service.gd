@@ -20,7 +20,8 @@ extends RefCounted
 
 var service  # LifeService (for the world's folder and making the world)
 
-const DEFAULT := { "km_per_px": 0.5, "km_per_day": 30.0, "peak_m": 3000.0, "near": 3, "max_km": 250.0, "dm": false, "kinds": {}, "labels_are_regions": true }
+const DEFAULT := { "km_per_px": 0.5, "km_per_day": 30.0, "peak_m": 3000.0, "near": 3, "max_km": 250.0, "dm": false, "kinds": {}, "labels_are_regions": true,
+	"north_c": 4.0, "south_c": 17.0, "weather": true }
 
 
 func _init(s) -> void:
@@ -189,7 +190,40 @@ func world_data(d: Dictionary, seed: int) -> Dictionary:
 		"goods": { "food": { "base": 2, "days_cover": 120 }, "timber": { "base": 3 }, "iron_ore": { "base": 3, "days_cover": 6 }, "tools": { "base": 18 } },
 		"places": map_half.places, "links": map_half.links, "terrain": map_half.terrain, "regions_named": d.regions,
 		"markets": markets, "settlements": settlements, "factions": {}, "agents": [],
+		"weather": _climate(d, layers) if d.settings.get("weather", true) else {},
 	}
+
+
+## A first guess of each region's climate (the engine's "weather" data, simple model): colder to the north of the map
+## (settings north_c / south_c: the mean temperature at the top and the bottom of the picture) and up high, drier in
+## desert, 12 months with winter at the start of the year. A GM with real numbers replaces it.
+func _climate(d: Dictionary, layers: Dictionary) -> Dictionary:
+	var by_region := {}
+	for p in d.places:
+		var i: int = int(p.cell[1]) * int(layers.w) + int(p.cell[0])
+		var r: Dictionary = by_region.get(p.region, { "y": 0.0, "h": 0.0, "dry": 0.0, "n": 0 })
+		r.y += float(p.cell[1]) / float(layers.h)
+		r.h += float(layers.height[i]) / 255.0
+		r.dry += 1.0 if layers.biome[i] == LifeBuilder.DESERT else 0.0
+		r.n += 1
+		by_region[p.region] = r
+	var climate := {}
+	for reg in by_region:
+		var r: Dictionary = by_region[reg]
+		var mean: float = lerpf(float(d.settings.north_c), float(d.settings.south_c), r.y / r.n) - 12.0 * (r.h / r.n)
+		var dry: float = r.dry / r.n
+		var temp := []
+		var rain := []
+		var snow := []
+		for m in 12:
+			var t: float = mean - 10.0 * cos(TAU * float(m) / 12.0)
+			var mm: float = lerpf(90.0, 15.0, dry)
+			temp.append(snappedf(t, 0.1))
+			rain.append(snappedf(mm, 0.1))
+			snow.append(snappedf(mm / 2.0 if t < 1.0 else 0.0, 0.1))
+		climate[reg] = { "temp": temp, "rain": rain, "snow": snow }
+	return { "model": "simple", "climate": climate, "high_m": 1500, "close_cm": 40, "open_cm": 15,
+		"_read_me": "PLACEHOLDER climate guessed by the world builder from the map: colder north and high, drier in desert." }
 
 
 # ---- the draft --------------------------------------------------------------------------------------------------------

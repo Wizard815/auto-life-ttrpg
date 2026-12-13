@@ -22,6 +22,14 @@
 //   POST places/map { town, place }   (GM) match an Alexandria town (shop town id) to a sim place (place: "" clears it)
 //   GET  jobs   ?place&reach    the job board at a sim place (default: where the party is)
 //   GET  market ?place          (GM) prices at a sim place against the base
+//   GET  here   ?place          the place card (default: where the party is): weather, roads snowed shut, town states,
+//                               people and notables, draws, dungeons, hidden places hinted (players: only known ones)
+//   GET  dungeons               every dungeon (players: no claim or timers)
+//   GET  weather                today's weather per region and the roads closed by snow
+//   POST reveal { place, who }  (GM) a party learns the way to a hidden place
+//   POST fame { draw, x, why }  (GM) a deed makes a draw (shrine, inn, relic) more or less famous
+//   POST dungeon { id, floors | boss: true, by }   (GM) the party cleared floors of a dungeon or beat its boss
+//   POST state { target, state, why | end }        (GM) start or end a timed state on a town (famine, boom, unrest...)
 //   GET  builder ?layers=1      (GM) the world builder's draft for this world (the sidecar's /w/<id>/builder)
 //   GET  builder/exports        (GM) this world's LegendKeeper sources that have an uploaded .lk export
 //   GET  builder/preview        (GM) the draft's layers, roads and places as a picture ({ png } base64)
@@ -303,6 +311,28 @@ function routes(d) {
     return { linked: true, lifeId: id, ...out };
   }));
 
+  // ---- the engine's newer parts: weather, hidden places, draws, dungeons, timed states, people ----
+  r.get('/here', handler(async (req, res) => {
+    const row = needLink(d, res);
+    const place = String(req.query?.place ?? '') || partyPlace(d, worldOf(res)) || '';
+    if (!place) throw fail(409, 'The party is not in a town the living world knows: match the town to a place first, or give ?place');
+    if (!isGM(res) && req.query?.place && req.query.place !== partyPlace(d, worldOf(res))) throw fail(403, 'Players see the place the party is in');
+    return sidecar(d, 'GET', `/w/${row.life_id}/here?place=${q(place)}&who=${q(whoOf(d, res))}`);
+  }));
+  r.get('/dungeons', handler(async (_req, res) => { const row = needLink(d, res); return sidecar(d, 'GET', `/w/${row.life_id}/dungeons?who=${q(whoOf(d, res))}`); }));
+  r.get('/weather', handler(async (_req, res) => { const row = needLink(d, res); return sidecar(d, 'GET', `/w/${row.life_id}/weather`); }));
+  for (const what of ['reveal', 'fame', 'dungeon', 'state']) {
+    r.post('/' + what, handler(async (req, res) => {
+      needGM(res);
+      const row = needLink(d, res);
+      const body = { ...(req.body ?? {}) };
+      if ((what === 'reveal' || what === 'dungeon') && !body.who && !body.by) body[what === 'reveal' ? 'who' : 'by'] = d.env.ALX_AUTO_LIFE_PARTY || 'main';
+      const out = await sidecar(d, 'POST', `/w/${row.life_id}/${what}`, body);
+      gmNote(d, worldOf(res), `Auto-Life: ${what === 'reveal' ? `the party now knows the way to ${body.place}` : what === 'fame' ? `${body.draw} is ${Number(body.x) < 0 ? 'less' : 'more'} famous` : what === 'dungeon' ? (body.boss ? `the boss of ${body.id} is beaten` : `floors cleared in ${body.id}`) : `${body.end ? 'ended' : 'started'} ${body.state} at ${body.target}`}`);
+      return out;
+    }));
+  }
+
   // ---- the world builder: a world from the GM's LegendKeeper export and its map picture only (owner 2026-12-13) ----
   r.get('/builder', handler(async (req, res) => { needGM(res); return sidecar(d, 'GET', `/w/${lifeId(worldOf(res))}/builder${req.query?.layers === '1' ? '?layers=1' : ''}`); }));
   r.get('/builder/preview', handler(async (_req, res) => { needGM(res); return sidecar(d, 'GET', `/w/${lifeId(worldOf(res))}/builder/preview`); }));
@@ -490,6 +520,16 @@ export default {
     { name: 'auto_life_builder', description: "The world builder: the living world is built only from the GM's LegendKeeper export and its map picture. Layers on a grid over the map (water, height 1-255, biome 0 water 1 plains 2 forest 3 hills 4 mountains 5 snow 6 desert 7 wetland), places from the map's pins, roads over the land. op view: the draft (places, roads, grid size, settings). Edits: paint { layer, cells [[x,y]] or rect [x0,y0,x1,y1], value }, place { name, kind, at [x,y] pixels } or { id, kind } or { id, remove: true }, road { a, b, by: road|sea, days } or { a, b, remove: true }, roads {} (propose again; the GM's own roads are kept), scale { a, b, km }, settings { km_per_day, peak_m, ... }. Never build: the GM builds.", write: true, gmOnly: true,
       props: { op: { type: 'string', enum: ['view', 'paint', 'place', 'road', 'roads', 'scale', 'settings'] }, args: { type: 'object', description: 'The step\'s fields' } }, required: ['op'],
       call: (a) => (a.op === 'view' ? { method: 'GET', path: path('builder') } : { method: 'POST', path: path(`builder/${a.op}`), body: a.args ?? {} }) },
+    { name: 'auto_life_here', description: "What the living world says about a place right now (default: where the party is): the weather and roads snowed shut, a town's states (famine, boom, unrest...), its people and named notables, what draws visitors there, dungeons, and (GM) hidden places nearby. Players only get the party's place and what they could see.",
+      props: { place: { type: 'string', description: "A sim place id; leave out for where the party is" } },
+      call: (a) => ({ method: 'GET', path: path(`here?place=${q(a.place ?? '')}`) }) },
+    { name: 'auto_life_dungeons', description: 'The living world\'s dungeons: place, rank, floors and how many are cleared, the boss (GM also: who holds it, neglect, breaks).', props: {},
+      call: () => ({ method: 'GET', path: path('dungeons') }) },
+    { name: 'auto_life_weather', description: "Today's weather in each region of the living world, and the roads closed by snow.", props: {},
+      call: () => ({ method: 'GET', path: path('weather') }) },
+    { name: 'auto_life_record', description: "Record what the party did in the living world. kind reveal { place }: they found or learned the way to a hidden place. kind fame { draw, x (-1..1), why }: a deed made a draw more or less famous. kind dungeon { id, floors | boss: true }: they cleared floors or beat the boss. kind state { target, state, why | end: true }: start or end a town state. Only what really happened at the table.", write: true, gmOnly: true,
+      props: { kind: { type: 'string', enum: ['reveal', 'fame', 'dungeon', 'state'] }, args: { type: 'object' } }, required: ['kind'],
+      call: (a) => ({ method: 'POST', path: path(a.kind), body: a.args ?? {} }) },
     { name: 'auto_life_status', description: "The living world's date, its kit features and whether it is in step with the world clock.", gmOnly: true, props: {},
       call: () => ({ method: 'GET', path: path('status') }) },
     { name: 'auto_life_arcs', description: 'Every arc, plot and quest in the living world and how it stands (on track, wobbling, rerouted, turned, done).', gmOnly: true, props: {},

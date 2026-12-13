@@ -124,6 +124,8 @@ func _init() -> void:
 	check(r[0] == 200 and r[1].day == 0, "builder/build makes the table world: %s" % [r[1].get("error", "")])
 	r = sv.handle("POST", "/w/b1/advance", {}, { "days": 20 })
 	check(r[0] == 200 and r[1].day == 20, "the built world lives: %s" % [r[1]])
+	var wx: Dictionary = sv.handle("GET", "/w/b1/weather", {}, {})[1]
+	check(wx.on and wx.regions.has("north") and wx.regions.has("south"), "the built world has a first-guess climate per region: %s" % [wx.get("regions", {}).keys()])
 	var places: Array = sv.handle("GET", "/w/b1/places", {}, {})[1].places
 	check(places.size() == 7, "the built world has the draft's places")
 	check(sv.handle("POST", "/w/b2/builder/build", {}, {})[0] == 409, "an empty draft cannot build")
