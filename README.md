@@ -12,6 +12,18 @@ kit's data runs exactly as it would without the kit.
 
 Design: [docs/world-building.md](docs/world-building.md).
 
+## Upstream
+
+**Upstream: [Wizard815/auto-life](https://github.com/Wizard815/auto-life)** (main). This repo is its tabletop
+downstream: the engine is not copied in, it is pinned by commit in [engine.json](engine.json) and fetched by
+`tools/get_engine.sh` (gitignored copies). The two stay in lockstep (owner rule) until the owner says to diverge:
+one engine, this kit on top, no tabletop code in the engine.
+
+- After each push to upstream main: `bash tools/check_upstream.sh --repin` on a branch, then a pull request.
+- In a clone, the engine repo is the `upstream` remote (fetch only):
+  `git remote add upstream https://github.com/Wizard815/auto-life.git && git remote set-url --push upstream no-push`.
+- Engine changes the kit needs are asked of upstream, never made here.
+
 ## Use
 
 ```gdscript
