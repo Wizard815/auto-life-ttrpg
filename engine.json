@@ -1,5 +1,5 @@
 {
-	"_read_me": "The Auto-Life engine this kit runs on. tools/get_engine.sh fetches exactly this commit. d7a68ee = auto-life main (2026-12-12): engine hooks, gate fixes, hidden places, weather, terrain, dungeons v2 + taming, save/load fix, event vis/because/salience, history.digest, the join gate and world.namer. Move it with tools/check_upstream.sh --repin.",
+	"_read_me": "The Auto-Life engine this kit runs on. tools/get_engine.sh fetches exactly this commit. ad7014c = auto-life main (2026-12-13): adds LifeDraws (data 'draws', off without data) and dungeon_rules.ecology.quiet_when_tamed; no renames. Move it with tools/check_upstream.sh --repin.",
 	"repo": "https://github.com/Wizard815/auto-life.git",
-	"commit": "462e347ba2b522fb3be713416e0300d563a9cbfe"
+	"commit": "ad7014c8dbd93de4db97fda56ecc5de07aba0e82"
 }
