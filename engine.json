@@ -1,5 +1,5 @@
 {
-	"_read_me": "The Auto-Life engine this kit runs on. tools/get_engine.sh fetches exactly this commit. 0c755a1 = auto-life main (2026-12-13): loot pools, tool harvest, species lore, start dungeons, region rank pool, partial taming (all off without data); no renames. Move it with tools/check_upstream.sh --repin.",
+	"_read_me": "The Auto-Life engine this kit runs on. tools/get_engine.sh fetches exactly this commit. 16c64b3 = auto-life main (2026-12-13): lair roam, sightings and heralds, Azgaar import and per-culture names, dungeon crowding (all off without data); no renames. Move it with tools/check_upstream.sh --repin.",
 	"repo": "https://github.com/Wizard815/auto-life.git",
-	"commit": "0c755a13f288da23d96c1b1b1916bbfbad5aaf6d"
+	"commit": "16c64b3c7ece32d78f77b0b4de4ba297534e03a1"
 }
