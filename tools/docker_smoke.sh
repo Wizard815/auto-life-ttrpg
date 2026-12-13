@@ -8,7 +8,7 @@ set -e
 cd "$(dirname "$0")/.."
 command -v docker >/dev/null || { echo "docker not found"; exit 2; }
 IMG=auto-life-sidecar:smoke N=auto-life-smoke TOK=smoke-$$-$(date +%s)
-cleanup() { docker rm -f $N >/dev/null 2>&1; docker volume rm $N >/dev/null 2>&1; docker network rm $N >/dev/null 2>&1; true; }
+cleanup() { docker rm -f $N >/dev/null 2>&1 || true; docker volume rm $N >/dev/null 2>&1 || true; docker network rm $N >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 cleanup
 docker build -q -f docker/sidecar.Dockerfile -t $IMG . >/dev/null
