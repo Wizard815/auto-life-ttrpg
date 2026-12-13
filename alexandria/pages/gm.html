@@ -104,7 +104,7 @@ async function jobs() {
   show('jobs-box', plugins.jobs !== false);
   if (plugins.jobs === false) return;
   const j = await call('GET', 'jobs').catch((e) => ({ jobs: [], note: e.message }));
-  el('jobs').innerHTML = j.jobs.length ? `<ul>${j.jobs.map((x) => `<li><strong>${esc(x.kind.replace(/_/g, ' '))}</strong>: ${esc(x.target)} (${esc(x.faction)}) · reward ${x.reward}</li>`).join('')}</ul>` : `<p class="small muted">${esc(j.note || 'No jobs posted here right now.')}</p>`;
+  el('jobs').innerHTML = j.jobs.length ? `<ul>${j.jobs.map((x) => `<li><strong>${esc(x.kind.replace(/_/g, ' '))}</strong>: ${esc(x.target_name || x.target)} (${esc(x.faction_name || x.faction)}) · reward ${x.reward}</li>`).join('')}</ul>` : `<p class="small muted">${esc(j.note || 'No jobs posted here right now.')}</p>`;
 }
 
 async function news() {

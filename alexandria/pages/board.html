@@ -42,10 +42,11 @@ const fit = () => parent.postMessage({ type: 'alx:height', height: document.docu
 async function load() {
   const st = await call('GET', 'status').catch(() => ({ linked: false }));
   $('date').textContent = st.linked ? st.date : 'The world is not living yet.';
-  const n = await call('GET', 'news?limit=20').then((x) => x.events, (e) => { $('news-box').hidden = /off in this world/.test(e.message); return []; });
-  $('news').innerHTML = n.length ? `<ul>${n.map((e) => `<li>${esc(e.text)}</li>`).join('')}</ul>` : 'No news has reached you.';
+  const got = await call('GET', 'news?limit=20').catch((e) => { $('news-box').hidden = /off in this world/.test(e.message); return { events: [] }; });
+  const n = got.events || [];
+  $('news').innerHTML = n.length ? `<ul>${n.map((e) => `<li>${esc(e.text)}</li>`).join('')}</ul>` : esc(got.note || 'No news has reached you here yet.');
   const j = await call('GET', 'jobs').catch((e) => { $('jobs-box').hidden = /off in this world/.test(e.message); return { jobs: [] }; });
-  $('jobs').innerHTML = j.jobs.length ? `<ul>${j.jobs.map((x) => `<li>${esc(x.kind.replace(/_/g, ' '))}: ${esc(x.target)} · reward ${x.reward}</li>`).join('')}</ul>` : esc(j.note || 'Nothing posted here.');
+  $('jobs').innerHTML = j.jobs.length ? `<ul>${j.jobs.map((x) => `<li>${esc(x.kind.replace(/_/g, ' '))}: ${esc(x.target_name || x.target)} · reward ${x.reward}</li>`).join('')}</ul>` : esc(j.note || 'Nothing posted here.');
   fit();
 }
 fit();

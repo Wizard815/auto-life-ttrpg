@@ -11,7 +11,11 @@ The Alexandria code mod becomes a full super addon (needs Alexandria with code m
   the kit's features, arcs, town matching, the job board, all news) and a News and jobs page for players.
 - **Parts you switch per world:** News and rumours, Since you were here, Living markets, Job board, Arcs and fate.
 - **Towns and places:** Alexandria towns match sim places by name or by the GM's choice (`places`, `places/map`).
-- **Living markets:** shop prices in matched towns follow the sim's market index there.
+- **Living markets:** shop prices in matched towns follow how dear the town is against the rest of the world (the
+  sidecar's `relative`, a geometric mean so one scarce good can't pull the whole level), held to -30%..+60%.
+- **Names, not ids:** news, digests and jobs say "Old Fort", not `old_fort` (the id text stays in `text_ids`).
+- **News travels:** players hear only what has reached the party's town (gossip, or travel time x news speed) plus
+  what was told to them; the GM still sees everything.
 - **Since you were here:** arriving in a matched town tells the GM what happened there since the last visit.
 - **Job board:** `jobs` route and the `auto_life_jobs` assistant tool.
 - **Clock:** syncs on Alexandria's `clockPassed` hook at once; the fallback timer is now every 30 minutes.

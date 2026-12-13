@@ -32,7 +32,7 @@ The tab shows a switch for each part, per world:
 | --- | --- |
 | News and rumours | Players hear what reached them, as it is told. Off: only the GM sees the news. |
 | Since you were here | When the party arrives in a matched town, the GM gets what happened there since their last visit. |
-| Living markets | Shop prices in matched towns follow the sim's market there, on top of the GM's own town level (held to -50%..+200%). |
+| Living markets | Shop prices in matched towns follow the sim's market there, on top of the GM's own town level. It is the town against the rest of the world (a siege or a bad harvest shows, the sim's overall drift does not), held to -30%..+60%. |
 | Job board | The jobs the sim's towns post, for the GM and players (`auto_life_jobs` for the assistants). |
 | Arcs and fate | The GM's arcs table and levers (push, complete, learn). |
 

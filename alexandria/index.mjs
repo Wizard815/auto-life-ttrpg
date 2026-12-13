@@ -179,7 +179,7 @@ async function marketAt(d, worldId, place) {
   if (!row || !place) return null;
   try {
     const m = await sidecar(d, 'GET', `/w/${row.life_id}/market?place=${q(place)}`);
-    marketCache.set(`${worldId}|${place}`, Number(m.index) || 1);
+    marketCache.set(`${worldId}|${place}`, Number(m.relative ?? m.index) || 1);
     return m;
   } catch { marketCache.delete(`${worldId}|${place}`); return null; }
 }
@@ -192,14 +192,16 @@ async function refreshMarkets(d, worldId) {
   for (const p of places) await marketAt(d, worldId, p);
 }
 
-/** The sim's price level at a town as a percent for Alexandria's shops (+30 = 30% dearer), held to -50..+200. */
+/** The sim's price level at a town as a percent for Alexandria's shops (+30 = 30% dearer), held to -30..+60. It is
+ *  the town against the rest of the living world (the sidecar's "relative"), so only local scarcity or plenty shows:
+ *  a siege or a bad harvest, not the sim's overall drift. */
 export function townPricePct(d, worldId, town) {
   if (!link(d, worldId) || !pluginOn(d, worldId, 'market')) return null;
   const place = placeFor(d, worldId, town);
   if (!place) return null;
   const idx = marketCache.get(`${worldId}|${place}`);
   if (idx === undefined) { void marketAt(d, worldId, place); return null; }
-  return Math.max(-50, Math.min(200, Math.round((idx - 1) * 100)));
+  return Math.max(-30, Math.min(60, Math.round((idx - 1) * 100)));
 }
 
 /** The party arrived in a town: the GM hears what happened there since their last visit (the sim's digest). */
@@ -306,7 +308,10 @@ function routes(d) {
   r.get('/news', handler(async (req, res) => {
     needPlugin(d, res, 'news');
     const row = needLink(d, res);
-    return sidecar(d, 'GET', `/w/${row.life_id}/events?who=${q(whoOf(d, res))}&limit=${q(req.query?.limit ?? 30)}&since_day=${q(req.query?.since_day ?? 0)}`);
+    // Players hear what has travelled to where the party is (plus what was told to them), not the whole world.
+    const here = isGM(res) ? '' : partyPlace(d, worldOf(res)) ?? '';
+    const out = await sidecar(d, 'GET', `/w/${row.life_id}/events?who=${q(whoOf(d, res))}&limit=${q(req.query?.limit ?? 30)}&since_day=${q(req.query?.since_day ?? 0)}&place=${q(here)}`);
+    return isGM(res) ? out : { ...out, place: here || null, ...(here ? {} : { note: 'The party is not in a town the living world knows, so only news told to you shows here.' }) };
   }));
 
   r.get('/digest', handler(async (req, res) => {

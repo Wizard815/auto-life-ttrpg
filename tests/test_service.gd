@@ -31,7 +31,11 @@ func _init() -> void:
 	r = sv.handle("POST", "/w/t1/advance", {}, { "days": 10 })
 	check(r[0] == 200 and r[1].day == 10 and r[1].events > 0, "advance moves the world on: %s" % [r[1]])
 	var gm: Array = sv.handle("GET", "/w/t1/events", { "who": "gm", "limit": "500" }, {})[1].events
-	var pl: Array = sv.handle("GET", "/w/t1/events", { "who": "main,acc1", "limit": "500" }, {})[1].events
+	var open_at := ""
+	for e in gm:
+		if e.get("arc", "") == "open":
+			open_at = str(e.place)
+	var pl: Array = sv.handle("GET", "/w/t1/events", { "who": "main,acc1", "limit": "500", "place": open_at }, {})[1].events
 	var kinds_gm := gm.filter(func(e): return e.get("arc", "") == "cult")
 	var kinds_pl := pl.filter(func(e): return e.get("arc", "") == "cult")
 	check(not kinds_gm.is_empty() and kinds_pl.is_empty(), "the GM sees the secret cult's news; players don't")
@@ -65,6 +69,16 @@ func _init() -> void:
 	r = sv.handle("GET", "/w/v1/market", { "place": "millbrook" }, {})
 	check(r[0] == 200 and float(r[1].index) > 0.0 and not (r[1].goods as Dictionary).is_empty(), "a market's prices against the base: index %s" % r[1].get("index"))
 	check(sv.handle("GET", "/w/v1/market", { "place": "atlantis" }, {})[0] == 404, "no market, no prices")
+	check(r[1].has("relative") and float(r[1].relative) > 0.0, "a market's level against every other market: %s" % r[1].get("relative"))
+	sv.handle("POST", "/w/v1/advance", {}, { "days": 30 })
+	var all_ev: Array = sv.handle("GET", "/w/v1/events", { "who": "gm", "limit": 500 }, {})[1].events
+	check(all_ev.all(func(e): return not "_" in str(e.text) and e.has("text_ids")), "news reads names, not ids (ids kept in text_ids)")
+	check(all_ev.any(func(e): return str(e.text_ids).contains("old_fort") and str(e.text).contains("Old Fort")), "an id with no name reads as words: old_fort -> Old Fort")
+	var far: Array = sv.handle("GET", "/w/v1/events", { "who": "main", "limit": 500, "place": "kingsreach" }, {})[1].events
+	var near: Array = sv.handle("GET", "/w/v1/events", { "who": "main", "limit": 500, "place": "millbrook" }, {})[1].events
+	check(far.size() < all_ev.size() and near.size() <= all_ev.size(), "players hear only what has travelled to where they are: %d (kingsreach) / %d (millbrook) of %d" % [far.size(), near.size(), all_ev.size()])
+	check(sv.handle("GET", "/w/v1/events", { "who": "main", "limit": 500 }, {})[1].events.is_empty(), "a player with no place hears only what was told to them")
+	check(sv.handle("GET", "/w/v1/events", { "who": "main", "place": "atlantis" }, {})[0] == 400, "an unknown place is refused")
 	r = sv.handle("GET", "/w/v1/jobs", { "place": "millbrook", "reach": 30 }, {})
 	check(r[0] == 200 and r[1].jobs is Array, "a town's job board: %d jobs" % r[1].get("jobs", []).size())
 	var v1_day := int(sv.handle("POST", "/w/v1/advance", {}, { "days": 3 })[1].day)

@@ -9,13 +9,13 @@ extends RefCounted
 ##   POST /w/<id>/create   { world: "continent" | "vale", seed } or { data: {...world data...} }   (replaces any world)
 ##   GET  /w/<id>/status                          { day, date, report (the kit's features), arcs (GM view) }
 ##   POST /w/<id>/advance  { days }               { day, date, events (how many happened) }
-##   GET  /w/<id>/events   ?since_day&who&limit   newest first, only what "who" may know
+##   GET  /w/<id>/events   ?since_day&who&limit&place   newest first, only what "who" may know (a player: what reached place)
 ##   GET  /w/<id>/digest   ?place&since_day&who&count   the engine's "since you were here", by importance
 ##   POST /w/<id>/push     { arc, beat, deed, relevance, by, why, against }   (a players' deed bending a beat)
 ##   POST /w/<id>/complete { arc, beat, deed, by } (a quest the players did)
 ##   POST /w/<id>/learn    { arc, who }           (a party learns of a secret arc: its news reaches them)
 ##   GET  /w/<id>/places                         every place: id, name, kind, region, whether it has a market (GM)
-##   GET  /w/<id>/market   ?place                prices there against the base: { index, goods: { good: ratio } }
+##   GET  /w/<id>/market   ?place                prices there: { index (vs base), relative (vs every market), goods }
 ##   GET  /w/<id>/jobs     ?place&reach          open jobs on the board there (and up to reach days away)
 ##   POST /w/<id>/delete
 ## "who": "gm" (everything), or a comma list of ids the asker is (a party id, an account id): an event is theirs when
@@ -105,25 +105,30 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			var who := _who(query.get("who", ""))
 			var since := int(query.get("since_day", 0))
 			var limit := clampi(int(query.get("limit", 50)), 1, 500)
+			# A player hears news where they are: only what has travelled to that place (gossip or travel time), plus
+			# what was told to them. No place given for a player: only what was told to them.
+			var here := str(query.get("place", ""))
+			if here != "" and not _has_place(w, here):
+				return [400, { "error": "no place '%s'" % here }]
 			var out := []
 			for i in range(w.s.events.size() - 1, -1, -1):
 				var e: Dictionary = w.s.events[i]
 				if int(e.day) < since:
 					break
-				if may_know(e, who):
-					out.append(_public(e))
+				if may_hear(w, e, who, here):
+					out.append(_public(e, w))
 					if out.size() >= limit:
 						break
 			return [200, { "events": out }]
 		["GET", "digest"]:
 			var who := _who(query.get("who", ""))
 			var place := str(query.get("place", ""))
-			if not w.s.settlements.has(place) and not w.data.get("places", []).any(func(p): return p.id == place):
+			if not w.s.settlements.has(place) and not _has_place(w, place):
 				return [400, { "error": "no place '%s'" % place }]
 			var merged := {}
 			for one: String in (who if not who.is_empty() else [""]):
 				for e: Dictionary in w.history.digest(place, int(query.get("since_day", 0)), one, clampi(int(query.get("count", 10)), 1, 100)):
-					merged[e.id] = e
+					merged[e.id] = _public(e, w)
 			var out := merged.values()
 			out.sort_custom(func(x, y): return x.salience > y.salience or (x.salience == y.salience and int(x.id) > int(y.id)))
 			return [200, { "digest": out.slice(0, clampi(int(query.get("count", 10)), 1, 100)) }]
@@ -138,22 +143,41 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			var place := str(query.get("place", ""))
 			if not w.economy.has_market(place):
 				return [404, { "error": "no market at '%s'" % place }]
+			# index: this market against the goods' base prices. relative: against the same goods across every market in
+			# the world right now, so a sim that runs dear everywhere doesn't make every shop dear; only where it is
+			# dearer or cheaper than elsewhere. Both are geometric means, so one scarce good can't pull the whole level.
 			var goods := {}
-			var sum := 0.0
+			var logs := 0.0
+			var rel_logs := 0.0
+			var n := 0
 			for g: String in w.economy.goods():
 				var base := w.economy.base_price(g)
-				if base > 0.0:
-					goods[g] = snappedf(w.economy.price(place, g) / base, 0.001)
-					sum += goods[g]
-			return [200, { "place": place, "index": snappedf(sum / goods.size(), 0.001) if not goods.is_empty() else 1.0, "goods": goods }]
+				var here := w.economy.price(place, g)
+				if base <= 0.0 or here <= 0.0:
+					continue
+				var all := 0.0
+				var m := 0
+				for p: String in w.s.markets:
+					var v := w.economy.price(p, g)
+					if v > 0.0:
+						all += log(v)
+						m += 1
+				goods[g] = snappedf(here / base, 0.001)
+				logs += log(here / base)
+				rel_logs += log(here) - (all / m if m > 0 else log(here))
+				n += 1
+			return [200, { "place": place, "index": snappedf(exp(logs / n), 0.001) if n > 0 else 1.0,
+				"relative": snappedf(exp(rel_logs / n), 0.001) if n > 0 else 1.0, "goods": goods }]
 		["GET", "jobs"]:
 			var place := str(query.get("place", ""))
 			if not w.s.settlements.has(place):
 				return [400, { "error": "no town '%s'" % place }]
 			var out := []
 			for c: Dictionary in w.contracts.contracts_at(place, clampf(float(query.get("reach", 0)), 0.0, 30.0)):
+				var nm := _names(w)
 				out.append({ "id": c.id, "town": c.town, "kind": c.kind, "target": c.get("target", ""), "faction": c.get("faction", ""),
-					"reward": int(c.reward), "posted_day": int(c.posted_day) })
+					"reward": int(c.reward), "posted_day": int(c.posted_day), "town_name": _name_of(nm, str(c.town)),
+					"target_name": _name_of(nm, str(c.get("target", ""))), "faction_name": _name_of(nm, str(c.get("faction", ""))) })
 			out.sort_custom(func(a, b): return a.reward > b.reward)
 			return [200, { "jobs": out }]
 		["POST", "push"], ["POST", "complete"], ["POST", "learn"]:
@@ -181,6 +205,30 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 
 
 ## May anyone in "who" (ids the asker is) know of this event? "gm" knows everything; no vis or "all" is everyone's.
+## may_know, and for a player at a place: the news has travelled there (or was told to them).
+static func may_hear(w: LifeWorld, e: Dictionary, who: Array, here: String) -> bool:
+	if who.has("gm"):
+		return true
+	if not may_know(e, who):
+		return false
+	var vis: Array = e.get("vis", ["all"])
+	for one: String in who:
+		if one != "" and (vis.has("party:" + one) or vis.has("agent:" + one)):
+			return true   # told to them: they know wherever they are
+	if here == "":
+		return false
+	if str(e.get("place", "")) == here:
+		return true
+	if w.gossip.on():
+		return w.gossip.knows(here, int(e.id))
+	var age := (int(w.s.hour) - int(e.hour)) / 24.0
+	return age >= w.map.days(str(e.place), here) / w.rule("news_speed", 1.0)
+
+
+static func _has_place(w: LifeWorld, place: String) -> bool:
+	return w.data.get("places", []).any(func(p): return p is Dictionary and p.get("id", "") == place)
+
+
 static func may_know(e: Dictionary, who: Array) -> bool:
 	if who.has("gm"):
 		return true
@@ -283,12 +331,73 @@ func _who(v) -> Array:
 
 
 ## An event as it leaves the sidecar: everything but the engine's internal keys.
-func _public(e: Dictionary) -> Dictionary:
+## The text says names, not ids ("Old Fort", not "old_fort"); the id text stays in text_ids.
+func _public(e: Dictionary, w: LifeWorld = null) -> Dictionary:
 	var out := {}
 	for k: String in e:
 		if not k.begins_with("_"):
 			out[k] = e[k]
+	if w != null and out.get("text") is String:
+		out.text_ids = out.text
+		out.text = _named(_names(w), out.text)
+		if out.has("place"):
+			out.place_name = _name_of(_names(w), str(out.place))
 	return out
+
+
+var _name_cache := {}   # LifeWorld instance id -> { id: name }
+
+## Every id the world knows, with its name: data entries with a "name" (places, agents, factions, sites...) and the
+## named people the sim made since. An id with no name reads as words: "old_fort" -> "Old Fort".
+func _names(w: LifeWorld) -> Dictionary:
+	var key := w.get_instance_id()
+	var cached: Dictionary = _name_cache.get(key, {})
+	if not cached.is_empty() and int(cached.get("@events", -1)) == int(w.s.next_event):
+		return cached
+	var out := {}
+	for src: Dictionary in [w.data, w.s]:
+		for k in src:
+			var v = src[k]
+			if v is Array:
+				for one in v:
+					if one is Dictionary and one.get("id") is String:
+						_add_name(out, one.id, one.get("name"), NAMED_KINDS.has(k))
+			elif v is Dictionary:
+				for id in v:
+					if id is String and v[id] is Dictionary:
+						_add_name(out, id, v[id].get("name"), NAMED_KINDS.has(k))
+	out["@events"] = int(w.s.next_event)
+	_name_cache[key] = out
+	return out
+
+
+## Things that read as proper names even with no "name" given (a goods id like "iron" stays a plain word).
+const NAMED_KINDS := ["places", "settlements", "factions", "agents", "sites", "lairs", "dungeons", "people", "houses", "realms"]
+
+static func _add_name(out: Dictionary, id: String, name, proper: bool) -> void:
+	if id == "" or id.begins_with("@"):
+		return
+	if name is String and name != "" and not name.begins_with("PLACEHOLDER"):
+		out[id] = name
+	elif proper and not out.has(id):
+		out[id] = id.replace("_", " ").capitalize()
+
+
+static func _name_of(names: Dictionary, id: String) -> String:
+	return str(names.get(id, id.replace("_", " ")))
+
+
+static var _word := RegEx.create_from_string("[A-Za-z0-9_]+")
+
+static func _named(names: Dictionary, text: String) -> String:
+	var out := ""
+	var at := 0
+	for m in _word.search_all(text):
+		out += text.substr(at, m.get_start() - at)
+		var t := m.get_string()
+		out += str(names[t]) if names.has(t) else (t.replace("_", " ") if "_" in t else t)
+		at = m.get_end()
+	return out + text.substr(at)
 
 
 func _kit_version() -> String:
