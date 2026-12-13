@@ -186,7 +186,7 @@ func goal(agent: String, kind: String, target: String, opts := {}) -> Dictionary
 	var gid := "g%d" % s.director.seq
 	s.director.goals[gid] = { "agent": agent, "kind": kind, "target": target, "why": str(opts.get("why", "")), "secret": bool(opts.get("secret", false)),
 		"made": w.day(), "by_day": int(opts.get("by_day", w.day() + 120)), "state": "going", "note": "", "value": float(opts.get("value", 40)), "hired_by": str(opts.get("hired_by", "")) }
-	_log("goal:" + kind, { "agent": agent, "target": target, "goal": gid }, str(opts.get("why", "")), bool(opts.get("secret", false)), { "ok": true, "note": "%s now works to %s %s" % [a.name, kind, target] })
+	_log("goal:" + kind, { "agent": agent, "target": target, "goal": gid }, str(opts.get("why", "")), bool(opts.get("secret", false)), { "ok": true, "note": "%s now works to %s %s" % [a.name, kind, _name(target) if kind in ["kill", "marry", "meet"] else target] })
 	_step(gid)
 	return { "ok": true, "goal": gid }
 
@@ -256,7 +256,7 @@ func _step(gid: String) -> void:
 		"kill":
 			var r := act("death", { "agent": g.target, "why": "assassinated by %s" % a.name }, g.why, g.secret)
 			if r.ok:
-				_end(gid, "done", "%s killed %s" % [a.name, g.target])
+				_end(gid, "done", "%s killed %s" % [a.name, _name(g.target)])
 				_event("assassination", where, "%s is assassinated%s" % [_name(g.target), "" if g.secret else " by %s" % a.name],
 					{ "agent": a.id, "victim": g.target, "hired_by": g.hired_by, "major": true }, vis, "the DM's story" + (": " + g.why if g.why != "" else ""))
 			else:
