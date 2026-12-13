@@ -82,6 +82,16 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 		if builder == null:
 			builder = LifeBuilderService.new(self)
 		return builder.handle(parts[1], method, parts[3] if parts.size() == 4 else "", query, body)
+	if parts.size() >= 3 and parts.size() <= 4 and parts[0] == "w" and parts[2] == "director":
+		if not _ok_id(parts[1]):
+			return [400, { "error": "a world id is letters, digits, - and _" }]
+		var dw := _world(parts[1])
+		if dw == null:
+			return [404, { "error": "no world '%s' yet: create it first" % parts[1] }]
+		var out := _director(dw, method, parts[3] if parts.size() == 4 else "", query, body)
+		if method == "POST" and out[0] == 200:
+			_save(parts[1], dw)
+		return out
 	if parts.size() != 3 or parts[0] != "w":
 		return [404, { "error": "no such request" }]
 	var id := parts[1]
@@ -275,6 +285,72 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 	return [404, { "error": "no such request" }]
 
 
+## The DM's hand (LifeDirector) and the DM's story beats (LifeArcs.add_arc).
+##   GET  /w/<id>/director            the log, the goals, and the living named people, sides and places to pick from
+##   POST /w/<id>/director/act        { kind, args, why, secret }        it happens now
+##   POST /w/<id>/director/goal       { agent, kind, target, why, secret, by_day }   someone works toward it
+##   POST /w/<id>/director/drop       { goal }
+##   POST /w/<id>/director/beat       { id?, text, day | in_days, place, roles { role: agent id }, do (engine action or
+##                                    list, "$role" allowed), protect [roles], secret, importance, fate, difficulty }
+func _director(w: LifeWorld, method: String, op: String, query: Dictionary, body: Dictionary) -> Array:
+	var d := w.module("director") as LifeDirector
+	if d == null:
+		return [409, { "error": "this world has no Director (made before it existed): data 'director'" }]
+	var nm := _names(w)
+	match [method, op]:
+		["GET", ""]:
+			var people := []
+			for id: String in w.s.agents:
+				var a: Dictionary = w.s.agents[id]
+				if a.get("state", "") in ["dead", "faded"] or a.get("role", "") == "child":
+					continue
+				if str(a.get("name", "")) == "" or (a.get("role", "") == "commoner" and float(a.get("fame", 0)) < 1.0 and not query.has("all")):
+					continue
+				people.append({ "id": id, "name": a.name, "role": a.role, "faction": a.faction, "at": str(a.get("at", "")), "at_name": _name_of(nm, str(a.get("at", ""))) })
+			people.sort_custom(func(x, y): return x.name < y.name)
+			var factions := []
+			for f: String in w.s.factions:
+				factions.append({ "id": f, "name": _name_of(nm, f) })
+			var towns := []
+			for p: String in w.s.settlements:
+				towns.append({ "id": p, "name": _name_of(nm, p), "owner": w.factions.owner_of(p) })
+			var arcs := w.module("arcs") as LifeArcs
+			return [200, { "log": d.log_of(int(query.get("count", 50))), "goals": d.goals(), "people": people, "factions": factions, "towns": towns,
+				"acts": LifeDirector.ACTS, "goal_kinds": LifeDirector.GOALS, "beats": arcs.arcs() if arcs != null else [] }]
+		["POST", "act"]:
+			var r := d.act(str(body.get("kind", "")), body.get("args", {}) if body.get("args") is Dictionary else {}, str(body.get("why", "")), bool(body.get("secret", false)))
+			return [200 if r.ok else 400, r if r.ok else { "error": r.note }]
+		["POST", "goal"]:
+			var r := d.goal(str(body.get("agent", "")), str(body.get("kind", "")), str(body.get("target", "")),
+				{ "why": str(body.get("why", "")), "secret": bool(body.get("secret", false)), "by_day": int(body.get("by_day", w.day() + 120)), "value": float(body.get("value", 40)) })
+			return [200 if r.ok else 400, r if r.ok else { "error": r.note }]
+		["POST", "drop"]:
+			return [200, { "ok": true }] if d.drop(str(body.get("goal", ""))) else [400, { "error": "no such goal on its way" }]
+		["POST", "beat"]:
+			var arcs := w.module("arcs") as LifeArcs
+			if arcs == null:
+				return [409, { "error": "this world has no arcs" }]
+			var roles := {}
+			for r: String in body.get("roles", {}):
+				roles[r] = { "agent": str(body.roles[r]) }
+			var day := int(body.get("day", w.day() + int(body.get("in_days", 30))))
+			var aid := str(body.get("id", "dm_%d_%d" % [w.day(), int(w.s.next_event)]))
+			var beat := { "id": "b", "day": maxi(day, w.day() + 1), "text": str(body.get("text", "")), "do": body.get("do", []),
+				"lead_days": int(body.get("lead_days", mini(30, maxi(1, day - w.day())))) }
+			if str(body.get("place", "")) != "":
+				beat.place = str(body.place)
+			if body.get("protect") is Array:
+				beat.protect = body.protect
+			var arc := { "id": aid, "kind": "plot", "secret": bool(body.get("secret", false)), "roles": roles, "beats": [beat],
+				"tiers": { "difficulty": int(body.get("difficulty", 5)), "importance": int(body.get("importance", 5)), "fate": int(body.get("fate", 7)) } }
+			var err := arcs.add_arc(arc)
+			if err != "":
+				return [400, { "error": err }]
+			d._log("beat", { "arc": aid, "day": beat.day }, str(body.get("text", "")), arc.secret, { "ok": true, "note": "story beat on day %d" % beat.day })
+			return [200, { "ok": true, "arc": aid, "day": beat.day }]
+	return [404, { "error": "no such director request" }]
+
+
 ## May anyone in "who" (ids the asker is) know of this event? "gm" knows everything; no vis or "all" is everyone's.
 ## may_know, and for a player at a place: the news has travelled there (or was told to them).
 static func may_hear(w: LifeWorld, e: Dictionary, who: Array, here: String) -> bool:
@@ -328,6 +404,11 @@ func _create(id: String, body: Dictionary) -> Array:
 		return [400, { "error": "that world has no data" }]
 	if body.has("seed"):
 		d.seed = int(body.seed)
+	# Every table world has the DM's hand and room for the DM's story beats (both quiet until used).
+	if not d.has("director"):
+		d.director = {}
+	if not d.has("arcs"):
+		d.arcs = []
 	DirAccess.make_dir_recursive_absolute(_dir(id))
 	# world.bin is the exact copy the world is rebuilt from (Godot's JSON reader is off in the last digit for about a
 	# third of decimals, so a world rebuilt from JSON would drift); world.json is there for people to read.

@@ -149,7 +149,7 @@ test('a sidecar that is down is a clear 502, not a crash', async () => {
 
 test('the MCP tools call the mod routes', () => {
   const names = mod.mcpTools.map((t) => t.name);
-  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
+  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
   const b = mod.mcpTools.find((t) => t.name === 'auto_life_builder');
   assert.ok(b.write && b.gmOnly);
   assert.deepEqual(b.call({ op: 'view' }), { method: 'GET', path: 'codemods/auto-life/builder' });
@@ -261,4 +261,21 @@ test('the engine\'s newer parts: a place card, dungeons, weather, the GM\'s leve
   assert.equal(st.statusCode, 200, JSON.stringify(st.body));
   assert.ok(d.notes.some((n) => n.type === 'mods-note' && /started boom/.test(n.data.text)));
   assert.equal((await r.call('POST', '/reveal', { world: 'wv', body: { place: town } })).statusCode, 404, 'a town is not hidden');
+});
+
+test('the DM\'s hand: GM only; acts, goals and beats reach the sim; the GM gets a note', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wd');
+  assert.equal((await r.call('POST', '/link', { world: 'wd', body: { world: 'vale', seed: 3 } })).statusCode, 200);
+  assert.equal((await r.call('GET', '/director', { world: 'wd', role: 'player' })).statusCode, 403);
+  const v = await r.call('GET', '/director', { world: 'wd' });
+  assert.ok(v.body.people.some((p) => p.id === 'king'));
+  const t = await r.call('POST', '/director/act', { world: 'wd', body: { kind: 'thought', args: { of: 'jarl', about: 'king', value: -50, why: 'an old insult' } } });
+  assert.equal(t.statusCode, 200, JSON.stringify(t.body));
+  assert.equal((await r.call('POST', '/director/act', { world: 'wd', body: { kind: 'nope', args: {} } })).statusCode, 400);
+  assert.equal((await r.call('POST', '/director/goal', { world: 'wd', body: { agent: 'young_hero', kind: 'go', target: 'southport' } })).statusCode, 200);
+  assert.equal((await r.call('POST', '/director/beat', { world: 'wd', body: { text: 'a storm of war', in_days: 5, do: { do: 'aggression', faction: 'crown', value: 0.8 } } })).statusCode, 200);
+  assert.equal((await r.call('POST', '/director/explode', { world: 'wd' })).statusCode, 404);
+  assert.ok(d.notes.some((n) => /Director: thought/.test(n.data.text)));
 });

@@ -30,6 +30,11 @@
 //   POST fame { draw, x, why }  (GM) a deed makes a draw (shrine, inn, relic) more or less famous
 //   POST dungeon { id, floors | boss: true, by }   (GM) the party cleared floors of a dungeon or beat its boss
 //   POST state { target, state, why | end }        (GM) start or end a timed state on a town (famine, boom, unrest...)
+//   GET  director               (GM) the DM's hand: its log, NPC goals, and the people, sides and towns to pick from
+//   POST director/act { kind, args, why, secret }        (GM) it happens now: death, assassinate, marry, move, join,
+//                               owner, war, peace, aggression, set_lord, unrest, thought, memory, mood, money, trait...
+//   POST director/goal { agent, kind, target, why, secret, by_day }   (GM) someone works toward it on their own
+//   POST director/drop { goal } (GM)   POST director/beat { text, in_days | day, place, roles, do, protect, secret }
 //   GET  builder ?layers=1      (GM) the world builder's draft for this world (the sidecar's /w/<id>/builder)
 //   GET  builder/exports        (GM) this world's LegendKeeper sources that have an uploaded .lk export
 //   GET  builder/preview        (GM) the draft's layers, roads and places as a picture ({ png } base64)
@@ -333,6 +338,19 @@ function routes(d) {
     }));
   }
 
+  // ---- the DM's hand: acts, NPC goals, story beats ----
+  r.get('/director', handler(async (req, res) => { needGM(res); const row = needLink(d, res); return sidecar(d, 'GET', `/w/${row.life_id}/director${req.query?.all ? '?all=1' : ''}`); }));
+  r.post('/director/:op', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const op = String(req.params.op);
+    if (!['act', 'goal', 'drop', 'beat'].includes(op)) throw fail(404, `No director step "${op}"`);
+    const out = await sidecar(d, 'POST', `/w/${row.life_id}/director/${op}`, req.body ?? {});
+    const b = req.body ?? {};
+    gmNote(d, worldOf(res), `Auto-Life Director: ${op === 'act' ? b.kind : op === 'goal' ? `${b.agent} now works to ${b.kind} ${b.target}` : op === 'beat' ? `story beat "${b.text ?? ''}"` : 'goal dropped'}${b.secret ? ' (secret)' : ''}`);
+    return out;
+  }));
+
   // ---- the world builder: a world from the GM's LegendKeeper export and its map picture only (owner 2026-12-13) ----
   r.get('/builder', handler(async (req, res) => { needGM(res); return sidecar(d, 'GET', `/w/${lifeId(worldOf(res))}/builder${req.query?.layers === '1' ? '?layers=1' : ''}`); }));
   r.get('/builder/preview', handler(async (_req, res) => { needGM(res); return sidecar(d, 'GET', `/w/${lifeId(worldOf(res))}/builder/preview`); }));
@@ -531,6 +549,9 @@ export default {
     { name: 'auto_life_record', description: "Record what the party did in the living world. kind reveal { place }: they found or learned the way to a hidden place. kind fame { draw, x (-1..1), why }: a deed made a draw more or less famous. kind dungeon { id, floors | boss: true }: they cleared floors or beat the boss. kind state { target, state, why | end: true }: start or end a town state. Only what really happened at the table.", write: true, gmOnly: true,
       props: { kind: { type: 'string', enum: ['reveal', 'fame', 'dungeon', 'state'] }, args: { type: 'object' } }, required: ['kind'],
       call: (a) => ({ method: 'POST', path: path(a.kind), body: a.args ?? {} }) },
+    { name: 'auto_life_director', description: "The DM's hand on the living world (it's the DM's story). op view: the log, NPC goals, people, sides and towns. op act { kind, args, why, secret }: it happens now. kinds: death { agent }, assassinate { target, by?, hired_by?, fee? } (a blade is bought and goes), marry { a, b }, move { agent, to }, join { agent, faction }, owner { place, faction }, war/peace { a, b }, aggression { faction, value }, set_lord { faction, agent }, thought { of, about, value -100..100, why } (a reason in someone's head), memory { agent, text }, mood { agent, value, why }, money { agent | place, coins }, trait { agent, trait, value 0..1 }, role { agent, role }, add_person { id, name, role, faction, home }. op goal { agent, kind: go|kill|marry|join|meet, target, why, secret, by_day }: they work toward it by road. op beat { text, in_days, place, roles { role: agent }, do (engine action: war, peace, death, set_lord, aggression, unrest, event), protect [roles], secret }: a planned story moment. Only what the DM asked for.", write: true, gmOnly: true,
+      props: { op: { type: 'string', enum: ['view', 'act', 'goal', 'drop', 'beat'] }, args: { type: 'object', description: 'The fields of the step (act: { kind, args, why, secret })' } }, required: ['op'],
+      call: (a) => (a.op === 'view' ? { method: 'GET', path: path('director') } : { method: 'POST', path: path(`director/${a.op}`), body: a.args ?? {} }) },
     { name: 'auto_life_status', description: "The living world's date, its kit features and whether it is in step with the world clock.", gmOnly: true, props: {},
       call: () => ({ method: 'GET', path: path('status') }) },
     { name: 'auto_life_arcs', description: 'Every arc, plot and quest in the living world and how it stands (on track, wobbling, rerouted, turned, done).', gmOnly: true, props: {},
