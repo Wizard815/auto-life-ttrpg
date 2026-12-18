@@ -53,6 +53,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { ARCHITECT_SCHEMA, makeArchitect } from './architect.mjs';
 
 const ID = 'auto-life';
 const MINUTES_PER_DAY = 1440;
@@ -81,7 +82,7 @@ const SCHEMA = `
     place TEXT NOT NULL,
     day INTEGER NOT NULL,
     PRIMARY KEY (world_id, place)
-  );`;
+  );` + ARCHITECT_SCHEMA;
 
 const one = (d, sql, ...p) => d.db.prepare(sql).get(...p);
 const run = (d, sql, ...p) => d.db.prepare(sql).run(...p);
@@ -165,9 +166,10 @@ async function syncNow(d, worldId) {
   const days = Math.min(MAX_DAYS, Math.floor((minutes - row.synced_minutes) / MINUTES_PER_DAY));
   if (days <= 0) return { days: 0 };
   try {
-    const out = await sidecar(d, 'POST', `/w/${row.life_id}/advance`, { days });
+    // The Architect (architect.mjs) lives the days in steps and looks at the world between them; off, it's one step.
+    const out = await architect().live(d, worldId, row, days, (n) => sidecar(d, 'POST', `/w/${row.life_id}/advance`, { days: n }));
     run(d, 'UPDATE auto_life_worlds SET synced_minutes = ?, last_error = NULL WHERE world_id = ?', row.synced_minutes + days * MINUTES_PER_DAY, worldId);
-    gmNote(d, worldId, `Auto-Life: the world lived ${days} day${days === 1 ? '' : 's'} (${out.events ?? 0} things happened). See the living world's news.`);
+    gmNote(d, worldId, `Auto-Life: the world lived ${days} day${days === 1 ? '' : 's'} (${out.events ?? 0} things happened${out.looks ? `; the Architect looked ${out.looks} time${out.looks === 1 ? '' : 's'}` : ''}). See the living world's news.`);
     void refreshMarkets(d, worldId);
     return { days, ...out };
   } catch (e) {
@@ -284,6 +286,30 @@ const partyPlace = (d, worldId) => {
   } catch { return null; }
 };
 const needGM = (res) => { if (!isGM(res)) throw fail(403, 'Only the Game Master can do that'); };
+let ARCH = null;
+const architect = () => (ARCH ??= makeArchitect({ one, run, all, sidecar, gmNote, pluginOn }));
+
+/** A living-world person by id or by name (the Director's people list, any case). */
+async function personId(d, row, who) {
+  const x = String(who ?? '').trim();
+  if (!x) throw fail(400, 'Say who: a person\'s id or name');
+  const v = await sidecar(d, 'GET', `/w/${row.life_id}/director?all=1`).catch(() => ({ people: [] }));
+  const people = v.people ?? [];
+  const low = x.toLowerCase();
+  const name = (p) => String(p.name).toLowerCase();
+  let hit = people.find((p) => p.id === x) ?? people.find((p) => name(p) === low)
+    ?? people.find((p) => name(p).startsWith(low)) ?? people.find((p) => name(p).includes(low));
+  if (!hit) {
+    // "the reeve of Millbrook": a word of it that is someone's id, name or role there.
+    const words = low.split(/[^a-z0-9_']+/).filter((w) => w.length >= 3 && !['the', 'and', 'of'].includes(w));
+    const at = words.find((w) => people.some((p) => String(p.at_name ?? p.at).toLowerCase() === w));
+    const pool = at ? people.filter((p) => String(p.at_name ?? p.at).toLowerCase() === at) : people;
+    hit = words.map((w) => pool.find((p) => p.id === w || name(p).split(/\s+/).includes(w)) ?? pool.find((p) => String(p.role).toLowerCase() === w)).find(Boolean);
+  }
+  if (!hit) throw fail(404, `No living-world person matches "${x}". auto_life_director op view lists them.`);
+  return hit.id;
+}
+
 const needLink = (d, res) => { const row = link(d, worldOf(res)); if (!row) throw fail(409, 'This world has no living world yet: the GM links one first (POST link)'); return row; };
 
 function routes(d) {
@@ -339,6 +365,32 @@ function routes(d) {
   }
 
   // ---- the DM's hand: acts, NPC goals, story beats ----
+  // ---- minds: who an NPC is, how they feel about the party, and the table swaying them (Minerva's tools) ----
+  r.get('/mind', handler(async (req, res) => {
+    needGM(res); // where someone is and why they feel so is the GM's to know
+    needPlugin(d, res, 'minds', true);
+    const row = needLink(d, res);
+    const party = `party:${d.env.ALX_AUTO_LIFE_PARTY || 'main'}`;
+    const id = await personId(d, row, req.query?.person ?? req.query?.agent);
+    return sidecar(d, 'GET', `/w/${row.life_id}/mind?agent=${q(id)}&who=${q(isGM(res) ? 'gm' : 'main')}&about=${q(party)}`);
+  }));
+  r.post('/sway', handler(async (req, res) => {
+    needGM(res);
+    needPlugin(d, res, 'minds', true);
+    const row = needLink(d, res);
+    const b = req.body ?? {};
+    const total = Number(b.roll_total); const dc = Number(b.dc);
+    const coinsOnly = ['bribe', 'gift'].includes(b.approach) && !Number.isFinite(total);
+    if (!coinsOnly && (!Number.isFinite(total) || !Number.isFinite(dc))) throw fail(400, 'roll_total and dc are needed (the check the player rolled)');
+    const of = await personId(d, row, b.person ?? b.of);
+    const about = b.about ? (String(b.about).startsWith('party:') ? String(b.about) : await personId(d, row, b.about)) : `party:${d.env.ALX_AUTO_LIFE_PARTY || 'main'}`;
+    const out = await sidecar(d, 'POST', `/w/${row.life_id}/sway`, { of, about, approach: b.approach, margin: coinsOnly ? 0 : Math.round(total - dc), coins: Number(b.coins) || 0, why: String(b.why ?? '').slice(0, 200), by: String(b.by ?? 'the party').slice(0, 60), toward: Number(b.toward) < 0 ? -1 : 1 });
+    gmNote(d, worldOf(res), `Auto-Life: ${out.note} (${b.approach}${coinsOnly ? '' : `, ${total} vs DC ${dc}`}): now ${out.feeling} (${out.delta >= 0 ? '+' : ''}${out.delta})`);
+    return out;
+  }));
+
+  architect().mount(r, d, { handler, needGM, needLink, worldOf, fail });
+
   r.get('/director', handler(async (req, res) => { needGM(res); const row = needLink(d, res); return sidecar(d, 'GET', `/w/${row.life_id}/director${req.query?.all ? '?all=1' : ''}`); }));
   r.post('/director/:op', handler(async (req, res) => {
     needGM(res);
@@ -401,7 +453,8 @@ function routes(d) {
     const row = needLink(d, res);
     const days = Number(req.body?.days);
     if (!Number.isInteger(days) || days < 1 || days > MAX_DAYS) throw fail(400, `days must be a whole number from 1 to ${MAX_DAYS}`);
-    return sidecar(d, 'POST', `/w/${row.life_id}/advance`, { days });
+    // Days by hand are lived like any others: the Architect looks between steps when it's on.
+    return architect().live(d, worldOf(res), row, days, (n) => sidecar(d, 'POST', `/w/${row.life_id}/advance`, { days: n }));
   }));
 
   r.get('/news', handler(async (req, res) => {
@@ -485,7 +538,7 @@ function routes(d) {
 
 // --- The feature -----------------------------------------------------------------------------------------------------
 
-const path = (p) => `codemods/${ID}/${p}`;
+const path = (p) => `/codemods/${ID}/${p}`;
 
 export default {
   id: ID,
@@ -495,8 +548,10 @@ export default {
     summary: 'The world lives on between sessions: rulers rise and fall, plots move, news travels. Run by the Auto-Life sidecar.',
     rules: [{ term: 'Living world (house rule)', text: 'When days pass on the world clock, the world **lives them**: the Auto-Life simulation moves its people, realms and plots on, and what reaches you comes as news and rumour.' }],
     assistant: {
-      words: ['living world', 'auto-life', 'news', 'rumour', 'rumor'],
-      gm: 'Auto-Life is on: the world lives on as the clock moves. Use auto_life_news, auto_life_digest and auto_life_arcs for what the simulation did; never invent world events it did not report.',
+      // Always: the world's people live in the sim, so every talk with an NPC may need it (minds, sway).
+      always: true,
+      words: ['living world', 'auto-life', 'news', 'rumour', 'rumor', 'persuade', 'persuasion', 'intimidate', 'deceive', 'bribe', 'npc'],
+      gm: 'Auto-Life is on: the world lives on as the clock moves. Use auto_life_news, auto_life_digest and auto_life_arcs for what the simulation did; never invent world events it did not report. Before you voice a living-world NPC, read auto_life_mind and play them as they really feel. When the party persuades, threatens, lies to, inspires, bribes or gifts an NPC and a check was rolled, record it with auto_life_sway (the total and the DC); the world remembers. auto_life_architect shows what the Architect saw and wants to do.',
       player: 'At this table the world lives on between sessions. auto_life_news says what you have heard; it can be wrong, as rumours are.',
     },
   }],
@@ -552,6 +607,20 @@ export default {
     { name: 'auto_life_director', description: "The DM's hand on the living world (it's the DM's story). op view: the log, NPC goals, people, sides and towns. op act { kind, args, why, secret }: it happens now. kinds: death { agent }, assassinate { target, by?, hired_by?, fee? } (a blade is bought and goes), marry { a, b }, move { agent, to }, join { agent, faction }, owner { place, faction }, war/peace { a, b }, aggression { faction, value }, set_lord { faction, agent }, thought { of, about, value -100..100, why } (a reason in someone's head), memory { agent, text }, mood { agent, value, why }, money { agent | place, coins }, trait { agent, trait, value 0..1 }, role { agent, role }, add_person { id, name, role, faction, home }. op goal { agent, kind: go|kill|marry|join|meet, target, why, secret, by_day }: they work toward it by road. op beat { text, in_days, place, roles { role: agent }, do (engine action: war, peace, death, set_lord, aggression, unrest, event), protect [roles], secret }: a planned story moment. Only what the DM asked for.", write: true, gmOnly: true,
       props: { op: { type: 'string', enum: ['view', 'act', 'goal', 'drop', 'beat'] }, args: { type: 'object', description: 'The fields of the step (act: { kind, args, why, secret })' } }, required: ['op'],
       call: (a) => (a.op === 'view' ? { method: 'GET', path: path('director') } : { method: 'POST', path: path(`director/${a.op}`), body: a.args ?? {} }) },
+    { name: 'auto_life_mind', description: "Read a living-world NPC's mind before you play them: who they are, where they are, how they feel about the party and why, their traits (greed, bravery, loyalty, honor, ambition 0..1), what drives them, who they love and hate and why, their money, fame and power, and what they remember. Voice them from this, not from a guess.", gmOnly: true,
+      props: { person: { type: 'string', description: "The NPC's id or name" } }, required: ['person'],
+      call: (a) => ({ method: 'GET', path: path(`mind?person=${encodeURIComponent(a.person ?? '')}`) }) },
+    { name: 'auto_life_sway', description: "The party works on a living-world NPC's mind and a check was rolled: record it. approach persuade|intimidate|deceive|inspire (needs roll_total and dc), bribe|gift (needs coins; a roll is optional). The NPC's own nature decides how far they move (greedy people take bribes, brave ones shrug off threats, loyal ones won't turn on their own lord); a bad miss backfires. about: the party (default) or another person, with toward -1 to turn them against that person. Only for a roll that really happened at the table; never roll for the players.", write: true, gmOnly: true,
+      props: { person: { type: 'string', description: "The NPC's id or name" }, approach: { type: 'string', enum: ['persuade', 'intimidate', 'deceive', 'inspire', 'bribe', 'gift'] }, roll_total: { type: 'number' }, dc: { type: 'number' }, coins: { type: 'number' }, about: { type: 'string', description: 'Whom the feeling is about: default the party; or a person id or name' }, toward: { type: 'number', description: '1 (default): warmer toward about; -1: against about' }, why: { type: 'string', description: 'What the party said or did, in a few words' } },
+      required: ['person', 'approach'],
+      call: (a) => ({ method: 'POST', path: path('sway'), body: a }) },
+    { name: 'auto_life_architect', description: "The Architect: a model that looks at the living world every few days and steers it through the Director, following the GM's story notes. op view: its settings, its last briefs (summary and adventure hooks), the moves it made and the ones waiting for the GM. op look: look now. op notes { intent }: set the GM's story notes (what the story builds toward, what must not happen). op mode { mode: off|suggest|half|auto }. op approve|deny { id }: a waiting move.", write: true, gmOnly: true,
+      props: { op: { type: 'string', enum: ['view', 'look', 'notes', 'mode', 'approve', 'deny'] }, intent: { type: 'string' }, mode: { type: 'string', enum: ['off', 'suggest', 'half', 'auto'] }, id: { type: 'number' } }, required: ['op'],
+      call: (a) => (a.op === 'view' ? { method: 'GET', path: path('architect') }
+        : a.op === 'look' ? { method: 'POST', path: path('architect/look'), body: {} }
+          : a.op === 'notes' ? { method: 'PUT', path: path('architect'), body: { intent: a.intent ?? '' } }
+            : a.op === 'mode' ? { method: 'PUT', path: path('architect'), body: { mode: a.mode } }
+              : { method: 'POST', path: path(`architect/moves/${Number(a.id)}/${a.op}`), body: {} }) },
     { name: 'auto_life_status', description: "The living world's date, its kit features and whether it is in step with the world clock.", gmOnly: true, props: {},
       call: () => ({ method: 'GET', path: path('status') }) },
     { name: 'auto_life_arcs', description: 'Every arc, plot and quest in the living world and how it stands (on track, wobbling, rerouted, turned, done).', gmOnly: true, props: {},

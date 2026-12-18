@@ -23,6 +23,7 @@
 <body>
 <div id="err" class="err" role="alert"></div>
 <section id="link-box"><h2>Living world</h2><div id="link">Loading…</div></section>
+<section id="arch-box" hidden><h2>The Architect</h2><p class="small muted">A model looks at the world every few days and steers it with your story notes, only through the Director. Small nudges happen at once in Half mode; big moves wait for you here.</p><div id="arch"></div></section>
 <section id="feat-box" hidden><h2>What the world runs</h2><div id="features"></div></section>
 <section id="arcs-box" hidden><h2>Arcs, plots and quests</h2><div id="arcs"></div></section>
 <section id="towns-box" hidden><h2>Towns and places</h2><p class="small muted">Match your towns to the living world's places. Matched towns get living prices, a job board and "since you were here".</p><div id="towns"></div></section>
@@ -67,7 +68,7 @@ async function load() {
       <label class="small">Seed <input id="seed" type="number" value="1" style="width:6em"></label><button id="go">Start the living world</button></div>
       <p class="small muted">It starts at today's world date and lives every day the clock passes from now on.</p>`;
     el('go').onclick = () => act(() => call('POST', 'link', { world: el('w').value, seed: Number(el('seed').value) || 1 }));
-    ['feat-box', 'arcs-box', 'towns-box', 'jobs-box', 'news-box'].forEach((x) => show(x, false));
+    ['arch-box', 'feat-box', 'arcs-box', 'towns-box', 'jobs-box', 'news-box'].forEach((x) => show(x, false));
     return fit();
   }
   const behind = Math.floor((st.clockMinutes - st.syncedMinutes) / 1440);
@@ -81,8 +82,41 @@ async function load() {
   el('unlink').onclick = () => act(() => call('POST', 'unlink', {}));
   show('feat-box', true);
   el('features').innerHTML = `<ul>${(st.report || []).map((f) => `<li><span class="tag">${esc(f.state)}</span> <strong>${esc(f.label || f.feature)}</strong>${f.state === 'off' && f.missing?.length ? ` <span class="small muted">needs ${esc(f.missing.join(', '))}</span>` : ''}${f.state === 'partly on' && f.without?.length ? ` <span class="small muted">works without ${esc(f.without.join(', '))}</span>` : ''}</li>`).join('')}</ul>`;
-  await Promise.all([arcs(), towns(), here(), dungeons(), weather(), jobs(), news()]);
+  await Promise.all([architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), news()]);
   fit();
+}
+
+// A move in plain words.
+function moveText(m) {
+  const b = m.body || {}; const a = b.args || {};
+  if (m.op === 'goal') return `${b.agent} sets out to ${b.kind} ${b.target}`;
+  if (m.op === 'beat') return `Story beat in ${b.in_days ?? '?'} days: ${b.text}`;
+  const parts = Object.entries(a).map(([k, v]) => `${k} ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(', ');
+  return `${b.kind}: ${parts}`;
+}
+async function architect() {
+  if (plugins.architect === false) return show('arch-box', false);
+  let v;
+  try { v = await call('GET', 'architect'); } catch (e) { show('arch-box', true); el('arch').innerHTML = `<p class="err small">${esc(e.message)}</p>`; return; }
+  show('arch-box', true);
+  const s = v.settings;
+  const waiting = v.waiting.length ? `<h3 style="font-size:14px;margin:10px 0 4px">Waiting for you</h3><ul>${v.waiting.map((m) => `<li><span class="tag">${esc(m.size)}</span>${m.body.secret ? ' <span class="tag">secret</span>' : ''} ${esc(moveText(m))}<div class="small muted">${esc(m.why)} · day ${m.day}</div><div class="row" style="margin:4px 0"><button data-ok="${m.id}">Make it happen</button><button data-no="${m.id}">No</button></div></li>`).join('')}</ul>` : '';
+  const runs = v.runs.length ? `<h3 style="font-size:14px;margin:10px 0 4px">What it saw</h3>${v.runs.slice(0, 3).map((r) => `<div style="margin:0 0 8px"><strong>${esc(r.date || 'day ' + r.day)}</strong>${r.error ? ` <span class="err small">${esc(r.error)}</span>` : ''}<div>${esc(r.summary)}</div>${r.hooks.length ? `<div class="small muted">Hooks: ${r.hooks.map(esc).join(' · ')}</div>` : ''}</div>`).join('')}` : '<p class="small muted">It has not looked yet. It looks after the world lives a few days, or now with Look now.</p>';
+  const log = v.moves.length ? `<details><summary class="small">Its last moves (${v.moves.length})</summary><ul>${v.moves.map((m) => `<li><span class="tag">${esc(m.state)}</span> ${esc(moveText(m))} <span class="small muted">${esc(m.why)}${m.note ? ' · ' + esc(m.note) : ''}</span></li>`).join('')}</ul></details>` : '';
+  el('arch').innerHTML = `${v.model ? '' : '<p class="warn small">This Alexandria gives code mods no model calls yet: update Alexandria.</p>'}
+    <div class="row"><label class="small">Mode <select id="a-mode">${v.modes.map((m) => `<option ${m === s.mode ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
+    <label class="small">Every <input id="a-every" type="number" min="1" max="90" value="${s.every}" style="width:4em"> days</label>
+    <label class="small">Up to <input id="a-max" type="number" min="0" max="10" value="${s.max_moves}" style="width:3.5em"> moves</label>
+    <label class="small">Model <select id="a-job">${v.jobs.map((j) => `<option ${j === s.job ? 'selected' : ''} value="${j}">${{ gm: 'Game Master model', alt: 'ALT model', chat: 'Main chat model' }[j] || j}</option>`).join('')}</select></label></div>
+    <p class="small muted" style="margin:6px 0 2px">off: never · suggest: every move waits for you · half: nudges at once, big moves wait · auto: it all happens</p>
+    <label class="small" style="display:block;margin-top:6px">Your story notes (what the story builds toward, who must not die, what to keep secret)</label>
+    <textarea id="a-intent" rows="3" style="width:100%;box-sizing:border-box;font:inherit;background:var(--input);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px">${esc(s.intent)}</textarea>
+    <div class="row" style="margin-top:6px"><button id="a-save">Save</button><button id="a-look" ${v.model ? '' : 'disabled'}>Look now</button></div>
+    ${waiting}${runs}${log}`;
+  el('a-save').onclick = () => act(() => call('PUT', 'architect', { mode: el('a-mode').value, every: Number(el('a-every').value), max_moves: Number(el('a-max').value), job: el('a-job').value, intent: el('a-intent').value }));
+  el('a-look').onclick = () => { el('a-look').disabled = true; el('a-look').textContent = 'Looking…'; act(() => call('POST', 'architect/look', {})); };
+  el('arch').querySelectorAll('[data-ok]').forEach((b) => { b.onclick = () => act(() => call('POST', `architect/moves/${b.dataset.ok}/approve`, {})); });
+  el('arch').querySelectorAll('[data-no]').forEach((b) => { b.onclick = () => act(() => call('POST', `architect/moves/${b.dataset.no}/deny`, {})); });
 }
 
 async function arcs() {
