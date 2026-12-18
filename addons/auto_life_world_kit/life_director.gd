@@ -323,10 +323,11 @@ func _name(id: String) -> String:
 	return str(w.agents.agent(id).get("name", id))
 
 
-## Money through the engine's helpers when it has them (whole units since AL-22), else in coins.
+## Money through the engine's helpers when it has them (AL-22: stored balances are whole units, scale in data
+## "money"), else in coins as before.
 func _add_money_agent(a: Dictionary, coins: float) -> void:
-	if w.has_method("add_money") and w.has_method("to_units"):
-		w.call("add_money", a, coins)
+	if w.has_method("to_units"):
+		w.add_money(a, "money", w.to_units(coins))
 	else:
 		a.money = float(a.get("money", 0.0)) + coins
 
@@ -334,7 +335,7 @@ func _add_money_agent(a: Dictionary, coins: float) -> void:
 func _add_money_town(place: String, coins: float) -> void:
 	var st: Dictionary = w.s.settlements[place]
 	if w.has_method("to_units"):
-		st.treasury = int(st.get("treasury", 0)) + int(w.call("to_units", coins))
+		w.add_money(st, "treasury", w.to_units(coins))
 	else:
 		st.treasury = float(st.get("treasury", 0.0)) + coins
 
