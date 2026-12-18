@@ -18,11 +18,29 @@
 //   GET  digest ?place&since_day&count   "since you were here" for a place, most important first
 //   GET  arcs                   (GM) every arc and how it stands
 //   POST push / complete / learn   (GM) a deed of the players bending a beat / a quest they did / a party learns of an arc
+//   GET  places                 (GM) the sim's places, and which Alexandria town each is matched to
+//   POST places/map { town, place }   (GM) match an Alexandria town (shop town id) to a sim place (place: "" clears it)
+//   GET  jobs   ?place&reach    the job board at a sim place (default: where the party is)
+//   GET  market ?place          (GM) prices at a sim place against the base
+//
+// Plugins (codemod.json "plugins", switched per world by the GM on the Mods page, Alexandria's codemod_plugins table):
+//   news      players hear the living world's news and "since you were here" (off: the GM still sees everything)
+//   arrivals  when the party arrives in a matched town, the GM gets what happened there since their last visit
+//   market    shop prices in matched towns follow the sim's market there (Alexandria's townPrices hook)
+//   jobs      the town's job board (contracts the sim posts) for the GM and players, and the auto_life_jobs tool
+//   arcs      the GM's levers on arcs: arcs, push, complete, learn
+// Hooks (Alexandria core/hooks.ts): clockPassed syncs at once (a slow timer still catches up anything missed),
+// arrived and townPrices as above. Health (Admin → Code mods) asks the sidecar's /health.
+
+import { readFileSync } from 'node:fs';
 
 const ID = 'auto-life';
 const MINUTES_PER_DAY = 1440;
 const MAX_DAYS = 3650;
-const SYNC_EVERY_MS = 5 * 60 * 1000;
+const SYNC_EVERY_MS = 30 * 60 * 1000;
+// The plugins and their defaults, from codemod.json (Alexandria keeps the GM's choices in codemod_plugins).
+const MANIFEST = JSON.parse(readFileSync(new URL('../codemod.json', import.meta.url), 'utf8'));
+const PLUGINS = Object.fromEntries((MANIFEST.plugins ?? []).map((p) => [p.id, p.default !== false]));
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS auto_life_worlds (
@@ -31,6 +49,18 @@ const SCHEMA = `
     synced_minutes INTEGER NOT NULL,
     linked_at TEXT NOT NULL,
     last_error TEXT
+  );
+  CREATE TABLE IF NOT EXISTS auto_life_places (
+    world_id TEXT NOT NULL,
+    town_id TEXT NOT NULL,
+    place TEXT NOT NULL,
+    PRIMARY KEY (world_id, town_id)
+  );
+  CREATE TABLE IF NOT EXISTS auto_life_visits (
+    world_id TEXT NOT NULL,
+    place TEXT NOT NULL,
+    day INTEGER NOT NULL,
+    PRIMARY KEY (world_id, place)
   );`;
 
 const one = (d, sql, ...p) => d.db.prepare(sql).get(...p);
@@ -40,6 +70,15 @@ const all = (d, sql, ...p) => d.db.prepare(sql).all(...p);
 /** Is the house rule on in this world? */
 export function ruleOn(d, worldId) {
   try { return one(d, 'SELECT enabled FROM mods WHERE world_id = ? AND id = ?', worldId, ID)?.enabled === 1; } catch { return false; }
+}
+
+/** Is one of this mod's plugins on in this world? (Alexandria's codemod_plugins; a world with no row has the default.) */
+export function pluginOn(d, worldId, plugin) {
+  if (!(plugin in PLUGINS)) return false;
+  try {
+    const r = one(d, 'SELECT enabled FROM codemod_plugins WHERE world_id = ? AND mod = ? AND plugin = ?', worldId, ID, plugin);
+    return r ? r.enabled === 1 : PLUGINS[plugin];
+  } catch { return PLUGINS[plugin]; }
 }
 
 /** The world clock now, in minutes (0 for a world whose clock never moved). */
@@ -100,12 +139,89 @@ async function syncNow(d, worldId) {
     const out = await sidecar(d, 'POST', `/w/${row.life_id}/advance`, { days });
     run(d, 'UPDATE auto_life_worlds SET synced_minutes = ?, last_error = NULL WHERE world_id = ?', row.synced_minutes + days * MINUTES_PER_DAY, worldId);
     gmNote(d, worldId, `Auto-Life: the world lived ${days} day${days === 1 ? '' : 's'} (${out.events ?? 0} things happened). See the living world's news.`);
+    void refreshMarkets(d, worldId);
     return { days, ...out };
   } catch (e) {
     run(d, 'UPDATE auto_life_worlds SET last_error = ? WHERE world_id = ?', String(e.message).slice(0, 300), worldId);
     gmNote(d, worldId, `Auto-Life could not catch up: ${e.message}`);
     throw e;
   }
+}
+
+// --- Places, prices, arrivals ------------------------------------------------------------------------------------------
+// Alexandria's towns (the shop feature's) are matched to the sim's places: by the GM (places/map), else by name. Hooks
+// are synchronous, so prices come from a cache filled after every sync and on arrival.
+
+const placesCache = new Map(); // worldId -> [{ id, name, market }]
+const marketCache = new Map(); // `${worldId}|${place}` -> index (1 = base prices)
+
+async function placesOf(d, worldId) {
+  const row = link(d, worldId);
+  if (!row) return [];
+  const out = (await sidecar(d, 'GET', `/w/${row.life_id}/places`)).places ?? [];
+  placesCache.set(worldId, out);
+  return out;
+}
+
+/** The sim place an Alexandria town is: the GM's match, else a place whose id or name is the town's name. Null if none. */
+export function placeFor(d, worldId, town) {
+  if (!town) return null;
+  const m = one(d, 'SELECT place FROM auto_life_places WHERE world_id = ? AND town_id = ?', worldId, town.id);
+  if (m) return m.place;
+  const list = placesCache.get(worldId);
+  if (!list) { placesOf(d, worldId).catch(() => {}); return null; }
+  const key = String(town.name ?? '').trim().toLowerCase();
+  return list.find((p) => p.id.toLowerCase() === key || String(p.name).toLowerCase() === key)?.id ?? null;
+}
+
+async function marketAt(d, worldId, place) {
+  const row = link(d, worldId);
+  if (!row || !place) return null;
+  try {
+    const m = await sidecar(d, 'GET', `/w/${row.life_id}/market?place=${q(place)}`);
+    marketCache.set(`${worldId}|${place}`, Number(m.relative ?? m.index) || 1);
+    return m;
+  } catch { marketCache.delete(`${worldId}|${place}`); return null; }
+}
+
+/** After the world lived some days: fresh prices for every place a town is matched to (or has been priced). */
+async function refreshMarkets(d, worldId) {
+  if (!pluginOn(d, worldId, 'market')) return;
+  const places = new Set(all(d, 'SELECT place FROM auto_life_places WHERE world_id = ?', worldId).map((r) => r.place));
+  for (const k of marketCache.keys()) if (k.startsWith(worldId + '|')) places.add(k.slice(worldId.length + 1));
+  for (const p of places) await marketAt(d, worldId, p);
+}
+
+/** The sim's price level at a town as a percent for Alexandria's shops (+30 = 30% dearer), held to -30..+60. It is
+ *  the town against the rest of the living world (the sidecar's "relative"), so only local scarcity or plenty shows:
+ *  a siege or a bad harvest, not the sim's overall drift. */
+export function townPricePct(d, worldId, town) {
+  if (!link(d, worldId) || !pluginOn(d, worldId, 'market')) return null;
+  const place = placeFor(d, worldId, town);
+  if (!place) return null;
+  const idx = marketCache.get(`${worldId}|${place}`);
+  if (idx === undefined) { void marketAt(d, worldId, place); return null; }
+  return Math.max(-30, Math.min(60, Math.round((idx - 1) * 100)));
+}
+
+/** The party arrived in a town: the GM hears what happened there since their last visit (the sim's digest). */
+export async function arrived(d, worldId, town) {
+  const row = link(d, worldId);
+  if (!row || !town || !pluginOn(d, worldId, 'arrivals')) return null;
+  if (!placesCache.has(worldId)) await placesOf(d, worldId).catch(() => {});
+  const place = placeFor(d, worldId, town);
+  if (!place) return null;
+  const st = await sidecar(d, 'GET', `/w/${row.life_id}/status`);
+  const last = one(d, 'SELECT day FROM auto_life_visits WHERE world_id = ? AND place = ?', worldId, place);
+  run(d, 'INSERT INTO auto_life_visits (world_id, place, day) VALUES (?, ?, ?) ON CONFLICT(world_id, place) DO UPDATE SET day = excluded.day', worldId, place, st.day);
+  if (pluginOn(d, worldId, 'market')) void marketAt(d, worldId, place);
+  if (!last) { gmNote(d, worldId, `Auto-Life: the party is in ${town.name} (${place}). The living world will tell you what changes here before they come back.`); return { place, first: true }; }
+  const dg = (await sidecar(d, 'GET', `/w/${row.life_id}/digest?place=${q(place)}&since_day=${q(last.day)}&count=3&who=gm`)).digest ?? [];
+  const lines = dg.map((e) => e.text).filter(Boolean);
+  gmNote(d, worldId, lines.length
+    ? `Auto-Life, since the party was last in ${town.name} (${st.day - last.day} days): ${lines.join(' · ')}`
+    : `Auto-Life: nothing worth telling happened in ${town.name} since the party was last here.`);
+  return { place, since: last.day, digest: dg };
 }
 
 // --- Routes ---------------------------------------------------------------------------------------------------------
@@ -128,6 +244,16 @@ function handler(fn) {
 }
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
+const needPlugin = (d, res, plugin, gmToo = false) => {
+  if ((gmToo || !isGM(res)) && !pluginOn(d, worldOf(res), plugin)) throw fail(409, `The "${plugin}" part of Auto-Life is off in this world (Mods → Living world)`);
+};
+/** Where the party is, as a sim place (Alexandria's shop_here), or null. */
+const partyPlace = (d, worldId) => {
+  try {
+    const t = one(d, 'SELECT t.id, t.name FROM shop_here h JOIN shop_towns t ON t.id = h.town_id WHERE h.world_id = ?', worldId);
+    return t ? placeFor(d, worldId, t) : null;
+  } catch { return null; }
+};
 const needGM = (res) => { if (!isGM(res)) throw fail(403, 'Only the Game Master can do that'); };
 const needLink = (d, res) => { const row = link(d, worldOf(res)); if (!row) throw fail(409, 'This world has no living world yet: the GM links one first (POST link)'); return row; };
 
@@ -180,11 +306,16 @@ function routes(d) {
   }));
 
   r.get('/news', handler(async (req, res) => {
+    needPlugin(d, res, 'news');
     const row = needLink(d, res);
-    return sidecar(d, 'GET', `/w/${row.life_id}/events?who=${q(whoOf(d, res))}&limit=${q(req.query?.limit ?? 30)}&since_day=${q(req.query?.since_day ?? 0)}`);
+    // Players hear what has travelled to where the party is (plus what was told to them), not the whole world.
+    const here = isGM(res) ? '' : partyPlace(d, worldOf(res)) ?? '';
+    const out = await sidecar(d, 'GET', `/w/${row.life_id}/events?who=${q(whoOf(d, res))}&limit=${q(req.query?.limit ?? 30)}&since_day=${q(req.query?.since_day ?? 0)}&place=${q(here)}`);
+    return isGM(res) ? out : { ...out, place: here || null, ...(here ? {} : { note: 'The party is not in a town the living world knows, so only news told to you shows here.' }) };
   }));
 
   r.get('/digest', handler(async (req, res) => {
+    needPlugin(d, res, 'news');
     const row = needLink(d, res);
     if (!req.query?.place) throw fail(400, 'place is needed');
     return sidecar(d, 'GET', `/w/${row.life_id}/digest?place=${q(req.query.place)}&since_day=${q(req.query.since_day ?? 0)}&count=${q(req.query.count ?? 10)}&who=${q(whoOf(d, res))}`);
@@ -192,6 +323,7 @@ function routes(d) {
 
   r.get('/arcs', handler(async (_req, res) => {
     needGM(res);
+    needPlugin(d, res, 'arcs', true);
     const row = needLink(d, res);
     const st = await sidecar(d, 'GET', `/w/${row.life_id}/status`);
     return { arcs: st.arcs ?? [] };
@@ -200,12 +332,55 @@ function routes(d) {
   for (const what of ['push', 'complete', 'learn']) {
     r.post('/' + what, handler(async (req, res) => {
       needGM(res);
+      needPlugin(d, res, 'arcs', true);
       const row = needLink(d, res);
       const b = req.body ?? {};
       if (!b.arc) throw fail(400, 'arc is needed');
       return sidecar(d, 'POST', `/w/${row.life_id}/${what}`, b);
     }));
   }
+  r.get('/places', handler(async (_req, res) => {
+    needGM(res);
+    needLink(d, res);
+    const w = worldOf(res);
+    const places = await placesOf(d, w);
+    const matched = all(d, 'SELECT town_id AS town, place FROM auto_life_places WHERE world_id = ?', w);
+    let towns = [];
+    try { towns = all(d, 'SELECT id, name FROM shop_towns WHERE world_id = ? ORDER BY name', w); } catch { /* no shops part */ }
+    return { places, towns: towns.map((t) => ({ ...t, place: placeFor(d, w, t), matched: matched.some((m) => m.town === t.id) })), party: partyPlace(d, w) };
+  }));
+
+  r.post('/places/map', handler(async (req, res) => {
+    needGM(res);
+    needLink(d, res);
+    const w = worldOf(res);
+    const town = String(req.body?.town ?? '');
+    const place = String(req.body?.place ?? '');
+    if (!town) throw fail(400, 'town is needed (a shop town id)');
+    if (!place) { run(d, 'DELETE FROM auto_life_places WHERE world_id = ? AND town_id = ?', w, town); return { town, place: null }; }
+    const places = placesCache.get(w) ?? await placesOf(d, w);
+    if (!places.some((p) => p.id === place)) throw fail(400, `no place '${place}' in the living world`);
+    run(d, 'INSERT INTO auto_life_places (world_id, town_id, place) VALUES (?, ?, ?) ON CONFLICT(world_id, town_id) DO UPDATE SET place = excluded.place', w, town, place);
+    void marketAt(d, w, place);
+    return { town, place };
+  }));
+
+  r.get('/jobs', handler(async (req, res) => {
+    needPlugin(d, res, 'jobs', true);
+    const row = needLink(d, res);
+    const place = String(req.query?.place ?? '') || partyPlace(d, worldOf(res));
+    if (!place) return { place: null, jobs: [], note: 'The party is not in a town the living world knows. Match the town to a place first.' };
+    const out = await sidecar(d, 'GET', `/w/${row.life_id}/jobs?place=${q(place)}&reach=${q(req.query?.reach ?? 0)}`);
+    return { place, ...out };
+  }));
+
+  r.get('/market', handler(async (req, res) => {
+    needGM(res);
+    needLink(d, res);
+    const place = String(req.query?.place ?? '') || partyPlace(d, worldOf(res));
+    if (!place) throw fail(400, 'place is needed');
+    return (await marketAt(d, worldOf(res), place)) ?? { place, index: null };
+  }));
   return r;
 }
 
@@ -217,7 +392,7 @@ export default {
   id: ID,
   schema: SCHEMA,
   houseRules: [{
-    kit: 2, id: ID, name: 'Auto-Life living world', version: '0.5.0', author: 'Zenth',
+    kit: 2, id: ID, name: 'Auto-Life living world', version: MANIFEST.version, author: 'Zenth',
     summary: 'The world lives on between sessions: rulers rise and fall, plots move, news travels. Run by the Auto-Life sidecar.',
     rules: [{ term: 'Living world (house rule)', text: 'When days pass on the world clock, the world **lives them**: the Auto-Life simulation moves its people, realms and plots on, and what reaches you comes as news and rumour.' }],
     assistant: {
@@ -226,8 +401,22 @@ export default {
       player: 'At this table the world lives on between sessions. auto_life_news says what you have heard; it can be wrong, as rumours are.',
     },
   }],
+  hooks: (d) => ({
+    clockPassed: (worldId, from, to) => { if (to > from && link(d, worldId)) void sync(d, worldId); },
+    arrived: (worldId, town) => { if (town) arrived(d, worldId, town).catch((e) => gmNote(d, worldId, `Auto-Life: ${e.message}`)); },
+    townPrices: (worldId, town) => townPricePct(d, worldId, town),
+  }),
+  health: async (d) => {
+    const base = (d.env.ALX_AUTO_LIFE_URL || 'http://127.0.0.1:8095').replace(/\/$/, '');
+    try {
+      const r = await (d.fetch ?? fetch)(base + '/health', { signal: AbortSignal.timeout(3000) });
+      const h = await r.json();
+      return { ok: !!h.ok, detail: `sidecar at ${base}: ${h.loaded ?? '?'} of ${(h.worlds ?? []).length} worlds in memory, kit ${h.kit ?? '?'}, engine ${String(h.engine ?? '?').slice(0, 7)}` };
+    } catch (e) { return { ok: false, detail: `the sidecar is not reachable at ${base} (${e?.cause?.code ?? e?.name ?? 'error'})` }; }
+  },
   start: (d) => {
     try { d.db.exec(SCHEMA); } catch { /* the registry made it already */ }
+    // Older Alexandria without the clockPassed hook: follow the clock event instead (a sync with no days to live is a no-op).
     const untap = d.hub.tap((worldId, type) => { if (type === 'clock' && link(d, worldId)) sync(d, worldId); });
     const timer = setInterval(() => {
       for (const row of all(d, 'SELECT world_id FROM auto_life_worlds')) sync(d, row.world_id);
@@ -236,6 +425,8 @@ export default {
     return () => { untap(); clearInterval(timer); };
   },
   worldRoutes: (d) => routes(d),
+  /** Tests: the arrival handler, awaited. */
+  __arrived: arrived,
   mcpTools: [
     { name: 'auto_life_news', description: 'What has happened in the living world (Auto-Life) that the caller may know, newest first. For a player, only what reached them, as it is told.',
       props: { limit: { type: 'integer', description: 'How many (default 30)' }, since_day: { type: 'integer', description: 'Only from this sim day on' } },
@@ -243,6 +434,9 @@ export default {
     { name: 'auto_life_digest', description: 'Since you were last at a place: what happened there, the most important first (only what the caller may know).',
       props: { place: { type: 'string', description: "The sim's place id" }, since_day: { type: 'integer', description: 'The sim day they were last there' } }, required: ['place'],
       call: (a) => ({ method: 'GET', path: path(`digest?place=${q(a.place)}&since_day=${q(a.since_day ?? 0)}`) }) },
+    { name: 'auto_life_jobs', description: "The job board where the party is (or at a living-world place): the jobs the living world's towns posted, with rewards. Real jobs only; never invent one.",
+      props: { place: { type: 'string', description: "A sim place id; leave out for where the party is" }, reach: { type: 'integer', description: 'Also boards up to this many days away' } },
+      call: (a) => ({ method: 'GET', path: path(`jobs?place=${q(a.place ?? '')}&reach=${q(a.reach ?? 0)}`) }) },
     { name: 'auto_life_status', description: "The living world's date, its kit features and whether it is in step with the world clock.", gmOnly: true, props: {},
       call: () => ({ method: 'GET', path: path('status') }) },
     { name: 'auto_life_arcs', description: 'Every arc, plot and quest in the living world and how it stands (on track, wobbling, rerouted, turned, done).', gmOnly: true, props: {},

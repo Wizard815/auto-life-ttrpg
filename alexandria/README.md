@@ -15,15 +15,42 @@ This repo is an Alexandria code mod as well as the kit: `codemod.json` at its ro
    on the same machine and set `ALX_AUTO_LIFE_URL=http://127.0.0.1:8095` and `ALX_AUTO_LIFE_TOKEN=<secret>` for
    Alexandria.
 3. In Alexandria: **Admin > Code mods**, approve "Auto-Life living world", restart.
-4. In a world: **Mods**, turn on "Auto-Life living world". Then link a living world (GM):
-   `POST /api/worlds/<world>/codemods/auto-life/link` with `{ "world": "continent", "seed": 1 }` (a built-in) or
-   `{ "data": { ...world data... } }`.
+4. In a world: **Mods**, turn on "Auto-Life living world". A **Living world** tab appears on the Mods page: start
+   the living world there (a built-in world and a seed), or from code with
+   `POST /api/worlds/<world>/codemods/auto-life/link` and `{ "world": "continent", "seed": 1 }` or `{ "data": {...} }`.
+5. On the same tab, match your towns (Shops → Towns) to the living world's places. A town whose name is a place's
+   name is matched by itself.
 
-From then on, whenever the world clock passes whole days, the living world lives them. The GM gets a note each time.
+From then on, whenever the world clock passes whole days, the living world lives them at once (Alexandria's
+`clockPassed` hook; a timer every 30 minutes catches up anything missed). The GM gets a note each time.
 
-Updating: `git pull` in that folder, then approve again. Alexandria fingerprints the mod's files and won't run
-changed code until an admin approves it. Don't run the tests inside that folder, because fetching the engine there
-changes the fingerprint.
+### Its parts (plugins)
+
+The tab shows a switch for each part, per world:
+
+| Part | What it does |
+| --- | --- |
+| News and rumours | Players hear what reached them, as it is told. Off: only the GM sees the news. |
+| Since you were here | When the party arrives in a matched town, the GM gets what happened there since their last visit. |
+| Living markets | Shop prices in matched towns follow the sim's market there, on top of the GM's own town level. It is the town against the rest of the world (a siege or a bad harvest shows, the sim's overall drift does not), held to -30%..+60%. |
+| Job board | The jobs the sim's towns post, for the GM and players (`auto_life_jobs` for the assistants). |
+| Arcs and fate | The GM's arcs table and levers (push, complete, learn). |
+
+Players get a **News and jobs** page (Home → Addons) with only what they may know.
+
+### Versions and updates
+
+Releases are this repo's version tags (`v0.6.0`, …); `codemod.json` names the repo as its `source`. Admin → Code mods
+→ **Check for updates** says when a newer tag is out. To update: `git fetch --tags && git checkout v<new>` (or
+`git pull`) in the folder, then approve it again. Alexandria fingerprints the mod's files and won't run changed code
+until an admin approves it. Don't run the tests inside that folder, because fetching the engine there changes the
+fingerprint. Admin → Code mods also shows whether the sidecar is up.
+
+### One sidecar for every world
+
+One sidecar serves all of a server's worlds. Each world is saved after every change, so a world nobody asked about
+for `LIFE_IDLE_MINUTES` (30) leaves memory and loads again on its next request, and at most `LIFE_MAX_LOADED` (8)
+stay loaded at once (least recently used first out).
 
 ## What players and the GM see
 
