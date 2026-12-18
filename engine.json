@@ -1,5 +1,5 @@
 {
-	"_read_me": "The Auto-Life engine this kit runs on. tools/get_engine.sh fetches exactly this commit. 16c64b3 = auto-life main (2026-12-13): lair roam, sightings and heralds, Azgaar import and per-culture names, dungeon crowding (all off without data); no renames. Move it with tools/check_upstream.sh --repin.",
+	"_read_me": "The Auto-Life engine this kit runs on. tools/get_engine.sh fetches exactly this commit. 3938bbf = auto-life main (2026-12-18): AL-22, LifeRng (PCG32) dice and exact money (stored balances in int units, scale 100; world data, prices and rewards stay in coins). Move it with tools/check_upstream.sh --repin.",
 	"repo": "https://github.com/Wizard815/auto-life.git",
-	"commit": "16c64b3c7ece32d78f77b0b4de4ba297534e03a1"
+	"commit": "3938bbf87e2da5157262197a03ed371e21f7b5d3"
 }
