@@ -15,15 +15,88 @@ This repo is an Alexandria code mod as well as the kit: `codemod.json` at its ro
    on the same machine and set `ALX_AUTO_LIFE_URL=http://127.0.0.1:8095` and `ALX_AUTO_LIFE_TOKEN=<secret>` for
    Alexandria.
 3. In Alexandria: **Admin > Code mods**, approve "Auto-Life living world", restart.
-4. In a world: **Mods**, turn on "Auto-Life living world". Then link a living world (GM):
-   `POST /api/worlds/<world>/codemods/auto-life/link` with `{ "world": "continent", "seed": 1 }` (a built-in) or
-   `{ "data": { ...world data... } }`.
+4. In a world: **Mods**, turn on "Auto-Life living world". A **Living world** tab appears on the Mods page: start
+   the living world there (a built-in world and a seed), or from code with
+   `POST /api/worlds/<world>/codemods/auto-life/link` and `{ "world": "continent", "seed": 1 }` or `{ "data": {...} }`.
+5. On the same tab, match your towns (Shops → Towns) to the living world's places. A town whose name is a place's
+   name is matched by itself.
 
-From then on, whenever the world clock passes whole days, the living world lives them. The GM gets a note each time.
+From then on, whenever the world clock passes whole days, the living world lives them at once (Alexandria's
+`clockPassed` hook; a timer every 30 minutes catches up anything missed). The GM gets a note each time.
 
-Updating: `git pull` in that folder, then approve again. Alexandria fingerprints the mod's files and won't run
-changed code until an admin approves it. Don't run the tests inside that folder, because fetching the engine there
-changes the fingerprint.
+### Its parts (plugins)
+
+The tab shows a switch for each part, per world:
+
+| Part | What it does |
+| --- | --- |
+| News and rumours | Players hear what reached them, as it is told. Off: only the GM sees the news. |
+| Since you were here | When the party arrives in a matched town, the GM gets what happened there since their last visit. |
+| Living markets | Shop prices in matched towns follow the sim's market there, on top of the GM's own town level. It is the town against the rest of the world (a siege or a bad harvest shows, the sim's overall drift does not), held to -30%..+60%. |
+| Job board | The jobs the sim's towns post, for the GM and players (`auto_life_jobs` for the assistants). |
+| Arcs and fate | The GM's arcs table and levers (push, complete, learn). |
+| The Architect | A model looks at the world every few days and steers it through the Director, with the GM's story notes. See below. |
+| Minds and sway | Minerva reads an NPC's real mind before playing them (`auto_life_mind`) and records the party persuading, threatening, lying to, inspiring, bribing or gifting them after a roll (`auto_life_sway`). |
+
+Players get a **News and jobs** page (Home → Addons) with only what they may know.
+
+### The Architect (an LLM steering the world)
+
+The simulation is the only truth; the Architect is a model that reads it and nudges it, so the world keeps serving
+the GM's story. It needs Alexandria with model calls for code mods (`d.ai`) and uses the Game Master model by
+default (the ALT or main chat model can be picked).
+
+- **When:** as the world lives days (the clock, Catch up, or days by hand) it lives them in steps of *Every* days
+  (default 7). After each step the Architect reads a brief (the sidecar's `brief`: the most important news in names,
+  wars, the GM's goals and arcs, the people who drive things) and answers with a summary for the GM, up to three
+  adventure hooks, and up to *Up to* moves (default 3). A long gap makes at most 12 looks and lives the rest alone.
+- **Moves** are Director steps only (act, goal, beat), so the world's rules and protections still hold; the
+  Architect can never force past them. It prefers nudges: a thought in someone's head with a reason, a memory, a
+  mood, someone setting off or meeting someone.
+- **Modes:** off · suggest (every move waits for the GM) · **half** (default: nudges happen at once; a death, a war, a
+  town changing hands, a new lord, an assassin, a marriage, someone changing sides or a story beat waits) · auto.
+- **Story notes:** what the story builds toward, who must not die yet, what stays secret. They go with every look.
+- **Where:** Mods → Living world → The Architect (settings, what it saw, Make it happen / No for waiting moves, its
+  last moves), the `auto_life_architect` tool, and a GM note after every look.
+
+Measured with Tencent Hy4 Flash on the small vale: about 20 s per look. In 14 days it summarised the siege and the
+goblins without inventing anything, sent a sell-sword to meet the reeve, and turned the reeve against the king
+(the story notes asked for his rising), all as secret nudges.
+
+### Minds and sway
+
+`GET mind` (GM) gives a person as the sim has them: who they are, where, how they feel about the party and why,
+traits, what drives them, who they love and hate and why, money, fame, power, memories. `POST sway` records the
+table working on them: persuade, intimidate, deceive and inspire need the roll's total and DC; bribe and gift need
+coins. Their nature decides how far they move (greed for a bribe, bravery against threats, loyalty against turning
+on their own side), a bad miss backfires, a threat leaves a grudge, a lie fades in 30 days, and they remember who
+tried. Opinions between the sim's own people change what the sim does (who betrays whom); `toward: -1` turns
+someone against another person.
+
+### Versions and updates
+
+Releases are this repo's version tags (`v0.6.0`, …); `codemod.json` names the repo as its `source`. Admin → Code mods
+→ **Check for updates** says when a newer tag is out. To update: `git fetch --tags && git checkout v<new>` (or
+`git pull`) in the folder, then approve it again. Alexandria fingerprints the mod's files and won't run changed code
+until an admin approves it. Don't run the tests inside that folder, because fetching the engine there changes the
+fingerprint. Admin → Code mods also shows whether the sidecar is up.
+
+### One sidecar for every world
+
+One sidecar serves all of a server's worlds. Each world is saved after every change, so a world nobody asked about
+for `LIFE_IDLE_MINUTES` (30) leaves memory and loads again on its next request, and at most `LIFE_MAX_LOADED` (8)
+stay loaded at once (least recently used first out).
+
+### World builder (GM page)
+
+The living world can be built from your own world only: your LegendKeeper export and its map picture.
+**Mods → World builder**: pick the export you uploaded to one of this world's LegendKeeper sources (or upload a .lk
+file), then the map picture. The map's pins become places (kinds from the page folders: `Dungeons/` → dungeon), its
+region outlines or labels become regions, and the land is guessed from the picture's colours on a grid: water, height
+and biome. Fix it with the brush, add places that have no pin, add or remove roads (proposed over the land; sea links
+where no road reaches), set the scale from two places and the km between them, then **Build the living world**. Your
+edits are kept when you upload a newer export. Agents can help with the `auto_life_builder` tool (never builds).
+Money, goods and factions are not read from the export yet: towns get plain stand-in markets by biome.
 
 ## What players and the GM see
 

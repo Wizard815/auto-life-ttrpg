@@ -74,7 +74,28 @@ var _rng := RandomNumberGenerator.new()
 
 
 func _list() -> Array:
-	return data.get("arcs", [])
+	return data.get("arcs", []) + s.get("extra_arcs", [])
+
+
+## An arc the DM adds while the world runs (the Director's story beats): kept in the save, run like the data's arcs.
+## Returns "" when added, else why not.
+func add_arc(arc: Dictionary) -> String:
+	var id := str(arc.get("id", ""))
+	if id == "" or not arc.get("beats") is Array or (arc.beats as Array).is_empty():
+		return "an arc needs an id and beats"
+	if not arc(id).is_empty():
+		return "there is an arc '%s' already" % id
+	for b in arc.beats:
+		if not (b is Dictionary) or str(b.get("id", "")) == "":
+			return "every beat needs an id"
+	if not s.has("extra_arcs"):
+		s.extra_arcs = []
+	s.extra_arcs.append(arc.duplicate(true))
+	var st := { "beats": {}, "known_by": arc.get("known_by", []).duplicate() }
+	for b: Dictionary in arc.beats:
+		st.beats[b.id] = { "state": "waiting", "hold": 1.0, "due": -1, "done_day": -1, "filled": {}, "stand_ins": {}, "pushes": [], "omen": false }
+	s.arcs[id] = st
+	return ""
 
 
 func _rules() -> Dictionary:
