@@ -40,7 +40,7 @@ func _init() -> void:
 	a.traits.honor = 0.1
 	r = sv.handle("POST", "/w/m1/sway", {}, { "of": "trader_0", "about": "party:main", "approach": "bribe", "margin": 2, "coins": 50 })
 	var greedy := float(r[1].delta)
-	check(r[0] == 200 and greedy > 0.0 and is_equal_approx(float(a.money), money_before + 50.0), "a bribe pays the trader and buys goodwill: %s" % greedy)
+	check(r[0] == 200 and greedy > 0.0 and is_equal_approx(w.coins(a.money), w.coins(money_before) + 50.0), "a bribe pays the trader and buys goodwill: %s" % greedy)
 	var b: Dictionary = w.agents.agent("trader_1")
 	b.traits.greed = 0.1
 	b.traits.honor = 0.9

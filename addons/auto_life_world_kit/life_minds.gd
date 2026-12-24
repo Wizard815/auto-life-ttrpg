@@ -46,7 +46,7 @@ static func mind(w: LifeWorld, id: String, gm: bool, name_of: Callable, about :=
 	out.toward_party.value = snappedf(toward, 0.1)
 	out.toward_party.reasons = w.agents.opinion_reasons(id, about).map(func(m): return { "value": m.value, "why": str(m.get("why", "")) })
 	out.traits = a.get("traits", {}).duplicate()
-	out.money = snappedf(float(a.get("money", 0)), 1.0)
+	out.money = snappedf(_coins_of(w, a), 1.0)
 	out.fame = snappedf(float(a.get("fame", 0)), 0.1)
 	out.power = snappedf(float(a.get("power", 0)), 0.1)
 	out.spouse = name_of.call(str(a.get("spouse", "")))
@@ -114,11 +114,14 @@ static func sway(w: LifeWorld, of: String, about: String, approach: String, marg
 		if coins <= 0.0:
 			return { "ok": false, "note": "a %s needs coins" % approach }
 		# What the coins mean to them: a purse to a pauper, pocket money to a lord.
-		var weight := coins / (20.0 + 0.1 * float(a.get("money", 0)))
+		var weight := coins / (20.0 + 0.1 * _coins_of(w, a))
 		delta = clampf(weight * 12.0, 0.0, MAX_SWAY) * nature
 		if margin < 0:
 			delta *= 0.5 if margin > -5 else 0.0
-		a.money = float(a.get("money", 0)) + coins
+		if w.has_method("to_units"):
+			w.add_money(a, "money", w.to_units(coins))
+		else:
+			a.money = float(a.get("money", 0)) + coins
 	elif margin >= 0:
 		delta = (8.0 + 2.0 * margin) * nature
 	elif margin <= -5:
@@ -183,3 +186,8 @@ static func brief(w: LifeWorld, since_day: int, name_of: Callable, public: Calla
 				top_drive = k
 		return { "id": a.id, "name": a.name, "role": a.role, "side": name_of.call(str(a.get("faction", ""))), "at": name_of.call(str(a.get("at", ""))), "drive": top_drive })
 	return out
+
+
+## A person's money in coins (AL-22 engines store whole units, scale in data money.scale).
+static func _coins_of(w: LifeWorld, a: Dictionary) -> float:
+	return w.coins(a.get("money", 0)) if w.has_method("to_units") else float(a.get("money", 0))
