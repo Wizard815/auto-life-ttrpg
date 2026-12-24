@@ -23,6 +23,7 @@ function fakeRouter() {
     use(fn) { stack.push({ fn }); },
     get(p, fn) { stack.push({ m: 'GET', p, fn }); },
     post(p, fn) { stack.push({ m: 'POST', p, fn }); },
+    put(p, fn) { stack.push({ m: 'PUT', p, fn }); },
     call(method, p, { body = {}, query = {}, role = 'gm', accountId = 'acc1', world = 'w1' } = {}) {
       return new Promise((resolve, reject) => {
         const res = {
@@ -149,12 +150,12 @@ test('a sidecar that is down is a clear 502, not a crash', async () => {
 
 test('the MCP tools call the mod routes', () => {
   const names = mod.mcpTools.map((t) => t.name);
-  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
+  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
   const b = mod.mcpTools.find((t) => t.name === 'auto_life_builder');
   assert.ok(b.write && b.gmOnly);
-  assert.deepEqual(b.call({ op: 'view' }), { method: 'GET', path: 'codemods/auto-life/builder' });
-  assert.deepEqual(b.call({ op: 'road', args: { a: 'x', b: 'y' } }), { method: 'POST', path: 'codemods/auto-life/builder/road', body: { a: 'x', b: 'y' } });
-  assert.equal(mod.mcpTools[0].call({ limit: 5 }).path, 'codemods/auto-life/news?limit=5&since_day=0');
+  assert.deepEqual(b.call({ op: 'view' }), { method: 'GET', path: '/codemods/auto-life/builder' });
+  assert.deepEqual(b.call({ op: 'road', args: { a: 'x', b: 'y' } }), { method: 'POST', path: '/codemods/auto-life/builder/road', body: { a: 'x', b: 'y' } });
+  assert.equal(mod.mcpTools[0].call({ limit: 5 }).path, '/codemods/auto-life/news?limit=5&since_day=0');
   assert.ok(mod.mcpTools.find((t) => t.name === 'auto_life_push').write);
 });
 
@@ -278,4 +279,73 @@ test('the DM\'s hand: GM only; acts, goals and beats reach the sim; the GM gets 
   assert.equal((await r.call('POST', '/director/beat', { world: 'wd', body: { text: 'a storm of war', in_days: 5, do: { do: 'aggression', faction: 'crown', value: 0.8 } } })).statusCode, 200);
   assert.equal((await r.call('POST', '/director/explode', { world: 'wd' })).statusCode, 404);
   assert.ok(d.notes.some((n) => /Director: thought/.test(n.data.text)));
+});
+
+test('the Architect looks every few days, nudges at once, and big moves wait for the GM', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wa');
+  await r.call('POST', '/link', { world: 'wa', body: { world: 'vale', seed: 3 } });
+  const asked = [];
+  // A stand-in model: it reads the brief and answers with a nudge, a big move and a move it may not make.
+  d.ai = {
+    json: async (job, messages) => {
+      asked.push({ job, user: messages[1].content });
+      return { summary: 'The vale is restless.', hooks: ['The reeve wants help'],
+        moves: [
+          { op: 'act', kind: 'thought', args: { of: 'reeve', about: 'king', value: -40, why: 'taxes' }, why: 'stir the reeve' },
+          { op: 'act', kind: 'death', args: { agent: 'trader_2', force: true }, why: 'a shock', secret: true },
+          { op: 'act', kind: 'explode', args: {}, why: 'nope' },
+        ] };
+    },
+  };
+  assert.equal((await r.call('PUT', '/architect', { world: 'wa', body: { intent: 'Build toward the reeve rising against the king.', every: 7 } })).statusCode, 200);
+  assert.equal((await r.call('PUT', '/architect', { world: 'wa', body: { mode: 'sometimes' } })).statusCode, 400, 'unknown modes are refused');
+  setClock(d, 'wa', 14 * 1440);
+  const out = await sync(d, 'wa');
+  assert.equal(out.looks, 2, 'two looks in fourteen days, one every seven');
+  assert.equal(asked[0].job, 'gm', "the GM's model by default");
+  assert.match(asked[0].user, /reeve rising against the king/, "the GM's story notes go with every look");
+  assert.match(asked[0].user, /reeve \(/, 'with the ids it may use');
+  const v = (await r.call('GET', '/architect', { world: 'wa' })).body;
+  assert.equal(v.runs.length, 2);
+  assert.equal(v.runs[0].summary, 'The vale is restless.');
+  assert.deepEqual(v.runs[0].hooks, ['The reeve wants help']);
+  assert.ok(v.moves.some((m) => m.body.kind === 'thought' && m.state === 'done'), 'the nudge happened at once (half mode)');
+  assert.equal(v.waiting.filter((m) => m.body.kind === 'death').length, 2, 'the deaths wait for the GM');
+  assert.ok(!v.waiting.concat(v.moves).some((m) => m.body.kind === 'explode'), 'a move it may not make is dropped');
+  assert.ok(v.waiting.every((m) => m.body.args.force === undefined), 'the Architect can never force past protections');
+  // The GM says yes to one and no to the other.
+  const [a, b] = v.waiting;
+  const ok = await r.call('POST', `/architect/moves/${a.id}/approve`, { world: 'wa' });
+  assert.equal(ok.body.state, 'done', JSON.stringify(ok.body));
+  assert.equal((await r.call('POST', `/architect/moves/${b.id}/deny`, { world: 'wa' })).body.state, 'denied');
+  assert.equal((await r.call('POST', `/architect/moves/${a.id}/approve`, { world: 'wa' })).statusCode, 409, 'a move is done once');
+  assert.ok(d.notes.some((n) => /Architect/.test(n.data?.text ?? '') && /restless/.test(n.data.text)), 'the GM gets the summary as a note');
+  assert.equal((await r.call('GET', '/architect', { world: 'wa', role: 'player' })).statusCode, 403, 'players never see it');
+  // Off: one advance, no looks.
+  await r.call('PUT', '/architect', { world: 'wa', body: { mode: 'off' } });
+  setClock(d, 'wa', 28 * 1440);
+  assert.equal((await sync(d, 'wa')).looks, 0);
+  assert.equal(asked.length, 2);
+});
+
+test("minds: Minerva reads an NPC and records the party swaying them", async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wm');
+  await r.call('POST', '/link', { world: 'wm', body: { world: 'vale', seed: 3 } });
+  const m = await r.call('GET', '/mind', { world: 'wm', query: { person: 'reeve' } });
+  assert.equal(m.statusCode, 200, JSON.stringify(m.body));
+  assert.ok(m.body.traits && m.body.toward_party.feeling === 'neutral');
+  assert.equal((await r.call('GET', '/mind', { world: 'wm', role: 'player', query: { person: 'reeve' } })).statusCode, 403, "an NPC's mind is the GM's");
+  const s = await r.call('POST', '/sway', { world: 'wm', body: { person: 'reeve', approach: 'persuade', roll_total: 19, dc: 12, why: 'promised to fix the bridge' } });
+  assert.equal(s.statusCode, 200, JSON.stringify(s.body));
+  assert.ok(s.body.delta > 10 && s.body.feeling !== 'hateful');
+  assert.equal((await r.call('POST', '/sway', { world: 'wm', body: { person: 'reeve', approach: 'persuade' } })).statusCode, 400, 'a roll is needed');
+  assert.equal((await r.call('POST', '/sway', { world: 'wm', role: 'player', body: { person: 'reeve', approach: 'persuade', roll_total: 20, dc: 5 } })).statusCode, 403, 'players cannot sway by hand');
+  const b = await r.call('POST', '/sway', { world: 'wm', body: { person: 'reeve', approach: 'bribe', coins: 40 } });
+  assert.equal(b.statusCode, 200, 'a bribe needs only coins');
+  d.db.prepare('INSERT INTO codemod_plugins (world_id, mod, plugin, enabled) VALUES (?, ?, ?, 0)').run('wm', 'auto-life', 'minds');
+  assert.equal((await r.call('GET', '/mind', { world: 'wm', query: { person: 'reeve' } })).statusCode, 409, 'off with its plugin');
 });

@@ -2,6 +2,18 @@
 
 Versions are this repo's tags (`v0.6.0`); Alexandria's Admin → Code mods checks them for updates.
 
+## 0.7.0 (unreleased)
+
+The living world gets an LLM architect, and Minerva can read and sway NPC minds (needs Alexandria with `d.ai` for
+code mods; stacked on the Director).
+
+- **The Architect** (plugin `architect`, `alexandria/architect.mjs`): looks every few days, summarises for the GM with
+  adventure hooks, and steers through the Director with the GM's story notes. Modes off, suggest, half (default),
+  auto; big moves wait for the GM; it can never force past the world's protections.
+- **Minds and sway** (plugin `minds`, kit `LifeMinds`): sidecar `mind`, `sway` and `brief`; tools `auto_life_mind`,
+  `auto_life_sway`, `auto_life_architect`. The house rule's assistant text is now always on.
+- **Fix:** assistant tool paths start with `/codemods/...` (Alexandria gave "World not found" for every write tool).
+
 ## 0.6.0 (unreleased)
 
 The Alexandria code mod becomes a full super addon (needs Alexandria with code mod plugins, pages and the

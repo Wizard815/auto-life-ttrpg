@@ -24,6 +24,9 @@ extends RefCounted
 ##   POST /w/<id>/fame     { draw, x, why }     a deed makes a draw more (or less) famous
 ##   POST /w/<id>/dungeon  { id, floors | boss: true, by }   the party cleared floors or beat the boss
 ##   POST /w/<id>/state    { target, state, why } | { target, state, end: true }   a timed state on a town or side
+##   GET  /w/<id>/mind     ?agent&who&about       a person's mind (LifeMinds.mind): the GM sees traits, drives, opinions, memory
+##   POST /w/<id>/sway     { of, about, approach, margin, coins, why, by, toward }   the table works on someone's mind
+##   GET  /w/<id>/brief    ?since_day&count       what an architect model reads to steer the world (LifeMinds.brief)
 ##   POST /w/<id>/delete
 ## "who": "gm" (everything), or a comma list of ids the asker is (a party id, an account id): an event is theirs when
 ## its vis has "all", "party:<id>" or "agent:<id>" for one of them. Empty: only what everyone may know.
@@ -214,6 +217,24 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 		["GET", "dungeons"]:
 			var nm := _names(w)
 			return [200, { "dungeons": LifeWorldView.dungeons(w, "gm" in _who(query.get("who", "")), func(x): return _name_of(nm, str(x))) }]
+		["GET", "mind"]:
+			# A person's mind: everyone sees who they are and how they feel about the party; the GM sees why, and more.
+			var who := _who(query.get("who", ""))
+			var nm := _names(w)
+			var out := LifeMinds.mind(w, str(query.get("agent", "")), "gm" in who, func(x): return _name_of(nm, str(x)), str(query.get("about", "party:main")))
+			return [404, { "error": "no person '%s'" % query.get("agent", "") }] if out.is_empty() else [200, out]
+		["POST", "sway"]:
+			var out := LifeMinds.sway(w, str(body.get("of", "")), str(body.get("about", "party:main")), str(body.get("approach", "")),
+				int(body.get("margin", 0)), { "coins": body.get("coins", 0), "why": str(body.get("why", "")), "by": str(body.get("by", "the party")),
+				"toward": -1 if int(body.get("toward", 1)) < 0 else 1 })
+			if not out.ok:
+				return [400, { "error": out.note }]
+			_save(id, w)
+			return [200, out]
+		["GET", "brief"]:
+			var nm := _names(w)
+			return [200, LifeMinds.brief(w, int(query.get("since_day", maxi(0, w.day() - 7))), func(x): return _name_of(nm, str(x)),
+				func(e): return _public(e, w), clampi(int(query.get("count", 15)), 1, 50))]
 		["GET", "weather"]:
 			var nm := _names(w)
 			return [200, LifeWorldView.weather(w, func(x): return _name_of(nm, str(x)))]
