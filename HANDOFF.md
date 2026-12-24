@@ -2,8 +2,8 @@
 
 Written 2026-12-24. Read this first if you are a model or person picking the work up cold.
 
-**Start from the branch `handoff`.** It is `main` (79884f7) plus the whole stack of open pull requests, on main's
-engine version.
+**Which branch to start from:** `main`, once the pull request from `handoff` to `main` is merged. Until then, `handoff`,
+which is `main` plus the whole stack of open pull requests, on main's engine version.
 
 ## What this is
 
@@ -31,7 +31,7 @@ bash tools/check_upstream.sh --repin                                            
 
 On `handoff`, 2026-12-24: every kit test and the 12 mod tests pass, on engine 3938bbf.
 
-## What is on `handoff` and not on `main`
+## What the `handoff` branch brings in
 
 | PR | Branch | What |
 |---|---|---|
@@ -42,20 +42,20 @@ On `handoff`, 2026-12-24: every kit test and the 12 mod tests pass, on engine 39
 | #14 | `director` | The Director: GM acts, NPC goals, story beats |
 | #16 | `claude/project-thread-ttuy3y-architect` | The LLM Architect, NPC minds and swaying them |
 
-Also on `handoff` only: a fix for bribes and gifts. The newer engine stores money as whole units, 100 to a coin, and
+Also in it: a fix for bribes and gifts. The newer engine stores money as whole units, 100 to a coin, and
 `life_minds.gd` still counted in coins, so bribes did nothing. Its test is updated to match.
 
-The mod needs Alexandria's code-mod plugins and pages (Alexandria PR #91). They are on Alexandria's `handoff` branch,
-not on its `main` yet.
+The mod needs Alexandria's code-mod plugins and pages (Alexandria PR #91). They come in with
+Alexandria's own `handoff` pull request.
 
-## Getting it into `main`
+## Merging
 
-`main` needs a pull request with one approving review. The simplest way is one pull request from `handoff`; the six
-above can then be closed. Merge it after Alexandria #91. The owner pushes version tags.
+`main` takes pull requests with one approving review from the owner. Merge this after Alexandria's `handoff` pull
+request. The six above can then be closed. The owner pushes version tags.
 
 ## What to do next
 
-1. Run the mod inside Alexandria's `handoff` branch with a real sidecar.
+1. Run the mod inside Alexandria with a real sidecar.
 2. Point the Architect at a local model (Alexandria job `gm`) and time a look. It took about 20 seconds with a hosted
    model on a tiny world; big worlds and local models are untested.
 3. Move the kit's own dice (`life_peoples`, `life_arcs`, `life_canon`) from Godot's generator to the engine's
