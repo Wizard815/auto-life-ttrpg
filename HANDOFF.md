@@ -2,8 +2,7 @@
 
 Written 2026-12-24. Read this first if you are a model or person picking the work up cold.
 
-**Which branch to start from:** `main`, once the pull request from `handoff` to `main` is merged. Until then, `handoff`,
-which is `main` plus the whole stack of open pull requests, on main's engine version.
+**Which branch to start from:** `handoff`. Pull requests go into `handoff` too, see "Branches and pull requests". `main` holds what the owner has approved.
 
 ## What this is
 
@@ -29,9 +28,9 @@ GODOT=... bash test.sh tests/test_minds.gd                                      
 bash tools/check_upstream.sh --repin                                               # move to a newer engine
 ```
 
-On `handoff`, 2026-12-24: every kit test and the 12 mod tests pass, on engine 3938bbf.
+On 2026-12-24: every kit test and the 12 mod tests pass, on engine 3938bbf.
 
-## What the `handoff` branch brings in
+## What the 2026-12-24 merge brought in (#17)
 
 | PR | Branch | What |
 |---|---|---|
@@ -45,13 +44,21 @@ On `handoff`, 2026-12-24: every kit test and the 12 mod tests pass, on engine 39
 Also in it: a fix for bribes and gifts. The newer engine stores money as whole units, 100 to a coin, and
 `life_minds.gd` still counted in coins, so bribes did nothing. Its test is updated to match.
 
-The mod needs Alexandria's code-mod plugins and pages (Alexandria PR #91). They come in with
-Alexandria's own `handoff` pull request.
+The mod needs Alexandria's code-mod plugins and pages (Alexandria PR #91). They are on
+Alexandria's `main`.
 
-## Merging
+## Branches and pull requests
 
-`main` takes pull requests with one approving review from the owner. Merge this after Alexandria's `handoff` pull
-request. The six above can then be closed. The owner pushes version tags.
+The owner's rule, 2026-12-25:
+
+- **Start from `handoff`.** Make a new branch from it and open your pull request into `handoff`, not `main`.
+- **Claude merges, local models do not.** Claude merges pull requests into `handoff`, and the next work builds on that.
+- **`main` gets only what the owner has approved.** Claude takes an approved pull request there, then brings `handoff` level
+  with `main` again. `handoff` can hold work that is not approved yet, so approving one pull request does not move the rest of
+  it: Claude carries over only that pull request's own commits. Keep each pull request to one change, so this stays easy.
+- Never push straight to `handoff` or `main`, and never go around the review rule.
+- No checks run on GitHub here: run the tests above and put the result in the pull request.
+- The owner pushes version tags.
 
 ## What to do next
 
