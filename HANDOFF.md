@@ -52,28 +52,40 @@ Alexandria's `main`.
 The owner's rule, 2026-12-25:
 
 - **Start from `handoff`.** Make a new branch from it and open your pull request into `handoff`, not `main`.
-- **Claude merges, local models do not.** Claude merges pull requests into `handoff`, and the next work builds on that.
-- **`main` gets only what the owner has approved.** Claude takes an approved pull request there, then brings `handoff` level
-  with `main` again. `handoff` can hold work that is not approved yet, so approving one pull request does not move the rest of
-  it: Claude carries over only that pull request's own commits. Keep each pull request to one change, so this stays easy.
+- **Local models build this project from now on.** Claude is no longer on it day to day, and joins only when the owner asks.
+- **The owner merges into `handoff`**, unless the owner has told you that you may. While one pull request waits, take the next
+  task on its own branch from `handoff`. If it needs the waiting work, branch from that work and say so in the pull request.
+- **`main` gets only what the owner has approved.** `handoff` can hold work that is not approved yet, so an approved pull
+  request goes there with its own commits only, on a pull request of its own. After that, `main` is merged back into `handoff`.
+  Do this only when the owner asks you to. Keep each pull request to one change, so it stays easy.
 - Never push straight to `handoff` or `main`, and never go around the review rule.
 - No checks run on GitHub here: run the tests above and put the result in the pull request.
 - The owner pushes version tags.
 
 ## What to do next
 
-1. Run the mod inside Alexandria with a real sidecar.
-2. Point the Architect at a local model (Alexandria job `gm`) and time a look. It took about 20 seconds with a hosted
-   model on a tiny world; big worlds and local models are untested.
-3. Move the kit's own dice (`life_peoples`, `life_arcs`, `life_canon`) from Godot's generator to the engine's
-   `LifeRng`. Do it in its own pull request; it changes results once.
-4. Planned: a queue where the GM approves news, conspiracies with a list of leads, causes and groups, feel sliders.
+Nothing here is started unless it says so. One task, one branch, one pull request.
+
+1. **Run the mod inside Alexandria with a real sidecar.** So far only tests have done it.
+2. **A setting for rival conflict, for each world** (approved by the owner on 2026-12-24). It goes on the World builder page, and
+   quiet is the default. Today every side gets `"aggression": 0.1`, set in `addons/auto_life_world_kit/life_lore_reader.gd` and
+   `server/life_builder_service.gd`, and `rivals` are read from the lore but never fight. Done when a world built with the
+   setting on can start a war between rivals, and one built with it off gives the same world as today. Tests:
+   `tests/test_builder.gd`, `tests/test_lore.gd`.
+3. **Weather and events for Alexandria.** Alexandria will read weather and events from here (its tasks 3 and 4). `GET
+   /w/<id>/weather` exists. Add only what Alexandria turns out to miss.
+4. **Point the Architect at a local model** (Alexandria job `gm`) and time a look. It took about 20 seconds with a hosted model on
+   a tiny world; big worlds and local models are untested.
+5. **Move the kit's own dice** (`life_peoples`, `life_arcs`, `life_canon`) from Godot's generator to the engine's `LifeRng`. Do it
+   in its own pull request; it changes results once.
+6. **Planned, not started:** a queue where the GM approves news, conspiracies with a list of leads, causes and groups, then feel
+   sliders. Ask the owner which one comes first.
 
 ## Known problems
 
 - The world builder guesses roughly: a compass rose can read as land, climate runs too cold, some words make the wrong
   person a lord. The GM fixes these on the World builder page.
-- Built worlds have no wars yet: every side's aggression is 0.1. Whether rivals should fight is the owner's call.
+- Built worlds have no wars yet: every side's aggression is 0.1. Task 2 above changes that.
 - The shop market's prices use the engine's coin readers. Job rewards are already in coins.
 
 ## Rules
