@@ -7,7 +7,8 @@ extends RefCounted
 ##   here(w, place, gm, who)    a place card: weather, closed roads, states, people and notables, draws, dungeons,
 ##                              hidden places hinted at (GM: all of them; players: only ones they know the way to)
 ##   dungeons(w, gm)            every dungeon not gone: place, rank, floors, cleared, boss, (GM) claim, neglect, breaks
-##   weather(w)                 today's weather per region, and the roads closed by weather
+##   weather(w)                 today's weather per region ({ temp °C, rain mm, fall cm of snow today, snow cm lying,
+##                              storm }), and the roads closed by weather
 ##   reveal / fame / dungeon / state   the GM's levers (see the service)
 
 static func here(w: LifeWorld, place: String, gm: bool, who: Array, name_of: Callable) -> Dictionary:
@@ -16,7 +17,7 @@ static func here(w: LifeWorld, place: String, gm: bool, who: Array, name_of: Cal
 		var x := w.weather.at(place)
 		if not x.is_empty():
 			out.weather = { "temp": snappedf(float(x.get("temp", 0)), 0.1), "rain": snappedf(float(x.get("rain", 0)), 0.1),
-				"snow": snappedf(float(x.get("snow", 0)), 0.1), "storm": bool(x.get("storm", false)) }
+				"fall": snappedf(float(x.get("fall", 0)), 0.1), "snow": snappedf(float(x.get("snow", 0)), 0.1), "storm": bool(x.get("storm", false)) }
 		var closed := []
 		for c in w.weather.closed_by_weather():
 			var pair := _pair(c)
@@ -80,7 +81,7 @@ static func weather(w: LifeWorld, name_of: Callable) -> Dictionary:
 	for r in w.weather.regions():
 		var x := w.weather.today(str(r))
 		regions[str(r)] = { "temp": snappedf(float(x.get("temp", 0)), 0.1), "rain": snappedf(float(x.get("rain", 0)), 0.1),
-			"snow": snappedf(float(x.get("snow", 0)), 0.1), "storm": bool(x.get("storm", false)) }
+			"fall": snappedf(float(x.get("fall", 0)), 0.1), "snow": snappedf(float(x.get("snow", 0)), 0.1), "storm": bool(x.get("storm", false)) }
 	var closed := []
 	for c in w.weather.closed_by_weather():
 		var pair := _pair(c)
