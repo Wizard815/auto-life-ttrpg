@@ -2,6 +2,9 @@
 
 Written 2026-12-24. Read this first if you are a model or person picking the work up cold.
 
+**Who builds right now: Claude** (the owner's decision, 2026-12-28). Local models: do not start a task unless the owner tells you to.
+The rest of this file stays valid for when the owner switches back; then only this line changes.
+
 **Which branch to start from:** `handoff`. Finished work goes from there to `main`, see "Branches and pull requests".
 
 ## What this is
@@ -51,7 +54,8 @@ Alexandria's `main`.
 
 The owner's rule, 2026-12-25: **`handoff` is the place to work from. Finished work goes from `handoff` to `main`.**
 
-- **Local models build this project from now on.** Claude joins only when the owner asks.
+- **Who builds** is the line at the top of this file. The steps below are for local models, when it is their turn. Claude opens its
+  pull requests straight into `main`.
 - **Working:** make a branch from `handoff` for each task. Merge it into `handoff` yourself and push, with no need to wait for
   anyone. Half-done work may sit there, but it must not break the build or the tests. Never force-push `handoff`.
 - **Finished** means the whole task is done and its tests pass. Then open a pull request into `main`. **The owner merges it.** Never
@@ -77,6 +81,9 @@ The owner's rule, 2026-12-25: **`handoff` is the place to work from. Finished wo
 ## What to do next
 
 Nothing here is started unless it says so. One task, one branch, one pull request.
+
+State on 2026-12-28: task 2 is built and waits in pull request #19. #18 adds today's snowfall to the weather, for task 3. Claude is
+working on task 5, the dice.
 
 1. **Run the mod inside Alexandria with a real sidecar.** So far only tests have done it.
 2. **A setting for rival conflict, for each world** (approved by the owner on 2026-12-24). It goes on the World builder page, and
