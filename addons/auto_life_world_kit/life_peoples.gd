@@ -28,7 +28,7 @@ extends LifeModule
 ## card(id): { people, label, age, stage (child, adult, old), lifespan, faith, culture } for an info card.
 ## State s.peoples: { of: { agent id: people } }.
 
-var _rng := RandomNumberGenerator.new()
+var _rng := LifeRng.new()   # the kit's own dice (LifeKitDice keys), never the world's
 var _year := -999
 
 
@@ -95,14 +95,14 @@ func name_for(ctx: Dictionary) -> String:
 	if given.is_empty():
 		return ""
 	s.peoples.named = int(s.peoples.get("named", 0)) + 1
-	_rng.seed = hash([int(data.get("seed", 1)), "name", int(s.peoples.named)])
-	var out := str(given[_rng.randi() % given.size()])
+	_rng.seed = LifeKitDice.key([int(data.get("seed", 1)), "name", int(s.peoples.named)])
+	var out := str(given[_rng.randi_range(0, given.size() - 1)])
 	var house := str(ctx.get("house", ""))
 	var sur: Array = pools.get("surnames", [])
 	if house != "":
 		out += " " + house
 	elif not sur.is_empty():
-		out += " " + str(sur[_rng.randi() % sur.size()])
+		out += " " + str(sur[_rng.randi_range(0, sur.size() - 1)])
 	return out
 
 
@@ -125,7 +125,7 @@ func _work_out(a: Dictionary) -> String:
 func _pick(v, id: String) -> String:
 	if not (v is Dictionary):
 		return str(v)
-	_rng.seed = hash([int(data.get("seed", 1)), "people", id])
+	_rng.seed = LifeKitDice.key([int(data.get("seed", 1)), "people", id])
 	var total := 0.0
 	for k: String in v:
 		total += float(v[k])
@@ -205,7 +205,7 @@ func _old_age(y: int) -> void:
 		var over := y - int(a.born) - int(k.old)
 		if over <= 0 or int(k.old) >= int(data.get("lifespan", {}).get("old_age", 55)):
 			continue
-		_rng.seed = hash([int(data.get("seed", 1)), "age", id, y])
+		_rng.seed = LifeKitDice.key([int(data.get("seed", 1)), "age", id, y])
 		if _rng.randf() < over * float(k.get("death_per_year_after", 0.03)):
 			w.agents.kill(id, "old age (%d)" % (y - int(a.born)))
 

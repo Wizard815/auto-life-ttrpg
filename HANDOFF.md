@@ -58,8 +58,8 @@ request. The six above can then be closed. The owner pushes version tags.
 1. Run the mod inside Alexandria with a real sidecar.
 2. Point the Architect at a local model (Alexandria job `gm`) and time a look. It took about 20 seconds with a hosted
    model on a tiny world; big worlds and local models are untested.
-3. Move the kit's own dice (`life_peoples`, `life_arcs`, `life_canon`) from Godot's generator to the engine's
-   `LifeRng`. Do it in its own pull request; it changes results once.
+3. Done (its own pull request): the kit's own dice (`life_peoples`, `life_arcs`, `life_canon`) use the engine's
+   `LifeRng` through `LifeKitDice` (FNV-1a 64 keys). It changed those results once.
 4. Planned: a queue where the GM approves news, conspiracies with a list of leads, causes and groups, feel sliders.
 
 ## Known problems

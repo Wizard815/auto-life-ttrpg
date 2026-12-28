@@ -12,6 +12,9 @@ code mods; stacked on the Director).
   auto; big moves wait for the GM; it can never force past the world's protections.
 - **Minds and sway** (plugin `minds`, kit `LifeMinds`): sidecar `mind`, `sway` and `brief`; tools `auto_life_mind`,
   `auto_life_sway`, `auto_life_architect`. The house rule's assistant text is now always on.
+- **The kit's own dice use the engine's LifeRng** (`LifeKitDice`): people names and picks, old age, arc drivers and
+  fate-bound rolls are seeded by an FNV-1a 64 key instead of Godot's `hash()` and `RandomNumberGenerator`, so a port
+  gives the same results. This changes those results once for every world (same seed, other names and rolls).
 - **Fix:** assistant tool paths start with `/codemods/...` (Alexandria gave "World not found" for every write tool).
 
 ## 0.6.0 (unreleased)
