@@ -71,6 +71,11 @@ func _init() -> void:
 	check(p.state in ["struck", "failed", "exposed"], "the first plot reached its day (%s: %s)" % [p.state, p.note])
 	if p.state == "struck":
 		check(sv.worlds["p1"].module("director").goals().values().any(func(g): return g.kind == "kill" and g.target == "king"), "the strike is a kill goal through the GM's hand")
+		sv.handle("POST", "/w/p1/advance", {}, { "days": 30 })
+		if not w.agents.alive("king"):
+			var heard: Array = sv.handle("GET", "/w/p1/events", { "who": "main", "limit": "300", "place": "*" }, {})[1].events
+			check(heard.any(func(e): return e.kind in ["assassination", "death"] and str(e.get("text_ids", "")).contains("king")), "players hear of the killing")
+			check(not heard.any(func(e): return str(e.kind).begins_with("conspiracy")), "but not of the plot behind it")
 	# A third plot is exposed: everyone hears, the target's side turns on it.
 	var r3 := sv.handle("POST", "/w/p1/plots/add", {}, { "name": "Southport Ships", "leader": "trader_2", "members": ["trader_3"], "goal": { "kind": "take", "target": "southport" }, "days": 200 })
 	var pid3 := str(r3[1].plot)

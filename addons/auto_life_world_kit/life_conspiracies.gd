@@ -273,7 +273,8 @@ func _strike(id: String) -> void:
 				if str(w.agents.agent(m.id).get("role", "")) in BLADES:
 					by = m.id
 					break
-			r = dir.act("assassinate", { "target": g.target, "by": by, "hired_by": p.leader, "fee": 0 }, why, true)
+			# Not secret: everyone hears of the killing and who did it (the blade, a lead in itself), not who paid.
+			r = dir.act("assassinate", { "target": g.target, "by": by, "hired_by": p.leader, "fee": 0 }, why)
 		"take":
 			r = dir.act("owner", { "place": g.target, "faction": side }, why)
 		"rebel":
