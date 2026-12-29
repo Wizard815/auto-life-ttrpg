@@ -2,7 +2,9 @@
 
 Versions are this repo's tags (`v0.6.0`); Alexandria's Admin → Code mods checks them for updates.
 
-## 0.7.0 (unreleased)
+## 0.7.0 (unreleased, work in progress)
+
+On main to build on; not ready for a live table yet.
 
 The living world gets an LLM architect, and Minerva can read and sway NPC minds (needs Alexandria with `d.ai` for
 code mods; stacked on the Director).

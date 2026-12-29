@@ -5,7 +5,7 @@
 	"api": 1,
 	"entry": "alexandria/index.mjs",
 	"author": "Zenth",
-	"summary": "The world lives on between sessions, run by the Auto-Life simulation and steered by an Architect model with your story notes: news and rumours, a job board, prices that follow the world's markets, NPCs whose minds the party can sway, and what changed since the party was last in a town (needs its sidecar: see README).",
+	"summary": "Work in progress, not ready for a live table yet. The world lives on between sessions, run by the Auto-Life simulation and steered by an Architect model with your story notes: news and rumours, a job board, prices that follow the world's markets, NPCs whose minds the party can sway, and what changed since the party was last in a town (needs its sidecar: see README).",
 	"source": {
 		"repo": "https://github.com/Wizard815/auto-life-ttrpg",
 		"tags": "v*"

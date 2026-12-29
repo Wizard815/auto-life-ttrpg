@@ -3,6 +3,10 @@
 This repo is an Alexandria code mod as well as the kit: `codemod.json` at its root points Alexandria at
 `alexandria/index.mjs`. Nothing needs to go into Alexandria's own repo.
 
+> **Work in progress.** Everything here is on main so it can be built on, but the mod is not ready for a live table
+> yet: leave it off (or unapproved) in Alexandria for real games. Still to build: groups taking land and becoming
+> realms, the Magic feel slider, and the Architect reading plots and causes. See HANDOFF.md.
+
 ## Install
 
 1. Clone this repo as a folder in Alexandria's code mods folder (`ALX_CODE_MODS_DIR`; `/data/code-mods` in Docker,
