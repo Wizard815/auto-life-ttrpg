@@ -15,6 +15,11 @@ code mods; stacked on the Director).
 - **The kit's own dice use the engine's LifeRng** (`LifeKitDice`): people names and picks, old age, arc drivers and
   fate-bound rolls are seeded by an FNV-1a 64 key instead of Godot's `hash()` and `RandomNumberGenerator`, so a port
   gives the same results. This changes those results once for every world (same seed, other names and rolls).
+- **Fixes from a GM run inside Alexandria:** places can be named in any case or by the Alexandria town (`?place=Millbrook`),
+  and a wrong one lists the places; the first visit to a town tells the GM what happened there before the party came;
+  players' news no longer comes up empty right after a restart; linking or building a new world clears the old world's
+  visits, prices and Architect briefs, and the Architect no longer waits weeks after one; the Architect won't give
+  someone a goal they already have; the Director's log says "go to Millbrook"; "GM", not "DM", in what Alexandria shows.
 - **Fix:** assistant tool paths start with `/codemods/...` (Alexandria gave "World not found" for every write tool).
 
 ## 0.6.0 (unreleased)

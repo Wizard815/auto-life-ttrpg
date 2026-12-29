@@ -186,7 +186,7 @@ func goal(agent: String, kind: String, target: String, opts := {}) -> Dictionary
 	var gid := "g%d" % s.director.seq
 	s.director.goals[gid] = { "agent": agent, "kind": kind, "target": target, "why": str(opts.get("why", "")), "secret": bool(opts.get("secret", false)),
 		"made": w.day(), "by_day": int(opts.get("by_day", w.day() + 120)), "state": "going", "note": "", "value": float(opts.get("value", 40)), "hired_by": str(opts.get("hired_by", "")) }
-	_log("goal:" + kind, { "agent": agent, "target": target, "goal": gid }, str(opts.get("why", "")), bool(opts.get("secret", false)), { "ok": true, "note": "%s now works to %s %s" % [a.name, kind, _name(target) if kind in ["kill", "marry", "meet"] else target] })
+	_log("goal:" + kind, { "agent": agent, "target": target, "goal": gid }, str(opts.get("why", "")), bool(opts.get("secret", false)), { "ok": true, "note": "%s now works to %s %s" % [a.name, "go to" if kind == "go" else kind, _name(target) if kind in ["kill", "marry", "meet"] else _place_or_side(target)] })
 	_step(gid)
 	return { "ok": true, "goal": gid }
 
@@ -321,6 +321,15 @@ func _alive(id) -> Dictionary:
 
 func _name(id: String) -> String:
 	return str(w.agents.agent(id).get("name", id))
+
+
+## A place's or a side's name for the GM's log ("go to Millbrook", not "go millbrook"); the id when it has none.
+func _place_or_side(id: String) -> String:
+	for p in w.data.get("places", []):
+		if p is Dictionary and str(p.get("id", "")) == id:
+			return str(p.get("name", id.capitalize()))
+	var f = w.data.get("factions", {}).get(id)
+	return str(f.get("name", id.capitalize())) if f is Dictionary else id
 
 
 ## Money through the engine's helpers when it has them (AL-22: stored balances are whole units, scale in data

@@ -100,6 +100,7 @@ Rules:
 - Prefer small nudges: a thought (someone's opinion of someone, with a reason), a memory, a mood, a goal (go somewhere, meet someone). Use big moves (a death, a war, a town changing hands, a new lord, an assassin, a story beat) only when the story clearly needs them, at most one per brief.
 - Use only ids from the lists you are given. Every move has a short "why" in plain words.
 - Mark a move secret when the players should not hear of it yet.
+- dm_goals in the brief are goals someone already works toward: never give the same person the same goal again.
 - Fewer good moves beat many. An empty list is fine when the world is already moving well.
 - Never invent events in the summary: only what the brief says happened.
 
@@ -195,8 +196,10 @@ export function makeArchitect(h) {
     const s = settings(d, worldId);
     const every = Math.max(1, Math.min(90, Number(s.every) || 7));
     let cur = Number((await sidecar(d, 'GET', `/w/${row.life_id}/status`)).day);
-    let lastLook = s.last_day ?? cur; // the first look comes `every` days after the Architect starts
-    if (s.last_day == null) save(d, { ...s, last_day: cur });
+    // The first look comes `every` days after the Architect starts. A world made again (a new link, the world builder)
+    // starts its days from 0: a last look from the old world's later day would hold the Architect back for weeks.
+    let lastLook = s.last_day == null || s.last_day > cur ? cur : s.last_day;
+    if (lastLook !== s.last_day) save(d, { ...s, last_day: lastLook });
     let left = days; let looks = 0; let events = 0; let out = null;
     while (left > 0) {
       const step = looks >= MAX_CALLS ? left : Math.min(left, Math.max(1, every - (cur - lastLook)));
