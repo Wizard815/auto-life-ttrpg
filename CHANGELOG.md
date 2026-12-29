@@ -18,6 +18,12 @@ code mods; stacked on the Director).
 - **News you approve** (plugin `review`, off by default): players hear living-world news only after the GM shows
   it (Living world tab, or Minerva's `auto_life_news_review`). Sidecar `events?place=*`: what players could hear
   anywhere, for that list.
+- **Conspiracies with leads** (kit feature `conspiracies`, `LifeConspiracies`; plugin `plots`, on by default): hidden
+  plots with a leader, a goal (kill, take, rebel, turn, steal), members and a day they are ready. They recruit nearby
+  people by bribe, blackmail or talk, each recruit leaves a lead in a town, and the GM hears of the leads where the
+  party arrives. Found leads raise exposure and go in the players' leads ledger (Board); at full exposure everyone
+  hears and the target's side turns on the plotters, otherwise it strikes through the Director. Sidecar `plots`,
+  Director page section, tool `auto_life_plots`.
 - **Fixes from a GM run inside Alexandria:** places can be named in any case or by the Alexandria town (`?place=Millbrook`),
   and a wrong one lists the places; the first visit to a town tells the GM what happened there before the party came;
   players' news no longer comes up empty right after a restart; linking or building a new world clears the old world's

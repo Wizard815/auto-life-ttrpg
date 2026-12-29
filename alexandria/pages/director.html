@@ -18,6 +18,9 @@
   table { border-collapse: collapse; width: 100%; } td, th { text-align: left; padding: 2px 6px; border-bottom: 1px solid color-mix(in srgb, var(--fg) 10%, transparent); }
   .err { color: #c55; } .ok { color: #4a4; }
   .scroll { max-height: 300px; overflow: auto; }
+  .plot { border-top: 1px solid var(--line); padding: 8px 0 4px; margin-top: 8px; }
+  .bar { display: inline-block; width: 90px; height: 7px; border-radius: 4px; background: color-mix(in srgb, var(--fg) 12%, transparent); vertical-align: middle; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
   input.wide { flex: 1; min-width: 14em; }
 </style>
 </head>
@@ -43,6 +46,15 @@
   <div class="row"><input id="b-text" class="wide" placeholder="What happens (as players would hear it)"><label class="small">in <input id="b-days" type="number" value="30" min="1" style="width:5em"> days</label></div>
   <div class="row"><select id="b-do"><option value="">(only news)</option><option value="death">someone dies</option><option value="war">war</option><option value="peace">peace</option><option value="set_lord">a new lord</option><option value="aggression">a side turns warlike</option><option value="unrest">unrest in a town</option></select><span id="b-fields" class="row"></span></div>
   <div class="row"><label class="small"><input id="b-protect" type="checkbox"> protect the people in it until then</label><label class="small"><input id="b-secret" type="checkbox"> secret</label><button id="b-go">Plan it</button></div>
+</section>
+<section id="plots-box" hidden>
+  <h2>Conspiracies</h2>
+  <p class="small muted">A hidden plot grows on its own, draws people in and leaves leads in towns; on its day it strikes through your hand (the world's rules still hold). Leads the party finds go in their ledger; enough of them expose it.</p>
+  <div class="row"><input id="p-name" placeholder="Name (e.g. The Mill Oath)" style="width:14em"><span class="small muted">led by</span><select id="p-leader"></select>
+    <span class="small muted">to</span><select id="p-kind"><option value="kill">kill</option><option value="take">take a town</option><option value="rebel">raise a town</option><option value="turn">turn someone</option><option value="steal">rob a treasury</option></select><select id="p-target"></select>
+    <label class="small">in about <input id="p-days" type="number" value="120" min="1" style="width:5em"> days</label></div>
+  <div class="row"><input id="p-secret" class="wide" placeholder="What only you know (why, who is behind it)"><button id="p-go">Start the plot</button></div>
+  <div id="plots"></div>
 </section>
 <section id="goals-box" hidden><h2>Goals on their way</h2><div id="goals" class="scroll"></div></section>
 <section id="log-box" hidden><h2>Your changes (log)</h2><div id="log" class="scroll small"></div></section>
@@ -127,7 +139,38 @@ async function start() {
     if (el('b-protect').checked) body.protect = Object.keys(roles);
     await call('POST', 'director/beat', body);
   });
+  el('p-kind').onchange = () => plotTargets();
+  el('p-go').onclick = () => act(() => call('POST', 'plots/add', { name: el('p-name').value || undefined, leader: el('p-leader').value,
+    goal: { kind: el('p-kind').value, target: el('p-target').value }, days: Number(el('p-days').value) || 120, secret: el('p-secret').value }));
   await load();
+}
+function plotTargets() {
+  const k = el('p-kind').value;
+  el('p-target').innerHTML = (['kill', 'turn'].includes(k) ? V.people : V.towns).map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
+}
+const bar = (v) => `<span class="bar"><i style="width:${Math.round((v || 0) * 100)}%"></i></span> ${Math.round((v || 0) * 100)}%`;
+async function loadPlots() {
+  const got = await call('GET', 'plots').catch((e) => ({ off: e.message }));
+  if (got.off) { el('plots-box').hidden = /off in this world|no conspiracies/.test(got.off); el('plots').innerHTML = `<p class="small muted">${esc(got.off)}</p>`; return; }
+  el('plots-box').hidden = false;
+  const cur = el('p-leader').value;
+  el('p-leader').innerHTML = V.people.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+  if (cur) el('p-leader').value = cur;
+  if (!el('p-target').options.length) plotTargets();
+  const list = (got.plots || []).slice().reverse();
+  const hows = ['witness', 'rumour', 'document', 'watch'];
+  el('plots').innerHTML = list.length ? list.map((p) => `<div class="plot">
+    <div><strong>${esc(p.name)}</strong> <span class="small muted">led by ${esc(p.leader)}, to ${esc(p.goal.kind)} ${esc(p.goal.target)} · ${esc(p.state)}${p.state === 'plotting' ? `, about ${p.days_left} days left` : p.note ? `: ${esc(p.note)}` : ''}</span></div>
+    <div class="small">ready ${bar(p.progress)} &nbsp; exposed ${bar(p.exposure)}${p.members.length ? ` &nbsp; with ${p.members.map((m) => `${esc(m.name)} <span class="muted">(${esc(m.how)})</span>`).join(', ')}` : ''}</div>
+    ${p.secret ? `<div class="small muted">Only you know: ${esc(p.secret)}</div>` : ''}
+    <table class="small"><tr><th>Lead</th><th>Where</th><th>How</th><th></th></tr>${p.leads.map((l) => `<tr><td>${esc(l.text)}</td><td>${esc(l.place)}</td><td>${esc(l.how)}</td><td>${l.found ? '<span class="ok">found</span>' : p.state === 'plotting' ? `<button data-find="${esc(p.id)}|${esc(l.id)}">Party found it</button>` : ''}</td></tr>`).join('')}</table>
+    ${p.state === 'plotting' ? `<div class="row"><input data-lt="${esc(p.id)}" class="wide" placeholder="A new lead (what the party could find)"><select data-lp="${esc(p.id)}">${V.towns.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select><select data-lh="${esc(p.id)}">${hows.map((h) => `<option>${h}</option>`).join('')}</select><button data-lead="${esc(p.id)}">Add lead</button><button data-expose="${esc(p.id)}">Expose it</button><button data-pdrop="${esc(p.id)}">Drop</button></div>` : ''}
+  </div>`).join('') : '<p class="small muted">No conspiracies yet.</p>';
+  el('plots').querySelectorAll('[data-find]').forEach((b) => { const [plot, lead] = b.dataset.find.split('|'); b.onclick = () => act(() => call('POST', 'plots/find', { plot, lead })); });
+  el('plots').querySelectorAll('[data-lead]').forEach((b) => { const id = b.dataset.lead; b.onclick = () => act(() => call('POST', 'plots/lead', { plot: id,
+    text: el('plots').querySelector(`[data-lt="${id}"]`).value, place: el('plots').querySelector(`[data-lp="${id}"]`).value, how: el('plots').querySelector(`[data-lh="${id}"]`).value })); });
+  el('plots').querySelectorAll('[data-expose]').forEach((b) => { b.onclick = () => act(() => call('POST', 'plots/expose', { plot: b.dataset.expose, why: 'the GM' })); });
+  el('plots').querySelectorAll('[data-pdrop]').forEach((b) => { b.onclick = () => act(() => call('POST', 'plots/drop', { plot: b.dataset.pdrop })); });
 }
 function targets() {
   const k = el('g-kind').value;
@@ -149,6 +192,7 @@ async function load() {
   el('goals').innerHTML = goals.length ? `<table><tr><th>Who</th><th>Goal</th><th>State</th><th>Note</th><th></th></tr>${goals.map(([id, g]) => `<tr><td>${esc(g.agent)}</td><td>${esc(g.kind)} ${esc(g.target)}${g.secret ? ' <span class="small muted">(secret)</span>' : ''}</td><td>${esc(g.state)}</td><td class="small">${esc(g.note || g.why)}</td><td>${g.state === 'going' ? `<button data-drop="${esc(id)}">Drop</button>` : ''}</td></tr>`).join('')}</table>` : '<p class="small muted">None yet.</p>';
   el('goals').querySelectorAll('[data-drop]').forEach((b) => { b.onclick = () => act(() => call('POST', 'director/drop', { goal: b.dataset.drop })); });
   const log = (V.log || []).slice().reverse();
+  await loadPlots();
   el('log').innerHTML = log.length ? `<table><tr><th>Day</th><th>What</th><th>Why</th><th></th></tr>${log.map((l) => `<tr><td>${l.day}</td><td>${esc(l.kind)} ${esc(l.note)}${l.secret ? ' (secret)' : ''}</td><td>${esc(l.why)}</td><td>${l.ok ? '<span class="ok">✓</span>' : '<span class="err">✗</span>'}</td></tr>`).join('')}</table>` : '<p class="muted">Nothing yet.</p>';
   fit();
 }

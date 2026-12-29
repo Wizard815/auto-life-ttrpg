@@ -62,6 +62,16 @@
 			"uses": [
 				"reactions"
 			]
+		},
+		"conspiracies": {
+			"label": "Conspiracies and leads",
+			"script": "life_conspiracies.gd",
+			"requires": [
+				"director"
+			],
+			"uses": [
+				"canon"
+			]
 		}
 	}
 }

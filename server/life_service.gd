@@ -95,6 +95,16 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 		if method == "POST" and out[0] == 200:
 			_save(parts[1], dw)
 		return out
+	if parts.size() >= 3 and parts.size() <= 4 and parts[0] == "w" and parts[2] == "plots":
+		if not _ok_id(parts[1]):
+			return [400, { "error": "a world id is letters, digits, - and _" }]
+		var pw := _world(parts[1])
+		if pw == null:
+			return [404, { "error": "no world '%s' yet: create it first" % parts[1] }]
+		var pout := _plots(pw, method, parts[3] if parts.size() == 4 else "", query, body)
+		if method == "POST" and pout[0] == 200:
+			_save(parts[1], pw)
+		return pout
 	if parts.size() != 3 or parts[0] != "w":
 		return [404, { "error": "no such request" }]
 	var id := parts[1]
@@ -307,6 +317,53 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 	return [404, { "error": "no such request" }]
 
 
+## Conspiracies with leads (LifeConspiracies).
+##   GET  /w/<id>/plots?who=gm          every plot, its members, progress, exposure and all its leads
+##   GET  /w/<id>/plots?who=<party>     the party's leads ledger: only the leads it found
+##   GET  /w/<id>/plots/here?place=P    leads not found yet at a place (GM)
+##   POST /w/<id>/plots/add             { name, leader, goal { kind, target, coins }, members, days, secret, leads }
+##   POST /w/<id>/plots/lead            { plot, text, points_to, place, how }
+##   POST /w/<id>/plots/find            { plot, lead, by }
+##   POST /w/<id>/plots/expose          { plot, why }  |  POST /w/<id>/plots/drop { plot }
+func _plots(w: LifeWorld, method: String, op: String, query: Dictionary, body: Dictionary) -> Array:
+	var c := w.module("conspiracies") as LifeConspiracies
+	if c == null:
+		return [409, { "error": "this world has no conspiracies (made before they existed): data 'conspiracies'" }]
+	var nm := _names(w)
+	var name_of := func(x): return _name_of(nm, str(x))
+	match [method, op]:
+		["GET", ""]:
+			var gm := str(query.get("who", "gm")) == "gm"
+			var list := c.view(gm, name_of)
+			for p: Dictionary in list:
+				for k in ["name", "label", "note"]:
+					if p.get(k) is String:
+						p[k] = _named(nm, p[k])
+				for l: Dictionary in p.leads:
+					l.text = _named(nm, l.text)
+			return [200, { "plots": list, "goals": LifeConspiracies.GOALS if gm else [], "hows": LifeConspiracies.HOWS.keys() if gm else [] }]
+		["GET", "here"]:
+			var here := c.leads_at(str(query.get("place", "")))
+			for l: Dictionary in here:
+				l.text = _named(nm, l.text)
+				l.name = _named(nm, l.name)
+			return [200, { "leads": here }]
+		["POST", "add"]:
+			var r := c.add(body)
+			return [200 if r.ok else 400, r if r.ok else { "error": r.note }]
+		["POST", "lead"]:
+			var l := c.lead(str(body.get("plot", "")), body)
+			return [200, { "lead": l }] if not l.is_empty() else [400, { "error": "a lead needs a plot and a text" }]
+		["POST", "find"]:
+			var r := c.find(str(body.get("plot", "")), str(body.get("lead", "")), str(body.get("by", "party:main")))
+			return [200 if r.ok else 404, r if r.ok else { "error": r.note }]
+		["POST", "expose"]:
+			return [200, { "ok": true }] if c.expose(str(body.get("plot", "")), str(body.get("why", ""))) else [400, { "error": "no plot still going by that id" }]
+		["POST", "drop"]:
+			return [200, { "ok": true }] if c.drop(str(body.get("plot", ""))) else [400, { "error": "no plot still going by that id" }]
+	return [404, { "error": "no such request" }]
+
+
 ## The GM's hand (LifeDirector) and the GM's story beats (LifeArcs.add_arc).
 ##   GET  /w/<id>/director            the log, the goals, and the living named people, sides and places to pick from
 ##   POST /w/<id>/director/act        { kind, args, why, secret }        it happens now
@@ -426,11 +483,13 @@ func _create(id: String, body: Dictionary) -> Array:
 		return [400, { "error": "that world has no data" }]
 	if body.has("seed"):
 		d.seed = int(body.seed)
-	# Every table world has the GM's hand and room for the GM's story beats (both quiet until used).
+	# Every table world has the GM's hand, room for the GM's story beats and for conspiracies (all quiet until used).
 	if not d.has("director"):
 		d.director = {}
 	if not d.has("arcs"):
 		d.arcs = []
+	if not d.has("conspiracies"):
+		d.conspiracies = []
 	DirAccess.make_dir_recursive_absolute(_dir(id))
 	# world.bin is the exact copy the world is rebuilt from (Godot's JSON reader is off in the last digit for about a
 	# third of decimals, so a world rebuilt from JSON would drift); world.json is there for people to read.

@@ -60,8 +60,8 @@ request. The six above can then be closed. The owner pushes version tags.
    model on a tiny world; big worlds and local models are untested.
 3. Done (its own pull request): the kit's own dice (`life_peoples`, `life_arcs`, `life_canon`) use the engine's
    `LifeRng` through `LifeKitDice` (FNV-1a 64 keys). It changed those results once.
-4. Done: a queue where the GM approves news (plugin `review`). Planned, owner to order: conspiracies with a list of
-   leads, causes and groups, feel sliders.
+4. Done: a queue where the GM approves news (plugin `review`), and conspiracies with leads (kit `conspiracies`,
+   plugin `plots`). Planned: causes and groups, feel sliders.
 
 ## Known problems
 

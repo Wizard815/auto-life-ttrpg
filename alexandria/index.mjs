@@ -279,7 +279,13 @@ export async function arrived(d, worldId, town) {
   gmNote(d, worldId, lines.length
     ? `Auto-Life, ${when}: ${lines.join(' · ')}`
     : `Auto-Life: nothing worth telling happened ${when}.`);
-  return { place, since, first: !last, digest: dg };
+  // Conspiracies: the leads the party could find here (the GM decides if they do).
+  let leads = [];
+  if (pluginOn(d, worldId, 'plots')) {
+    leads = (await sidecar(d, 'GET', `/w/${row.life_id}/plots/here?place=${q(place)}`).catch(() => ({ leads: [] }))).leads ?? [];
+    if (leads.length) gmNote(d, worldId, `Auto-Life, leads in ${town.name} the party could find: ${leads.slice(0, 4).map((l) => `${l.text} (${l.how}, ${l.name})`).join(' · ')}`);
+  }
+  return { place, since, first: !last, digest: dg, leads };
 }
 
 /** A new world in place of the old one (a link, the world builder): what was kept about the old one goes. */
@@ -446,6 +452,47 @@ function routes(d) {
     const out = await sidecar(d, 'POST', `/w/${row.life_id}/director/${op}`, req.body ?? {});
     const b = req.body ?? {};
     gmNote(d, worldOf(res), `Auto-Life Director: ${op === 'act' ? b.kind : op === 'goal' ? (out?.note || `${b.agent} now works to ${b.kind} ${b.target}`) : op === 'beat' ? `story beat "${b.text ?? ''}"` : 'goal dropped'}${b.secret ? ' (secret)' : ''}`);
+    return out;
+  }));
+
+  // ---- conspiracies with leads: hidden plots that grow on their own, and the traces the party can find ----
+  r.get('/plots', handler(async (req, res) => {
+    needPlugin(d, res, 'plots');
+    const row = needLink(d, res);
+    // Players get the party's leads ledger: only the leads it found, under "an unknown plot" until it is half exposed.
+    return sidecar(d, 'GET', `/w/${row.life_id}/plots?who=${q(isGM(res) ? 'gm' : (d.env.ALX_AUTO_LIFE_PARTY || 'main'))}`);
+  }));
+  r.get('/plots/here', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const place = req.query?.place ? await placeOf(d, worldOf(res), req.query.place) : await partyPlaceNow(d, worldOf(res));
+    if (!place) throw fail(400, 'place is needed (the party is not in a town the living world knows)');
+    return { place, ...(await sidecar(d, 'GET', `/w/${row.life_id}/plots/here?place=${q(place)}`)) };
+  }));
+  r.post('/plots/:op', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const op = String(req.params.op);
+    if (!['add', 'lead', 'find', 'expose', 'drop'].includes(op)) throw fail(404, `No plot step "${op}"`);
+    const b = { ...(req.body ?? {}) };
+    const w = worldOf(res);
+    if (op === 'add') {
+      b.leader = await personId(d, row, b.leader);
+      b.members = await Promise.all((Array.isArray(b.members) ? b.members : []).slice(0, 20).map((m) => personId(d, row, m)));
+      const g = { ...(b.goal ?? {}) };
+      if (!g.kind && b.kind) { g.kind = b.kind; g.target = b.target; }
+      g.target = ['kill', 'turn'].includes(g.kind) ? await personId(d, row, g.target) : await placeOf(d, w, g.target);
+      b.goal = g;
+      b.leads = (Array.isArray(b.leads) ? b.leads : []).slice(0, 20);
+    }
+    if (op === 'lead') {
+      if (b.points_to) b.points_to = await personId(d, row, b.points_to);
+      if (b.place) b.place = await placeOf(d, w, b.place);
+    }
+    if (op === 'find' && !b.by) b.by = `party:${d.env.ALX_AUTO_LIFE_PARTY || 'main'}`;
+    const out = await sidecar(d, 'POST', `/w/${row.life_id}/plots/${op}`, b);
+    gmNote(d, w, `Auto-Life conspiracies: ${op === 'add' ? out.note : op === 'lead' ? `a lead for ${b.plot}: "${String(b.text ?? '').slice(0, 80)}"` : op === 'find' ? `the party found a lead (exposure ${Math.round((out.exposure ?? 0) * 100)}%${out.exposed ? ': the plot is exposed' : ''})` : op === 'expose' ? `${b.plot} is exposed` : `${b.plot} dropped`}`);
+    if (op === 'find' || op === 'expose') try { d.hub.emit(w, 'mods-news', { mod: ID }, () => true); } catch { /* a ping never breaks anything */ }
     return out;
   }));
 
@@ -714,6 +761,12 @@ export default {
       props: { op: { type: 'string', enum: ['view', 'show', 'hide'] }, ids: { type: 'array', items: { type: 'number' } }, all: { type: 'boolean' } }, required: ['op'],
       call: (a) => (a.op === 'view' ? { method: 'GET', path: path('news/review') }
         : { method: 'POST', path: path('news/review'), body: { state: a.op === 'hide' ? 'hidden' : 'shown', ids: a.ids ?? [], all: a.all === true } }) },
+    { name: 'auto_life_plots', description: "Conspiracies with leads: hidden plots in the living world that grow, recruit and strike on their own, and the traces (leads) the party can find. op view: every plot (leader, goal, members, progress, exposure, leads with ids; for a player, only the leads the party found). op here { place? }: leads waiting where the party is. op add { name, leader, kind kill|take|rebel|turn|steal, target (a person for kill/turn, else a town), members, days, secret }. op lead { plot, text, points_to, place, how witness|rumour|document|watch }. op find { plot, lead }: the party found it at the table (raises exposure). op expose { plot, why } | drop { plot }. Only what the GM asked for or what really happened at the table; never invent a plot.", write: true, gmOnly: true,
+      props: { op: { type: 'string', enum: ['view', 'here', 'add', 'lead', 'find', 'expose', 'drop'] }, plot: { type: 'string' }, lead: { type: 'string' }, name: { type: 'string' }, leader: { type: 'string' }, kind: { type: 'string', enum: ['kill', 'take', 'rebel', 'turn', 'steal'] }, target: { type: 'string' }, members: { type: 'array', items: { type: 'string' } }, days: { type: 'number' }, secret: { type: 'string' }, text: { type: 'string' }, points_to: { type: 'string' }, place: { type: 'string' }, how: { type: 'string', enum: ['witness', 'rumour', 'document', 'watch'] }, why: { type: 'string' } },
+      required: ['op'],
+      call: (a) => (a.op === 'view' ? { method: 'GET', path: path('plots') }
+        : a.op === 'here' ? { method: 'GET', path: path(`plots/here${a.place ? `?place=${encodeURIComponent(a.place)}` : ''}`) }
+          : { method: 'POST', path: path(`plots/${a.op}`), body: a.op === 'add' ? { name: a.name, leader: a.leader, goal: { kind: a.kind, target: a.target }, members: a.members ?? [], days: a.days, secret: a.secret } : a }) },
     { name: 'auto_life_status', description: "The living world's date, its kit features and whether it is in step with the world clock.", gmOnly: true, props: {},
       call: () => ({ method: 'GET', path: path('status') }) },
     { name: 'auto_life_arcs', description: 'Every arc, plot and quest in the living world and how it stands (on track, wobbling, rerouted, turned, done).', gmOnly: true, props: {},

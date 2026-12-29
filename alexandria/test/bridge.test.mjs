@@ -178,7 +178,7 @@ test('a sidecar that is down is a clear 502, not a crash', async () => {
 
 test('the MCP tools call the mod routes', () => {
   const names = mod.mcpTools.map((t) => t.name);
-  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
+  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
   const b = mod.mcpTools.find((t) => t.name === 'auto_life_builder');
   assert.ok(b.write && b.gmOnly);
   assert.deepEqual(b.call({ op: 'view' }), { method: 'GET', path: '/codemods/auto-life/builder' });
@@ -384,4 +384,45 @@ test("minds: Minerva reads an NPC and records the party swaying them", async () 
   assert.equal(b.statusCode, 200, 'a bribe needs only coins');
   d.db.prepare('INSERT INTO codemod_plugins (world_id, mod, plugin, enabled) VALUES (?, ?, ?, 0)').run('wm', 'auto-life', 'minds');
   assert.equal((await r.call('GET', '/mind', { world: 'wm', query: { person: 'reeve' } })).statusCode, 409, 'off with its plugin');
+});
+
+test('conspiracies: the GM starts a plot by names, the party finds leads, players see only their ledger', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wp');
+  assert.equal((await r.call('POST', '/link', { world: 'wp', body: { world: 'vale', seed: 4 } })).statusCode, 200);
+  assert.equal((await r.call('POST', '/plots/add', { world: 'wp', role: 'player', body: {} })).statusCode, 403, 'players cannot start plots');
+  const add = await r.call('POST', '/plots/add', { world: 'wp', body: { name: 'The Mill Oath', leader: 'Reeve', members: ['captain'], goal: { kind: 'take', target: 'MILLBROOK' }, days: 90, secret: 'for his son' } });
+  assert.equal(add.statusCode, 200, JSON.stringify(add.body));
+  const plot = add.body.plot;
+  assert.equal((await r.call('POST', '/plots/add', { world: 'wp', body: { leader: 'reeve', goal: { kind: 'take', target: 'Atlantis' } } })).statusCode, 400, 'an unknown town is refused');
+  const gm = (await r.call('GET', '/plots', { world: 'wp' })).body.plots;
+  assert.equal(gm[0].goal.target_id, 'millbrook');
+  assert.equal(gm[0].secret, 'for his son');
+  const lead = await r.call('POST', '/plots/lead', { world: 'wp', body: { plot, text: 'A sealed letter in the mill', place: 'Millbrook', how: 'document', points_to: 'reeve' } });
+  assert.equal(lead.statusCode, 200, JSON.stringify(lead.body));
+  assert.equal((await r.call('GET', '/plots', { world: 'wp', role: 'player' })).body.plots.length, 0, 'players see nothing before a lead is found');
+  // The party arrives in Millbrook: the GM hears which leads wait there.
+  plugin(d, 'wp', 'arrivals', true);
+  d.db.prepare("INSERT INTO shop_towns (id, world_id, name) VALUES ('tp', 'wp', 'Millbrook')").run();
+  d.db.prepare("INSERT OR REPLACE INTO shop_here (world_id, town_id) VALUES ('wp', 'tp')").run();
+  const arr = await mod.__arrived(d, 'wp', { id: 'tp', name: 'Millbrook' });
+  assert.ok(arr.leads.some((l) => l.lead === lead.body.lead.id), JSON.stringify(arr.leads));
+  assert.ok(d.notes.some((n) => /leads in Millbrook/.test(n.data.text)));
+  const here = (await r.call('GET', '/plots/here', { world: 'wp' })).body;
+  assert.equal(here.place, 'millbrook');
+  const found = await r.call('POST', '/plots/find', { world: 'wp', body: { plot, lead: lead.body.lead.id } });
+  assert.equal(found.statusCode, 200, JSON.stringify(found.body));
+  assert.ok(found.body.exposure > 0.4);
+  const led = (await r.call('GET', '/plots', { world: 'wp', role: 'player' })).body.plots;
+  assert.equal(led.length, 1);
+  assert.equal(led[0].leads.length, 1);
+  assert.ok(!('secret' in led[0]) && !('members' in led[0]) && !('points_to' in led[0].leads[0]), 'players never see who is behind it');
+  plugin(d, 'wp', 'plots', false);
+  assert.equal((await r.call('GET', '/plots', { world: 'wp', role: 'player' })).statusCode, 409, 'off: players get no ledger');
+  assert.equal((await r.call('POST', '/plots/expose', { world: 'wp', body: { plot } })).statusCode, 200, 'the GM still can');
+  assert.equal((await r.call('POST', '/plots/nope', { world: 'wp' })).statusCode, 404);
+  const t = mod.mcpTools.find((x) => x.name === 'auto_life_plots');
+  assert.ok(t.write && t.gmOnly);
+  assert.deepEqual(t.call({ op: 'add', leader: 'reeve', kind: 'kill', target: 'king' }).body.goal, { kind: 'kill', target: 'king' });
 });

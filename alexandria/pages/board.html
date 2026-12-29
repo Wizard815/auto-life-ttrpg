@@ -17,6 +17,7 @@
 <section><h2>The date</h2><div id="date" class="muted">…</div></section>
 <section id="here-box" hidden><h2>Where you are</h2><div id="here"></div></section>
 <section id="news-box"><h2>What you have heard</h2><div id="news" class="muted">…</div><p class="small muted">Rumours travel and change on the way. Not all of it is true.</p></section>
+<section id="leads-box" hidden><h2>Your leads</h2><div id="leads"></div><p class="small muted">What the party has found that hints at a plot. Piece it together.</p></section>
 <section id="jobs-box"><h2>The job board here</h2><div id="jobs" class="muted">…</div></section>
 <script>
 const MOD = 'auto-life';
@@ -35,7 +36,7 @@ window.addEventListener('message', (e) => {
   if (m.type === 'alx:hello') applyTheme(m.theme);
   if (m.type === 'alx:hello' || m.type === 'alx:event') load();
 });
-parent.postMessage({ type: 'alx:listen', types: ['clock', 'shop-here'] }, '*');
+parent.postMessage({ type: 'alx:listen', types: ['clock', 'shop-here', 'mods-news'] }, '*');
 const call = (method, p) => new Promise((ok, no) => { const id = ++seq; waiting.set(id, { ok, no }); parent.postMessage({ type: 'alx:call', id, method, path: `/codemods/${MOD}/${p}` }, '*'); });
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = (id) => document.getElementById(id);
@@ -58,6 +59,9 @@ async function load() {
   const got = await call('GET', 'news?limit=20').catch((e) => { $('news-box').hidden = /off in this world/.test(e.message); return { events: [] }; });
   const n = got.events || [];
   $('news').innerHTML = n.length ? `<ul>${n.map((e) => `<li>${esc(e.text)}</li>`).join('')}</ul>` : esc(got.note || 'No news has reached you here yet.');
+  const pl = await call('GET', 'plots').catch(() => ({ plots: [] }));
+  $('leads-box').hidden = !(pl.plots || []).length;
+  $('leads').innerHTML = (pl.plots || []).map((p) => `<p><strong>${esc(p.label)}</strong>${p.exposed ? ' <span class="small muted">(exposed)</span>' : ''}</p><ul>${p.leads.map((l) => `<li>${esc(l.text)} <span class="small muted">(${esc(l.place)}, ${esc(l.how)})</span></li>`).join('')}</ul>`).join('');
   const j = await call('GET', 'jobs').catch((e) => { $('jobs-box').hidden = /off in this world/.test(e.message); return { jobs: [] }; });
   $('jobs').innerHTML = j.jobs.length ? `<ul>${j.jobs.map((x) => `<li>${esc(x.kind.replace(/_/g, ' '))}: ${esc(x.target_name || x.target)} · reward ${x.reward}</li>`).join('')}</ul>` : esc(j.note || 'Nothing posted here.');
   fit();

@@ -32,6 +32,7 @@ The tab shows a switch for each part, per world:
 | --- | --- |
 | News and rumours | Players hear what reached them, as it is told. Off: only the GM sees the news. |
 | News you approve | Off by default. On: players hear living-world news only after the GM shows it, from "News waiting for you" on the Living world tab (show or hide each, or show all) or by asking Minerva (`auto_life_news_review`). Hidden news stays away until the GM puts it back to waiting. A new world starts with nothing shown. |
+| Conspiracies and leads | Start a hidden plot on the Director page (or ask Minerva, `auto_life_plots`): a leader, a goal (kill someone, take or raise a town, turn someone, rob a treasury) and about how many days. It grows on its own, draws in greedy, ambitious or disloyal people near its members, and each one leaves a lead in a town. When the party arrives somewhere, you get the leads they could find there; mark one found and it goes in the players' leads ledger (Board), under "an unknown plot" until enough is known. Enough found leads expose it; if not, on its day it strikes through the Director, so protected people stay protected. Players never see who is behind a plot until it is exposed. |
 | Since you were here | When the party arrives in a matched town, the GM gets what happened there since their last visit. |
 | Living markets | Shop prices in matched towns follow the sim's market there, on top of the GM's own town level. It is the town against the rest of the world (a siege or a bad harvest shows, the sim's overall drift does not), held to -30%..+60%. |
 | Job board | The jobs the sim's towns post, for the GM and players (`auto_life_jobs` for the assistants). |
@@ -104,7 +105,8 @@ Money, goods and factions are not read from the export yet: towns get plain stan
 - **GM:** everything: `status`, `news`, `digest`, `arcs`, and can record deeds (`push`, `complete`, `learn`).
 - **Players:** the date, and `news` / `digest` filtered by the sim: only events whose `vis` lets their party
   (`ALX_AUTO_LIFE_PARTY`, default `main`) or their own account know them. Secret plots stay GM-only until a party
-  learns of them. With **News you approve** on, only what the GM showed (`GET/POST news/review`).
+  learns of them. With **News you approve** on, only what the GM showed (`GET/POST news/review`). From
+  `plots`, only the leads their party found (the GM gets every plot, `plots/here` and `POST plots/add|lead|find|expose|drop`).
 - **Minerva and players' assistants** get MCP tools (`auto_life_news`, `auto_life_digest`, and for the GM
   `auto_life_status`, `auto_life_arcs`, `auto_life_push`). They read what the sim did; they never make world state up.
 
