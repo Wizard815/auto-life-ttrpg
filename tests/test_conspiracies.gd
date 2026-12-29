@@ -84,6 +84,15 @@ func _init() -> void:
 	sv.worlds.erase("p1")
 	var again: Array = sv.handle("GET", "/w/p1/plots", { "who": "gm" }, {})[1].plots
 	check(again.size() == n and again.any(func(x): return x.id == pid3 and x.state == "exposed"), "plots come back after a reload")
+	# A world made before conspiracies existed gets them when it loads.
+	var d: Dictionary = bytes_to_var(FileAccess.get_file_as_bytes(sv._dir("p1").path_join("world.bin")))
+	d.erase("conspiracies")
+	var fb := FileAccess.open(sv._dir("p1").path_join("world.bin"), FileAccess.WRITE)
+	fb.store_buffer(var_to_bytes(d))
+	fb.close()
+	sv.worlds.erase("p1")
+	check(sv.handle("GET", "/w/p1/plots", { "who": "gm" }, {})[0] == 200, "an older world gets conspiracies when it loads")
+	check(sv.handle("POST", "/w/p1/plots/add", {}, { "leader": "jarl", "goal": { "kind": "rebel", "target": "millbrook" } })[0] == 200, "and can start one")
 	# Same seed, same story.
 	var a := _run(7)
 	var b := _run(7)

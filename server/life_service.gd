@@ -507,6 +507,11 @@ func _create(id: String, body: Dictionary) -> Array:
 
 
 func _make(d: Dictionary) -> LifeWorld:
+	# A table world made before conspiracies existed gets them (and the GM's hand they strike with), quiet until used.
+	if d.has("arcs") and not d.has("conspiracies"):
+		d.conspiracies = []
+		if not d.has("director"):
+			d.director = {}
 	var w := LifeWorld.new(d)
 	w.set_meta("kit", LifeKit.attach(w))
 	return w
