@@ -91,5 +91,17 @@ func _init() -> void:
 	sv.sweep()
 	check(sv.worlds.is_empty() and sv.handle("GET", "/health", {}, {})[1].loaded == 0, "idle worlds leave memory")
 	check(LifeService.may_know({ "vis": ["gm", "party:main"] }, ["main"]) and not LifeService.may_know({ "vis": ["gm"] }, ["main"]) and LifeService.may_know({}, []), "may_know: parties, the GM, and events everyone may know")
+	# What leaves the sidecar: no stand-in marker, place names, and the small things can be left out.
+	check(LifeService._named({ "king": "PLACEHOLDER King" }, "PLACEHOLDER a roof falls on king") == "a roof falls on King", "the engine's PLACEHOLDER marker never shows")
+	sv.handle("POST", "/w/s9/create", {}, { "world": "continent", "seed": 2 })   # the continent gives events a salience
+	sv.handle("POST", "/w/s9/advance", {}, { "days": 20 })
+	var every: Array = sv.handle("GET", "/w/s9/events", { "who": "gm", "limit": "500" }, {})[1].events
+	var big: Array = sv.handle("GET", "/w/s9/events", { "who": "gm", "limit": "500", "min_salience": "0.5" }, {})[1].events
+	check(big.size() < every.size() and big.all(func(e): return float(e.get("salience", 1.0)) >= 0.5), "min_salience leaves out the small things (%d of %d kept)" % [big.size(), every.size()])
+	var places: Array = sv.handle("GET", "/w/s9/places", {}, {})[1].places
+	check(places.all(func(p): return str(p.name) != "" and str(p.name)[0] == str(p.name)[0].to_upper()), "places have names, not ids (%s)" % places[0].name)
+	var rv: Dictionary = sv.handle("GET", "/w/s9/realms", {}, {})[1]
+	check(rv.sides.size() > 3 and rv.sides[0].towns.size() > 0 and str(rv.sides[0].lord) != "", "realms: the sides with their lords and towns (%s)" % [rv.sides[0].name])
+	check(rv.chronicle is Array and rv.stories is Array, "realms: the chronicle and the stories")
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)

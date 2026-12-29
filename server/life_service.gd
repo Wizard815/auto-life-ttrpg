@@ -158,6 +158,39 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			if arcs != null:
 				out.arcs = arcs.arcs()
 			return [200, out]
+		["GET", "realms"]:
+			# The GM's view of the world at a glance: every side (its lord, towns, wars, laws, lairs, relics), the
+			# chronicle of big events, the stories people tell, and the risings.
+			var nm := _names(w)
+			var sides := []
+			for f: String in w.s.factions:
+				var towns: Array = w.factions.settlements_of(f)
+				var lairs := 0
+				for place: String in w.s.lairs:
+					if str(w.s.lairs[place].get("faction", "")) == f:
+						lairs += 1
+				var people := w.agents.of_faction(f).size()
+				if towns.is_empty() and lairs == 0 and people == 0:
+					continue
+				var lord := w.agents.lord_of(f)
+				sides.append({ "id": f, "name": _name_of(nm, f), "kind": w.factions.kind(f), "lord": _name_of(nm, lord) if lord != "" else "",
+					"lord_id": lord, "towns": towns.map(func(t): return _name_of(nm, t)), "lairs": lairs, "people": people,
+					"at_war_with": w.factions.enemies_of(f).map(func(x): return _name_of(nm, x)), "might": snappedf(w.factions.might(f), 0.01),
+					"laws": w.laws.laws_of(f).map(func(l): return str(w.data.get("laws", {}).get(l, {}).get("name", str(l).replace("_", " ")))),
+					"relics": w.relics.held_by(f) })
+			sides.sort_custom(func(a, b): return a.towns.size() > b.towns.size() or (a.towns.size() == b.towns.size() and a.people > b.people))
+			var chron: Array = w.s.get("chronicle", [])
+			var limit := clampi(int(query.get("limit", 30)), 1, 300)
+			var stories: Array = w.stories.top(10).map(func(x): return { "kind": x.kind, "name": _named(nm, str(x.get("name", ""))), "about": _name_of(nm, str(x.get("agent", ""))), "score": snappedf(float(x.get("score", 0)), 0.1), "lines": x.get("lines", []).map(func(l): return _named(nm, str(l))) })
+			var risings := []
+			for r in w.data.get("risings", []):
+				if r is Dictionary:
+					var rs := w.risings.state(str(r.get("id", "")))
+					if not rs.is_empty():
+						risings.append({ "id": r.id, "side": _name_of(nm, str(r.get("faction", ""))), "state": rs.duplicate() })
+			return [200, { "day": w.day(), "date": w.date_string(), "sides": sides,
+				"chronicle": chron.slice(maxi(0, chron.size() - limit)).map(func(c): return { "date": c.date, "day": c.day, "text": _named(nm, str(c.text)), "place": _name_of(nm, str(c.get("place", ""))) }),
+				"stories": stories, "risings": risings }]
 		["POST", "advance"]:
 			var days := clampi(int(body.get("days", 1)), 0, MAX_DAYS)
 			var before := int(w.s.next_event)
@@ -168,6 +201,7 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			var who := _who(query.get("who", ""))
 			var since := int(query.get("since_day", 0))
 			var limit := clampi(int(query.get("limit", 50)), 1, 500)
+			var min_salience := float(query.get("min_salience", 0))   # leave out the small things (0..1)
 			# A player hears news where they are: only what has travelled to that place (gossip or travel time), plus
 			# what was told to them. No place given for a player: only what was told to them. place "*": whatever they could
 			# hear anywhere (not secret from them), for the GM's "news you approve" list.
@@ -179,6 +213,8 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 				var e: Dictionary = w.s.events[i]
 				if int(e.day) < since:
 					break
+				if float(e.get("salience", 1.0)) < min_salience:
+					continue
 				if may_hear(w, e, who, here):
 					out.append(_public(e, w))
 					if out.size() >= limit:
@@ -200,7 +236,7 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			var out := []
 			for p in w.data.get("places", []):
 				if p is Dictionary and p.has("id"):
-					out.append({ "id": p.id, "name": str(p.get("name", p.id)), "kind": str(p.get("kind", "")), "region": str(p.get("region", "")),
+					out.append({ "id": p.id, "name": str(p.get("name", str(p.id).replace("_", " ").capitalize())).replace("PLACEHOLDER ", ""), "kind": str(p.get("kind", "")), "region": str(p.get("region", "")),
 						"market": w.economy.has_market(p.id) })
 			return [200, { "places": out }]
 		["GET", "market"]:
@@ -366,6 +402,8 @@ func _causes(w: LifeWorld, method: String, op: String, body: Dictionary) -> Arra
 			return [200, v]
 		["POST", "add"]:
 			var r := c.add(body)
+			if r.ok:
+				r.note = _named(nm, r.note)
 			return [200 if r.ok else 400, r if r.ok else { "error": r.note }]
 		["POST", "spark"]:
 			return [200, { "ok": true }] if c.spark(str(body.get("cause", "")), str(body.get("place", "")), clampf(float(body.get("heat", 5)), 0.0, 100.0)) else [400, { "error": "a cause id and a town are needed" }]
@@ -411,6 +449,8 @@ func _plots(w: LifeWorld, method: String, op: String, query: Dictionary, body: D
 			return [200, { "leads": here }]
 		["POST", "add"]:
 			var r := c.add(body)
+			if r.ok:
+				r.note = _named(nm, r.note)
 			return [200 if r.ok else 400, r if r.ok else { "error": r.note }]
 		["POST", "lead"]:
 			var l := c.lead(str(body.get("plot", "")), body)
@@ -446,7 +486,7 @@ func _director(w: LifeWorld, method: String, op: String, query: Dictionary, body
 					continue
 				if str(a.get("name", "")) == "" or (a.get("role", "") == "commoner" and float(a.get("fame", 0)) < 1.0 and not query.has("all")):
 					continue
-				people.append({ "id": id, "name": a.name, "role": a.role, "faction": a.faction, "at": str(a.get("at", "")), "at_name": _name_of(nm, str(a.get("at", ""))) })
+				people.append({ "id": id, "name": str(a.name).replace("PLACEHOLDER ", ""), "role": a.role, "faction": a.faction, "at": str(a.get("at", "")), "at_name": _name_of(nm, str(a.get("at", ""))) })
 			people.sort_custom(func(x, y): return x.name < y.name)
 			var factions := []
 			for f: String in w.s.factions:
@@ -706,7 +746,8 @@ static func _named(names: Dictionary, text: String) -> String:
 		var t := m.get_string()
 		out += str(names[t]) if names.has(t) else (t.replace("_", " ") if "_" in t else t)
 		at = m.get_end()
-	return out + text.substr(at)
+	# The engine marks stand-in prose and names "PLACEHOLDER " (text still to be written): never show the marker.
+	return (out + text.substr(at)).replace("PLACEHOLDER ", "")
 
 
 func _kit_version() -> String:

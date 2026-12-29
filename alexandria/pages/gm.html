@@ -26,6 +26,7 @@
 <section id="link-box"><h2>Living world</h2><div id="link">Loading…</div></section>
 <section id="arch-box" hidden><h2>The Architect</h2><p class="small muted">A model looks at the world every few days and steers it with your story notes, only through the Director. Small nudges happen at once in Half mode; big moves wait for you here.</p><div id="arch"></div></section>
 <section id="feel-box" hidden><h2>Feel sliders</h2><p class="small muted">Each slider moves many of the world's rules at once. 1 is the world as it was built.</p><div id="feel"></div></section>
+<section id="realm-box" hidden><h2>The world at a glance</h2><div id="realms"></div></section>
 <section id="feat-box" hidden><h2>What the world runs</h2><div id="features"></div></section>
 <section id="arcs-box" hidden><h2>Arcs, plots and quests</h2><div id="arcs"></div></section>
 <section id="towns-box" hidden><h2>Towns and places</h2><p class="small muted">Match your towns to the living world's places. Matched towns get living prices, a job board and "since you were here".</p><div id="towns"></div></section>
@@ -71,7 +72,7 @@ async function load() {
       <label class="small">Seed <input id="seed" type="number" value="1" style="width:6em"></label><button id="go">Start the living world</button></div>
       <p class="small muted">It starts at today's world date and lives every day the clock passes from now on.</p>`;
     el('go').onclick = () => act(() => call('POST', 'link', { world: el('w').value, seed: Number(el('seed').value) || 1 }));
-    ['arch-box', 'feel-box', 'feat-box', 'arcs-box', 'towns-box', 'jobs-box', 'review-box', 'news-box'].forEach((x) => show(x, false));
+    ['arch-box', 'feel-box', 'realm-box', 'feat-box', 'arcs-box', 'towns-box', 'jobs-box', 'review-box', 'news-box'].forEach((x) => show(x, false));
     return fit();
   }
   const behind = Math.floor((st.clockMinutes - st.syncedMinutes) / 1440);
@@ -85,7 +86,7 @@ async function load() {
   el('unlink').onclick = () => act(() => call('POST', 'unlink', {}));
   show('feat-box', true);
   el('features').innerHTML = `<ul>${(st.report || []).map((f) => `<li><span class="tag">${esc(f.state)}</span> <strong>${esc(f.label || f.feature)}</strong>${f.state === 'off' && f.missing?.length ? ` <span class="small muted">needs ${esc(f.missing.join(', '))}</span>` : ''}${f.state === 'partly on' && f.without?.length ? ` <span class="small muted">works without ${esc(f.without.join(', '))}</span>` : ''}</li>`).join('')}</ul>`;
-  await Promise.all([feel(), architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), review(), news()]);
+  await Promise.all([feel(), realms(), architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), review(), news()]);
   fit();
 }
 
@@ -96,6 +97,16 @@ function moveText(m) {
   if (m.op === 'beat') return `Story beat in ${b.in_days ?? '?'} days: ${b.text}`;
   const parts = Object.entries(a).map(([k, v]) => `${k} ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(', ');
   return `${b.kind}: ${parts}`;
+}
+async function realms() {
+  const v = await call('GET', 'realms?limit=12').catch(() => null);
+  if (!v) return show('realm-box', false);
+  show('realm-box', true);
+  const big = v.sides.filter((x) => x.towns.length || x.lairs);
+  el('realms').innerHTML = `<details open><summary class="small">Sides (${big.length})</summary><table class="small"><tr><th>Side</th><th>Lord</th><th>Towns</th><th>At war with</th><th>Laws</th></tr>${big.slice(0, 20).map((x) => `<tr><td><strong>${esc(x.name)}</strong> <span class="muted">${esc(x.kind)}</span>${x.lairs ? ` <span class="muted">· ${x.lairs} lair${x.lairs === 1 ? '' : 's'}</span>` : ''}</td><td>${esc(x.lord || '—')}</td><td>${x.towns.length ? esc(x.towns.slice(0, 4).join(', ')) + (x.towns.length > 4 ? ` +${x.towns.length - 4}` : '') : '—'}</td><td>${esc(x.at_war_with.join(', ') || '—')}</td><td>${esc(x.laws.join(', ') || '—')}</td></tr>`).join('')}</table></details>
+    <details><summary class="small">Chronicle (big events)</summary>${v.chronicle.length ? `<ul class="small">${v.chronicle.slice().reverse().map((c) => `<li><span class="muted">${esc(c.date)}</span> ${esc(c.text)}</li>`).join('')}</ul>` : '<p class="small muted">Nothing big yet.</p>'}</details>
+    <details><summary class="small">Stories people tell</summary>${v.stories.length ? `<ul class="small">${v.stories.map((x) => `<li><strong>${esc(x.about || x.name)}</strong> <span class="muted">(${esc(x.kind.replace(/_/g, ' '))})</span>${x.lines?.length ? `: ${esc(x.lines.slice(-1)[0])}` : ''}</li>`).join('')}</ul>` : '<p class="small muted">No stories yet.</p>'}</details>`;
+  el('realms').querySelectorAll('details').forEach((x) => { x.ontoggle = fit; });
 }
 async function feel() {
   if (plugins.feel === false) return show('feel-box', false);
@@ -210,10 +221,13 @@ async function review() {
   document.querySelectorAll('.rv-un').forEach((b) => { b.onclick = () => act(() => call('POST', 'news/review', { state: 'waiting', ids: [Number(b.dataset.id)] })); });
 }
 
+let allNews = false;
 async function news() {
   show('news-box', true);
-  const n = (await call('GET', 'news?limit=15').catch(() => ({ events: [] }))).events || [];
-  el('news').innerHTML = n.length ? `<ul>${n.map((e) => `<li><span class="small muted">day ${e.day}</span> ${esc(e.text)}${typeof e.because === 'string' && e.because ? ` <span class="small muted">because ${esc(e.because)}</span>` : ''}</li>`).join('')}</ul>` : '<p class="small muted">Nothing yet.</p>';
+  // A big world makes hundreds of small things a month (a roof falls in, a birth): by default only what matters.
+  const n = (await call('GET', `news?limit=15${allNews ? '' : '&min=0.35'}`).catch(() => ({ events: [] }))).events || [];
+  el('news').innerHTML = `<label class="small"><input id="all-news" type="checkbox"${allNews ? ' checked' : ''}> show the small things too</label>` + (n.length ? `<ul>${n.map((e) => `<li><span class="small muted">day ${e.day}</span> ${esc(e.text)}${typeof e.because === 'string' && e.because ? ` <span class="small muted">because ${esc(e.because)}</span>` : ''}</li>`).join('')}</ul>` : '<p class="small muted">Nothing yet.</p>');
+  el('all-news').onchange = () => { allNews = el('all-news').checked; news().then(fit); };
 }
 fit();
 </script>
