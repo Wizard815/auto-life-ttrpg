@@ -95,6 +95,32 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 		if method == "POST" and out[0] == 200:
 			_save(parts[1], dw)
 		return out
+	if parts.size() == 3 and parts[0] == "w" and parts[2] == "macros":
+		if not _ok_id(parts[1]):
+			return [400, { "error": "a world id is letters, digits, - and _" }]
+		var mw := _world(parts[1])
+		if mw == null:
+			return [404, { "error": "no world '%s' yet: create it first" % parts[1] }]
+		var m := mw.module("macros") as LifeMacros
+		if m == null:
+			return [409, { "error": "this world has no feel sliders (data 'macros')" }]
+		if method == "POST":
+			var vals = body.get("values", {})
+			if not vals is Dictionary or vals.is_empty():
+				return [400, { "error": "values { slider: number } are needed" }]
+			m.set_values(vals)
+			_save(parts[1], mw)
+		return [200, { "sliders": m.view() }]
+	if parts.size() >= 3 and parts.size() <= 4 and parts[0] == "w" and parts[2] == "causes":
+		if not _ok_id(parts[1]):
+			return [400, { "error": "a world id is letters, digits, - and _" }]
+		var cw := _world(parts[1])
+		if cw == null:
+			return [404, { "error": "no world '%s' yet: create it first" % parts[1] }]
+		var cout := _causes(cw, method, parts[3] if parts.size() == 4 else "", body)
+		if method == "POST" and cout[0] == 200:
+			_save(parts[1], cw)
+		return cout
 	if parts.size() >= 3 and parts.size() <= 4 and parts[0] == "w" and parts[2] == "plots":
 		if not _ok_id(parts[1]):
 			return [400, { "error": "a world id is letters, digits, - and _" }]
@@ -317,6 +343,37 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 	return [404, { "error": "no such request" }]
 
 
+## Feel sliders (LifeMacros): GET /w/<id>/macros (each slider, its value and the rules it moves), POST
+## /w/<id>/macros { values { id: number } }.
+
+## Causes and groups (LifeCauses).
+##   GET  /w/<id>/causes               every cause, where it is hot, and every group
+##   POST /w/<id>/causes/add           { id?, want, against, fed_by { kind: heat }, draws { traits, roles }, forms, min_members,
+##                                     members_below, spark, places, name }
+##   POST /w/<id>/causes/spark         { cause, place, heat }     the GM lights it in a town
+##   POST /w/<id>/causes/disband       { group, why }
+func _causes(w: LifeWorld, method: String, op: String, body: Dictionary) -> Array:
+	var c := w.module("causes") as LifeCauses
+	if c == null:
+		return [409, { "error": "this world has no causes (data 'causes')" }]
+	var nm := _names(w)
+	match [method, op]:
+		["GET", ""]:
+			var v := c.view(func(x): return _name_of(nm, str(x)))
+			for g: Dictionary in v.groups:
+				g.name = _named(nm, g.name)
+				g.note = _named(nm, g.note)
+			return [200, v]
+		["POST", "add"]:
+			var r := c.add(body)
+			return [200 if r.ok else 400, r if r.ok else { "error": r.note }]
+		["POST", "spark"]:
+			return [200, { "ok": true }] if c.spark(str(body.get("cause", "")), str(body.get("place", "")), clampf(float(body.get("heat", 5)), 0.0, 100.0)) else [400, { "error": "a cause id and a town are needed" }]
+		["POST", "disband"]:
+			return [200, { "ok": true }] if c.disband(str(body.get("group", "")), str(body.get("why", ""))) else [400, { "error": "no group still going by that id" }]
+	return [404, { "error": "no such request" }]
+
+
 ## Conspiracies with leads (LifeConspiracies).
 ##   GET  /w/<id>/plots?who=gm          every plot, its members, progress, exposure and all its leads
 ##   GET  /w/<id>/plots?who=<party>     the party's leads ledger: only the leads it found
@@ -487,13 +544,18 @@ func _create(id: String, body: Dictionary) -> Array:
 		return [400, { "error": "that world has no data" }]
 	if body.has("seed"):
 		d.seed = int(body.seed)
-	# Every table world has the GM's hand, room for the GM's story beats and for conspiracies (all quiet until used).
+	# Every table world has the GM's hand, room for the GM's story beats, conspiracies, causes and feel sliders at 1
+	# (all quiet until used).
 	if not d.has("director"):
 		d.director = {}
 	if not d.has("arcs"):
 		d.arcs = []
 	if not d.has("conspiracies"):
 		d.conspiracies = []
+	if not d.has("causes"):
+		d.causes = []
+	if not d.has("macros"):
+		d.macros = {}
 	DirAccess.make_dir_recursive_absolute(_dir(id))
 	# world.bin is the exact copy the world is rebuilt from (Godot's JSON reader is off in the last digit for about a
 	# third of decimals, so a world rebuilt from JSON would drift); world.json is there for people to read.
@@ -511,11 +573,16 @@ func _create(id: String, body: Dictionary) -> Array:
 
 
 func _make(d: Dictionary) -> LifeWorld:
-	# A table world made before conspiracies existed gets them (and the GM's hand they strike with), quiet until used.
+	# A table world made before conspiracies, causes and feel sliders existed gets them (and the GM's hand), quiet until
+	# used (every slider starts at 1: the rules as they were).
 	if d.has("arcs") and not d.has("conspiracies"):
 		d.conspiracies = []
 		if not d.has("director"):
 			d.director = {}
+	if d.has("arcs") and not d.has("causes"):
+		d.causes = []
+	if d.has("arcs") and not d.has("macros"):
+		d.macros = {}
 	var w := LifeWorld.new(d)
 	w.set_meta("kit", LifeKit.attach(w))
 	return w

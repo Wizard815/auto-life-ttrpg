@@ -3,6 +3,10 @@
 This repo is an Alexandria code mod as well as the kit: `codemod.json` at its root points Alexandria at
 `alexandria/index.mjs`. Nothing needs to go into Alexandria's own repo.
 
+> **Work in progress.** Everything here is on main so it can be built on, but the mod is not ready for a live table
+> yet: leave it off (or unapproved) in Alexandria for real games. Still to build: groups taking land and becoming
+> realms, the Magic feel slider, and the Architect reading plots and causes. See HANDOFF.md.
+
 ## Install
 
 1. Clone this repo as a folder in Alexandria's code mods folder (`ALX_CODE_MODS_DIR`; `/data/code-mods` in Docker,
@@ -33,6 +37,8 @@ The tab shows a switch for each part, per world:
 | News and rumours | Players hear what reached them, as it is told. Off: only the GM sees the news. |
 | News you approve | Off by default. On: players hear living-world news only after the GM shows it, from "News waiting for you" on the Living world tab (show or hide each, or show all) or by asking Minerva (`auto_life_news_review`). Hidden news stays away until the GM puts it back to waiting. A new world starts with nothing shown. |
 | Conspiracies and leads | Start a hidden plot on the Director page (or ask Minerva, `auto_life_plots`): a leader, a goal (kill someone, take or raise a town, turn someone, rob a treasury) and about how many days. It grows on its own, draws in greedy, ambitious or disloyal people near its members, and each one leaves a lead in a town. When the party arrives somewhere, you get the leads they could find there; mark one found and it goes in the players' leads ledger (Board), under "an unknown plot" until enough is known. Enough found leads expose it; if not, on its day it strikes through the Director, so protected people stay protected. Players never see who is behind a plot until it is exposed. |
+| Causes and groups | Add a cause on the Director page (or ask Minerva, `auto_life_causes`): what it wants (defend, protect, revenge, rebel, faith, profit...) and whom it is against. What happens in the world heats it in a town (raids feed "defend", a death or a lost town feeds "revenge"); you can also light it yourself. Where it burns, the people it fits (traits, role, grudges) band together under an ambitious leader: a militia stands guard at home (the town's guards grow), a warband goes after its target, a gang stirs unrest. Groups end when they win, fall below their line, or lose their leader with no one to step up. Players hear when a group forms. Optional: data `causes_rules { dominance: 0.4 }` sparks a league against any side that holds too much of the land. |
+| Feel sliders | On the Living world tab (or ask Minerva, `auto_life_feel`): Lives matter, War, Chaos, Gossip, Groups and Monsters. Each moves several of the world's rules at once (War 2 means armies march twice as often, with more defections and revolts); 1 is the world as built. A rule the world has its own setting slider for is left to that slider. |
 | Since you were here | When the party arrives in a matched town, the GM gets what happened there since their last visit. |
 | Living markets | Shop prices in matched towns follow the sim's market there, on top of the GM's own town level. It is the town against the rest of the world (a siege or a bad harvest shows, the sim's overall drift does not), held to -30%..+60%. |
 | Job board | The jobs the sim's towns post, for the GM and players (`auto_life_jobs` for the assistants). |

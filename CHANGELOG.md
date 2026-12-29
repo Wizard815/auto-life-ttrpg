@@ -2,7 +2,9 @@
 
 Versions are this repo's tags (`v0.6.0`); Alexandria's Admin → Code mods checks them for updates.
 
-## 0.7.0 (unreleased)
+## 0.7.0 (unreleased, work in progress)
+
+On main to build on; not ready for a live table yet.
 
 The living world gets an LLM architect, and Minerva can read and sway NPC minds (needs Alexandria with `d.ai` for
 code mods; stacked on the Director).
@@ -24,6 +26,16 @@ code mods; stacked on the Director).
   party arrives. Found leads raise exposure and go in the players' leads ledger (Board); at full exposure everyone
   hears and the target's side turns on the plotters, otherwise it strikes through the Director. Sidecar `plots`,
   Director page section, tool `auto_life_plots`.
+- **Causes and groups** (kit feature `causes`, `LifeCauses`; plugin `causes`): events heat a cause in a town; where it
+  burns, the people it fits form a group under an ambitious leader. Defend and protect groups stand guard (the
+  town's guards grow), revenge groups go after their target through the Director, rebel groups stir unrest; members
+  grow close and colder to their foe. Groups end won, lost or leaderless. Optional balance rule (`causes_rules
+  { dominance }`) sparks a league against a side that holds too much. Sidecar `causes`, Director page section, tool
+  `auto_life_causes`.
+- **Feel sliders** (kit feature `macros`, `LifeMacros`; plugin `feel`): Lives matter, War, Chaos, Gossip, Groups,
+  Monsters. Each scales several engine rules through its own settings (base x slider ^ power) and sets a knob of
+  its name; at 1 every rule is what it was. A world's own setting slider for a rule wins. Living world tab section,
+  sidecar `macros`, tool `auto_life_feel`.
 - **Fixes from a GM run inside Alexandria:** places can be named in any case or by the Alexandria town (`?place=Millbrook`),
   and a wrong one lists the places; the first visit to a town tells the GM what happened there before the party came;
   players' news no longer comes up empty right after a restart; linking or building a new world clears the old world's
