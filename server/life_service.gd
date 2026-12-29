@@ -335,18 +335,22 @@ func _plots(w: LifeWorld, method: String, op: String, query: Dictionary, body: D
 		["GET", ""]:
 			var gm := str(query.get("who", "gm")) == "gm"
 			var list := c.view(gm, name_of)
+			# What the sim wrote keeps ids, named here; what the GM wrote stays as they wrote it.
 			for p: Dictionary in list:
 				for k in ["name", "label", "note"]:
-					if p.get(k) is String:
+					if p.get(k) is String and not (k != "note" and p.get("own_name", false)):
 						p[k] = _named(nm, p[k])
 				for l: Dictionary in p.leads:
-					l.text = _named(nm, l.text)
+					if l.sim:
+						l.text = _named(nm, l.text)
 			return [200, { "plots": list, "goals": LifeConspiracies.GOALS if gm else [], "hows": LifeConspiracies.HOWS.keys() if gm else [] }]
 		["GET", "here"]:
 			var here := c.leads_at(str(query.get("place", "")))
 			for l: Dictionary in here:
-				l.text = _named(nm, l.text)
-				l.name = _named(nm, l.name)
+				if l.sim:
+					l.text = _named(nm, l.text)
+				if not l.own_name:
+					l.name = _named(nm, l.name)
 			return [200, { "leads": here }]
 		["POST", "add"]:
 			var r := c.add(body)

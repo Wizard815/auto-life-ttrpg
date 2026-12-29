@@ -83,7 +83,8 @@ func add(p: Dictionary) -> Dictionary:
 		var a := _alive(m)
 		if not a.is_empty() and a.id != leader.id and a.id != target and not members.any(func(x): return x.id == a.id):
 			members.append({ "id": a.id, "how": "sworn", "day": w.day() })
-	c.plots[id] = { "name": str(p.get("name", "the plot to %s" % _label(kind, target))), "leader": leader.id,
+	var given_name := str(p.get("name", "")).strip_edges()
+	c.plots[id] = { "name": given_name if given_name != "" else "the plot to %s" % _label(kind, target), "own_name": given_name != "", "leader": leader.id,
 		"goal": { "kind": kind, "target": target, "coins": float(g.get("coins", 200)) }, "members": members,
 		"progress": clampf(float(p.get("progress", 0.0)), 0.0, 0.99), "exposure": 0.0, "state": "plotting", "note": "",
 		"made": w.day(), "days": maxi(1, int(p.get("days", 120))), "recruit": bool(p.get("recruit", true)),
@@ -94,7 +95,7 @@ func add(p: Dictionary) -> Dictionary:
 			lead(id, l)
 	if leads.is_empty():
 		var home := str(leader.get("at", leader.get("home", "")))
-		lead(id, { "text": "Strangers come and go from %s's door at night" % _name(leader.id), "points_to": leader.id, "place": home, "how": "watch" })
+		lead(id, { "text": "Strangers come and go from %s's door at night" % _name(leader.id), "points_to": leader.id, "place": home, "how": "watch", "sim": true })
 	_event("conspiracy_formed", str(leader.get("at", "")), "%s begins to plot: %s" % [_name(leader.id), c.plots[id].name], { "plot": id, "agent": leader.id })
 	return { "ok": true, "plot": id, "note": "%s now plots to %s" % [_name(leader.id), _label(kind, target)] }
 
@@ -111,7 +112,7 @@ func lead(id: String, l: Dictionary) -> Dictionary:
 		var who := _alive(l.get("points_to", ""))
 		place = str(who.get("at", who.get("home", "")))
 	var one := { "id": "lead_%d" % s.conspiracies.lead_seq, "text": str(l.text).strip_edges(), "points_to": str(l.get("points_to", "")),
-		"place": place, "how": how if HOWS.has(how) else "rumour", "found": false, "by": "", "day": w.day() }
+		"place": place, "how": how if HOWS.has(how) else "rumour", "found": false, "by": "", "day": w.day(), "sim": bool(l.get("sim", false)) }
 	p.leads.append(one)
 	return one
 
@@ -249,7 +250,7 @@ func _recruit(id: String) -> void:
 		text = "%s looks frightened these days, and pays someone in secret" % _name(best.id)
 	p.members.append({ "id": best.id, "how": how, "day": w.day() })
 	p.exposure = clampf(float(p.exposure) + 0.03, 0.0, 0.95)
-	lead(id, { "text": text, "points_to": best.id, "place": str(best.get("at", "")), "how": kind })
+	lead(id, { "text": text, "points_to": best.id, "place": str(best.get("at", "")), "how": kind, "sim": true })
 	_event("conspiracy_recruit", str(best.get("at", "")), "%s is %s into %s" % [_name(best.id), how, p.name], { "plot": id, "agent": best.id })
 
 
@@ -308,10 +309,10 @@ func view(gm: bool, name_of: Callable) -> Array:
 		var p: Dictionary = s.conspiracies.plots[id]
 		var found: Array = p.leads.filter(func(l): return l.found)
 		var leads: Array = (p.leads if gm else found).map(func(l): return { "id": l.id, "text": l.text, "place": name_of.call(l.place),
-			"how": l.how, "found": l.found } if not gm else { "id": l.id, "text": l.text, "place": name_of.call(l.place), "place_id": l.place,
-			"how": l.how, "found": l.found, "points_to": name_of.call(l.points_to), "day": l.day })
+			"how": l.how, "found": l.found, "sim": l.get("sim", false) } if not gm else { "id": l.id, "text": l.text, "place": name_of.call(l.place), "place_id": l.place,
+			"how": l.how, "found": l.found, "points_to": name_of.call(l.points_to), "day": l.day, "sim": l.get("sim", false) })
 		if gm:
-			out.append({ "id": id, "name": p.name, "leader": name_of.call(p.leader), "leader_id": p.leader,
+			out.append({ "id": id, "name": p.name, "own_name": p.get("own_name", false), "leader": name_of.call(p.leader), "leader_id": p.leader,
 				"goal": { "kind": p.goal.kind, "target": name_of.call(p.goal.target), "target_id": p.goal.target },
 				"members": p.members.map(func(m): return { "id": m.id, "name": name_of.call(m.id), "how": m.how }),
 				"progress": snappedf(p.progress, 0.01), "exposure": snappedf(p.exposure, 0.01), "state": p.state, "note": p.note,
@@ -324,7 +325,7 @@ func view(gm: bool, name_of: Callable) -> Array:
 			label = "%s (led by %s)" % [p.name, name_of.call(p.leader)]
 		elif float(p.exposure) >= 0.5:
 			label = "a plot against %s" % name_of.call(p.goal.target)
-		out.append({ "id": id, "label": label, "exposed": p.state == "exposed", "leads": leads })
+		out.append({ "id": id, "label": label, "own_name": p.state == "exposed" and p.get("own_name", false), "exposed": p.state == "exposed", "leads": leads })
 	return out
 
 
@@ -337,7 +338,7 @@ func leads_at(place: String) -> Array:
 			continue
 		for l: Dictionary in p.leads:
 			if not l.found and l.place == place:
-				out.append({ "plot": id, "name": p.name, "lead": l.id, "text": l.text, "how": l.how })
+				out.append({ "plot": id, "name": p.name, "own_name": p.get("own_name", false), "lead": l.id, "text": l.text, "how": l.how, "sim": l.get("sim", false) })
 	return out
 
 

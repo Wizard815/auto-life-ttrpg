@@ -61,7 +61,7 @@ async function load() {
   $('news').innerHTML = n.length ? `<ul>${n.map((e) => `<li>${esc(e.text)}</li>`).join('')}</ul>` : esc(got.note || 'No news has reached you here yet.');
   const pl = await call('GET', 'plots').catch(() => ({ plots: [] }));
   $('leads-box').hidden = !(pl.plots || []).length;
-  $('leads').innerHTML = (pl.plots || []).map((p) => `<p><strong>${esc(p.label)}</strong>${p.exposed ? ' <span class="small muted">(exposed)</span>' : ''}</p><ul>${p.leads.map((l) => `<li>${esc(l.text)} <span class="small muted">(${esc(l.place)}, ${esc(l.how)})</span></li>`).join('')}</ul>`).join('');
+  $('leads').innerHTML = (pl.plots || []).map((p) => `<p><strong>${esc(p.label ?? p.name)}</strong>${p.exposed ? ' <span class="small muted">(exposed)</span>' : ''}</p><ul>${p.leads.map((l) => `<li>${esc(l.text)} <span class="small muted">(${esc(l.place)}, ${esc(l.how)})</span></li>`).join('')}</ul>`).join('');
   const j = await call('GET', 'jobs').catch((e) => { $('jobs-box').hidden = /off in this world/.test(e.message); return { jobs: [] }; });
   $('jobs').innerHTML = j.jobs.length ? `<ul>${j.jobs.map((x) => `<li>${esc(x.kind.replace(/_/g, ' '))}: ${esc(x.target_name || x.target)} · reward ${x.reward}</li>`).join('')}</ul>` : esc(j.note || 'Nothing posted here.');
   fit();

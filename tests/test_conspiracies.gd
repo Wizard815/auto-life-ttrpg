@@ -42,6 +42,9 @@ func _init() -> void:
 	var l: Dictionary = sv.handle("POST", "/w/p1/plots/lead", {}, { "plot": pid, "text": "A letter with the reeve's seal names the king's road", "points_to": "reeve", "how": "document" })[1].lead
 	check(l.place == "millbrook" and l.how == "document", "a lead goes where the person it points to is (%s)" % l.get("place"))
 	check(sv.handle("POST", "/w/p1/plots/lead", {}, { "plot": pid, "text": "" })[0] == 400, "a lead needs a text")
+	var gl: Array = sv.handle("GET", "/w/p1/plots", { "who": "gm" }, {})[1].plots[0].leads
+	check(gl.any(func(x): return x.text == "A letter with the reeve's seal names the king's road"), "the GM's own words stay as written")
+	check(gl.any(func(x): return x.sim and not str(x.text).contains("reeve'")), "the sim's lines say names, not ids (%s)" % gl[0].text)
 	var here: Array = sv.handle("GET", "/w/p1/plots/here", { "place": "millbrook" }, {})[1].leads
 	check(here.size() >= 1 and here.any(func(x): return x.lead == l.id), "the GM can ask which leads wait at a town")
 	var f := sv.handle("POST", "/w/p1/plots/find", {}, { "plot": pid, "lead": l.id })
