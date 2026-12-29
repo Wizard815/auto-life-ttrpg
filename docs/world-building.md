@@ -400,6 +400,9 @@ The number after each rule is the power: 1 scales it fully, 0.5 halfway.
 
 A world can add its own macros, and any old single-rule slider still works.
 
+Built (2026-12-29): `life_macros.gd` with Lives matter, War, Chaos, Gossip, Groups and Monsters; each scale is
+`rule: [power, base]` (base is the engine's default when the world's data has no rule). Magic is not built yet.
+
 ## 10. The narrator prompt
 
 `build_world.py` writes `prompt.md` from the bible for any AI that voices the world (Alexandria's Minerva and Squire, or a

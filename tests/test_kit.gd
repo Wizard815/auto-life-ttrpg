@@ -59,7 +59,13 @@ func _hooks() -> void:
 
 func _report() -> void:
 	var w := LifeWorld.new(vale_data({ "canon": { "law": [{ "never": "fly", "text": "bad" }, { "never": "war", "colour": "red" }] }, "macros": {} }))
-	var kit := LifeKit.attach(w)
+	# Every feature is built now: a copy of the manifest with one unbuilt shows how the report says so.
+	var man := LifeWorld.load_json(LifeKit.MANIFEST)
+	man.features.macros.script = ""
+	var mf := FileAccess.open("user://kit_unbuilt.json", FileAccess.WRITE)
+	mf.store_string(JSON.stringify(man))
+	mf.close()
+	var kit := LifeKit.attach(w, "user://kit_unbuilt.json")
 	var rows := {}
 	for r: Dictionary in kit.report():
 		rows[r.feature] = r

@@ -62,7 +62,7 @@ request. The six above can then be closed. The owner pushes version tags.
    `LifeRng` through `LifeKitDice` (FNV-1a 64 keys). It changed those results once.
 4. Done: a queue where the GM approves news (plugin `review`), conspiracies with leads (kit `conspiracies`,
    plugin `plots`), and causes and groups (kit `causes`, plugin `causes`; not yet: groups taking land and becoming
-   realms, merging, player parties as groups). Planned: feel sliders.
+   realms, merging, player parties as groups), and feel sliders (kit `macros`, plugin `feel`).
 
 ## Known problems
 

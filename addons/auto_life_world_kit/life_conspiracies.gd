@@ -201,7 +201,7 @@ func _tick(id: String) -> void:
 		return
 	var size: int = mini(p.members.size(), 5)
 	p.progress = minf(1.0, float(p.progress) + (0.75 + 0.1 * size) / float(p.days))
-	if p.recruit and (w.day() - int(p.made)) % RECRUIT_EVERY == RECRUIT_EVERY - 1 and _roll(id, "recruit") < 0.6:
+	if p.recruit and (w.day() - int(p.made)) % RECRUIT_EVERY == RECRUIT_EVERY - 1 and _roll(id, "recruit") < 0.6 * (w.knob("groups") if w.module("macros") != null else 1.0):
 		_recruit(id)
 	if p.progress >= 1.0:
 		_strike(id)

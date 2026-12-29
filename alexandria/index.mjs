@@ -456,6 +456,24 @@ function routes(d) {
     return out;
   }));
 
+  // ---- feel sliders: each moves many of the sim's rules at once (lives matter, war, chaos, gossip, groups, monsters) ----
+  r.get('/macros', handler(async (req, res) => {
+    needGM(res);
+    needPlugin(d, res, 'feel', true);
+    const row = needLink(d, res);
+    return sidecar(d, 'GET', `/w/${row.life_id}/macros`);
+  }));
+  r.put('/macros', handler(async (req, res) => {
+    needGM(res);
+    needPlugin(d, res, 'feel', true);
+    const row = needLink(d, res);
+    const values = req.body?.values;
+    if (!values || typeof values !== 'object' || Array.isArray(values)) throw fail(400, 'values { slider: number } are needed');
+    const out = await sidecar(d, 'POST', `/w/${row.life_id}/macros`, { values });
+    gmNote(d, worldOf(res), `Auto-Life feel: ${Object.entries(values).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+    return out;
+  }));
+
   // ---- causes and groups: like-minded people find each other (a militia, a warband, a cult) and act together ----
   r.get('/causes', handler(async (req, res) => {
     needGM(res);
@@ -790,6 +808,9 @@ export default {
       props: { op: { type: 'string', enum: ['view', 'show', 'hide'] }, ids: { type: 'array', items: { type: 'number' } }, all: { type: 'boolean' } }, required: ['op'],
       call: (a) => (a.op === 'view' ? { method: 'GET', path: path('news/review') }
         : { method: 'POST', path: path('news/review'), body: { state: a.op === 'hide' ? 'hidden' : 'shown', ids: a.ids ?? [], all: a.all === true } }) },
+    { name: 'auto_life_feel', description: "Feel sliders: each moves many of the living world's rules at once. lethality (Lives matter: heroes falling, deaths in battle), war (how often armies march, defections, revolts), chaos (laws, price shocks, unrest), gossip (how fast news travels), groups (how fast causes catch fire and plots recruit), monsters (rules that name it). 1 is the world as built; each has its own range. op view: the sliders and what they move. op set { values { slider: number } }. Only what the GM asked for.", write: true, gmOnly: true,
+      props: { op: { type: 'string', enum: ['view', 'set'] }, values: { type: 'object' } }, required: ['op'],
+      call: (a) => (a.op === 'set' ? { method: 'PUT', path: path('macros'), body: { values: a.values ?? {} } } : { method: 'GET', path: path('macros') }) },
     { name: 'auto_life_causes', description: "Causes and groups: like-minded living-world people find each other and act together. Events feed a cause's heat in a town; where it burns, people whose traits, role and grudges fit it follow it, and an ambitious one forms a group (militia, warband, cult, company...). defend/protect groups stand guard at home, revenge groups go after their target, rebel groups stir unrest. op view: every cause, where it is hot, and every group. op add { want defend|protect|revenge|rebel|conquer|profit|faith|explore|survive, against (a side or a person), fed_by { event kind: heat }, traits { trait: weight }, roles [], forms, min_members, name }. op spark { cause, place, heat }: light it in a town. op disband { group, why }. Only what the GM asked for.", write: true, gmOnly: true,
       props: { op: { type: 'string', enum: ['view', 'add', 'spark', 'disband'] }, want: { type: 'string' }, against: { type: 'string' }, fed_by: { type: 'object' }, traits: { type: 'object' }, roles: { type: 'array', items: { type: 'string' } }, forms: { type: 'string' }, min_members: { type: 'number' }, name: { type: 'string' }, cause: { type: 'string' }, place: { type: 'string' }, heat: { type: 'number' }, group: { type: 'string' }, why: { type: 'string' } },
       required: ['op'],

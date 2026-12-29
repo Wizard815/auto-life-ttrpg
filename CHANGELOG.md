@@ -30,6 +30,10 @@ code mods; stacked on the Director).
   grow close and colder to their foe. Groups end won, lost or leaderless. Optional balance rule (`causes_rules
   { dominance }`) sparks a league against a side that holds too much. Sidecar `causes`, Director page section, tool
   `auto_life_causes`.
+- **Feel sliders** (kit feature `macros`, `LifeMacros`; plugin `feel`): Lives matter, War, Chaos, Gossip, Groups,
+  Monsters. Each scales several engine rules through its own settings (base x slider ^ power) and sets a knob of
+  its name; at 1 every rule is what it was. A world's own setting slider for a rule wins. Living world tab section,
+  sidecar `macros`, tool `auto_life_feel`.
 - **Fixes from a GM run inside Alexandria:** places can be named in any case or by the Alexandria town (`?place=Millbrook`),
   and a wrong one lists the places; the first visit to a town tells the GM what happened there before the party came;
   players' news no longer comes up empty right after a restart; linking or building a new world clears the old world's

@@ -178,7 +178,7 @@ test('a sidecar that is down is a clear 502, not a crash', async () => {
 
 test('the MCP tools call the mod routes', () => {
   const names = mod.mcpTools.map((t) => t.name);
-  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
+  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
   const b = mod.mcpTools.find((t) => t.name === 'auto_life_builder');
   assert.ok(b.write && b.gmOnly);
   assert.deepEqual(b.call({ op: 'view' }), { method: 'GET', path: '/codemods/auto-life/builder' });
@@ -446,4 +446,20 @@ test('causes: the GM sets a cause by names and lights it; players are kept out',
   assert.equal(v.causes.find((x) => x.id === add2.body.cause).against_id, 'jarl');
   plugin(d, 'wc', 'causes', false);
   assert.equal((await r.call('GET', '/causes', { world: 'wc' })).statusCode, 409, 'off with its plugin');
+});
+
+test('feel sliders: the GM moves one; players are kept out', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wf');
+  assert.equal((await r.call('POST', '/link', { world: 'wf', body: { world: 'vale', seed: 4 } })).statusCode, 200);
+  assert.equal((await r.call('GET', '/macros', { world: 'wf', role: 'player' })).statusCode, 403);
+  const v = (await r.call('GET', '/macros', { world: 'wf' })).body.sliders;
+  assert.ok(v.some((x) => x.id === 'war' && x.value === 1), JSON.stringify(v));
+  const set = await r.call('PUT', '/macros', { world: 'wf', body: { values: { war: 1.5 } } });
+  assert.equal(set.statusCode, 200, JSON.stringify(set.body));
+  assert.equal(set.body.sliders.find((x) => x.id === 'war').value, 1.5);
+  assert.equal((await r.call('PUT', '/macros', { world: 'wf', body: {} })).statusCode, 400);
+  assert.ok(d.notes.some((n) => /feel: war 1.5/.test(n.data.text)));
+  assert.deepEqual(mod.mcpTools.find((t) => t.name === 'auto_life_feel').call({ op: 'set', values: { war: 2 } }), { method: 'PUT', path: '/codemods/auto-life/macros', body: { values: { war: 2 } } });
 });
