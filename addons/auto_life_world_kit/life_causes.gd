@@ -154,6 +154,7 @@ func _heard(e: Dictionary) -> void:
 		if against != "" and not _names_in(e).has(against):
 			continue
 		spark(id, place, float(fed[e.kind]))
+		s.causes.get_or_add("seen", {})[id] = true
 
 
 ## The ids an event is about: its fields and the words of its text (texts keep ids).
@@ -196,7 +197,7 @@ func _pull(id: String, place: String) -> void:
 	var heat := float(s.causes.heat[id][place])
 	if heat < float(c.get("spark", 4.0)):
 		return
-	if str(c.get("against", "")) != "" and _beaten(str(c.against)):
+	if str(c.get("against", "")) != "" and _beaten(str(c.against), id):
 		return   # nothing left to stand against
 	for gid: String in s.causes.groups:
 		var g: Dictionary = s.causes.groups[gid]
@@ -283,15 +284,19 @@ func _tend(gid: String) -> void:
 		g.leader = best
 		_event("group_leader", g.home, "%s now leads %s" % [best, g.name], { "group": gid, "agent": best }, [])
 	var against := str(c.get("against", ""))
-	if against != "" and _beaten(against):
+	if against != "" and _beaten(against, str(g.cause)):
 		_end(gid, "won", "%s is beaten" % against)
 		return
 	if g.members.size() + 1 < int(c.get("members_below", 2)):
 		_end(gid, "lost", "too few are left")
 
 
-func _beaten(against: String) -> bool:
+## Who it is against is beaten: a person dead; a side with no towns, lairs, bands or people left, once the cause has
+## seen it act (a cause the GM lit against a side that is quiet right now isn't won by that).
+func _beaten(against: String, cause := "") -> bool:
 	if w.s.factions.has(against):
+		if not s.causes.get("seen", {}).get(cause, false):
+			return false
 		if not w.factions.settlements_of(against).is_empty():
 			return false
 		for place: String in w.s.lairs:
