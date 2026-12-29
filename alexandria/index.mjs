@@ -344,7 +344,8 @@ const architect = () => (ARCH ??= makeArchitect({ one, run, all, sidecar, gmNote
 async function personId(d, row, who) {
   const x = String(who ?? '').trim();
   if (!x) throw fail(400, 'Say who: a person\'s id or name');
-  const v = await sidecar(d, 'GET', `/w/${row.life_id}/director?all=1`).catch(() => ({ people: [] }));
+  // A sidecar that is down says so (a 502), not "no such person".
+  const v = await sidecar(d, 'GET', `/w/${row.life_id}/director?all=1`);
   const people = v.people ?? [];
   const low = x.toLowerCase();
   const name = (p) => String(p.name).toLowerCase();
