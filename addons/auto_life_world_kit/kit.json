@@ -38,7 +38,7 @@
 		},
 		"macros": {
 			"label": "Feel sliders",
-			"script": "",
+			"script": "life_macros.gd",
 			"requires": [],
 			"uses": []
 		},

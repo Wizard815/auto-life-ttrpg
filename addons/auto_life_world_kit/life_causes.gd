@@ -153,7 +153,7 @@ func _heard(e: Dictionary) -> void:
 		var against := str(c.get("against", ""))
 		if against != "" and not _names_in(e).has(against):
 			continue
-		spark(id, place, float(fed[e.kind]))
+		spark(id, place, float(fed[e.kind]) * _feel())
 		s.causes.get_or_add("seen", {})[id] = true
 
 
@@ -407,6 +407,11 @@ func view(name_of: Callable) -> Dictionary:
 
 
 # ---- helpers ----------------------------------------------------------------------------------------------------------
+
+## The "groups" feel slider (LifeMacros), 1 without one.
+func _feel() -> float:
+	return w.knob("groups") if w.module("macros") != null else 1.0
+
 
 func _roll(id: String, place: String, what: String) -> float:
 	_rng.seed = LifeKitDice.key([int(data.get("seed", 1)), "cause", id, place, what, w.day()])
