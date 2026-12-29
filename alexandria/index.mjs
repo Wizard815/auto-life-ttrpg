@@ -456,6 +456,34 @@ function routes(d) {
     return out;
   }));
 
+  // ---- causes and groups: like-minded people find each other (a militia, a warband, a cult) and act together ----
+  r.get('/causes', handler(async (req, res) => {
+    needGM(res);
+    needPlugin(d, res, 'causes', true);
+    const row = needLink(d, res);
+    return sidecar(d, 'GET', `/w/${row.life_id}/causes`);
+  }));
+  r.post('/causes/:op', handler(async (req, res) => {
+    needGM(res);
+    needPlugin(d, res, 'causes', true);
+    const row = needLink(d, res);
+    const op = String(req.params.op);
+    if (!['add', 'spark', 'disband'].includes(op)) throw fail(404, `No causes step "${op}"`);
+    const b = { ...(req.body ?? {}) };
+    const w = worldOf(res);
+    if (op === 'add' && b.against) {
+      // A side (by id or name) or a person.
+      const v = await sidecar(d, 'GET', `/w/${row.life_id}/director?all=1`);
+      const low = String(b.against).trim().toLowerCase();
+      const side = (v.factions ?? []).find((f) => f.id === b.against || String(f.name).toLowerCase() === low);
+      b.against = side ? side.id : await personId(d, row, b.against);
+    }
+    if (op === 'spark') b.place = await placeOf(d, w, b.place);
+    const out = await sidecar(d, 'POST', `/w/${row.life_id}/causes/${op}`, b);
+    gmNote(d, w, `Auto-Life causes: ${op === 'add' ? out.note : op === 'spark' ? `${b.cause} lit in ${b.place}` : `${b.group} broken up`}`);
+    return out;
+  }));
+
   // ---- conspiracies with leads: hidden plots that grow on their own, and the traces the party can find ----
   r.get('/plots', handler(async (req, res) => {
     needPlugin(d, res, 'plots');
@@ -762,6 +790,11 @@ export default {
       props: { op: { type: 'string', enum: ['view', 'show', 'hide'] }, ids: { type: 'array', items: { type: 'number' } }, all: { type: 'boolean' } }, required: ['op'],
       call: (a) => (a.op === 'view' ? { method: 'GET', path: path('news/review') }
         : { method: 'POST', path: path('news/review'), body: { state: a.op === 'hide' ? 'hidden' : 'shown', ids: a.ids ?? [], all: a.all === true } }) },
+    { name: 'auto_life_causes', description: "Causes and groups: like-minded living-world people find each other and act together. Events feed a cause's heat in a town; where it burns, people whose traits, role and grudges fit it follow it, and an ambitious one forms a group (militia, warband, cult, company...). defend/protect groups stand guard at home, revenge groups go after their target, rebel groups stir unrest. op view: every cause, where it is hot, and every group. op add { want defend|protect|revenge|rebel|conquer|profit|faith|explore|survive, against (a side or a person), fed_by { event kind: heat }, traits { trait: weight }, roles [], forms, min_members, name }. op spark { cause, place, heat }: light it in a town. op disband { group, why }. Only what the GM asked for.", write: true, gmOnly: true,
+      props: { op: { type: 'string', enum: ['view', 'add', 'spark', 'disband'] }, want: { type: 'string' }, against: { type: 'string' }, fed_by: { type: 'object' }, traits: { type: 'object' }, roles: { type: 'array', items: { type: 'string' } }, forms: { type: 'string' }, min_members: { type: 'number' }, name: { type: 'string' }, cause: { type: 'string' }, place: { type: 'string' }, heat: { type: 'number' }, group: { type: 'string' }, why: { type: 'string' } },
+      required: ['op'],
+      call: (a) => (a.op === 'view' ? { method: 'GET', path: path('causes') }
+        : { method: 'POST', path: path(`causes/${a.op}`), body: a.op === 'add' ? { want: a.want, against: a.against, fed_by: a.fed_by ?? {}, draws: { traits: a.traits ?? {}, roles: a.roles ?? [] }, forms: a.forms, min_members: a.min_members, name: a.name } : a }) },
     { name: 'auto_life_plots', description: "Conspiracies with leads: hidden plots in the living world that grow, recruit and strike on their own, and the traces (leads) the party can find. op view: every plot (leader, goal, members, progress, exposure, leads with ids; for a player, only the leads the party found). op here { place? }: leads waiting where the party is. op add { name, leader, kind kill|take|rebel|turn|steal, target (a person for kill/turn, else a town), members, days, secret }. op lead { plot, text, points_to, place, how witness|rumour|document|watch }. op find { plot, lead }: the party found it at the table (raises exposure). op expose { plot, why } | drop { plot }. Only what the GM asked for or what really happened at the table; never invent a plot.", write: true, gmOnly: true,
       props: { op: { type: 'string', enum: ['view', 'here', 'add', 'lead', 'find', 'expose', 'drop'] }, plot: { type: 'string' }, lead: { type: 'string' }, name: { type: 'string' }, leader: { type: 'string' }, kind: { type: 'string', enum: ['kill', 'take', 'rebel', 'turn', 'steal'] }, target: { type: 'string' }, members: { type: 'array', items: { type: 'string' } }, days: { type: 'number' }, secret: { type: 'string' }, text: { type: 'string' }, points_to: { type: 'string' }, place: { type: 'string' }, how: { type: 'string', enum: ['witness', 'rumour', 'document', 'watch'] }, why: { type: 'string' } },
       required: ['op'],

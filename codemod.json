@@ -55,6 +55,11 @@
 			"summary": "A model looks at the living world every few days and steers it with your story notes: small nudges at once, big moves (a death, a war, a town changing hands) wait for you. Uses your Game Master model."
 		},
 		{
+			"id": "causes",
+			"name": "Causes and groups",
+			"summary": "Causes you set (defend the valley, revenge on a lord, a rebellion) catch fire where the world feeds them, and the people they fit band together into militias, warbands and cults that act on their own."
+		},
+		{
 			"id": "plots",
 			"name": "Conspiracies and leads",
 			"summary": "Hidden plots you (or the world) start grow, recruit and strike on their own, and leave leads in towns. When the party finds one, it goes in their leads ledger; enough leads expose the plot."

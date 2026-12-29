@@ -47,6 +47,12 @@
   <div class="row"><select id="b-do"><option value="">(only news)</option><option value="death">someone dies</option><option value="war">war</option><option value="peace">peace</option><option value="set_lord">a new lord</option><option value="aggression">a side turns warlike</option><option value="unrest">unrest in a town</option></select><span id="b-fields" class="row"></span></div>
   <div class="row"><label class="small"><input id="b-protect" type="checkbox"> protect the people in it until then</label><label class="small"><input id="b-secret" type="checkbox"> secret</label><button id="b-go">Plan it</button></div>
 </section>
+<section id="causes-box" hidden>
+  <h2>Causes and groups</h2>
+  <p class="small muted">What the world feeds (raids, hangings, hunger) heats a cause in that town. Where it burns, the people it fits band together: a militia stands guard, a warband goes after its target, a gang stirs unrest.</p>
+  <div class="row"><select id="c-want"></select><span class="small muted">against</span><select id="c-against"></select><input id="c-name" placeholder="Name (optional)" style="width:12em"><button id="c-go">Add the cause</button></div>
+  <div id="causes"></div>
+</section>
 <section id="plots-box" hidden>
   <h2>Conspiracies</h2>
   <p class="small muted">A hidden plot grows on its own, draws people in and leaves leads in towns; on its day it strikes through your hand (the world's rules still hold). Leads the party finds go in their ledger; enough of them expose it.</p>
@@ -140,6 +146,7 @@ async function start() {
     await call('POST', 'director/beat', body);
   });
   el('p-kind').onchange = () => plotTargets();
+  el('c-go').onclick = () => act(() => call('POST', 'causes/add', { want: el('c-want').value, against: el('c-against').value, name: el('c-name').value || undefined }));
   el('p-go').onclick = () => act(() => call('POST', 'plots/add', { name: el('p-name').value || undefined, leader: el('p-leader').value,
     goal: { kind: el('p-kind').value, target: el('p-target').value }, days: Number(el('p-days').value) || 120, secret: el('p-secret').value }));
   await load();
@@ -149,6 +156,20 @@ function plotTargets() {
   el('p-target').innerHTML = (['kill', 'turn'].includes(k) ? V.people : V.towns).map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
 }
 const bar = (v) => `<span class="bar"><i style="width:${Math.round((v || 0) * 100)}%"></i></span> ${Math.round((v || 0) * 100)}%`;
+async function loadCauses() {
+  const got = await call('GET', 'causes').catch((e) => ({ off: e.message }));
+  if (got.off) { el('causes-box').hidden = true; return; }
+  el('causes-box').hidden = false;
+  if (!el('c-want').options.length) el('c-want').innerHTML = got.wants.map((x) => `<option>${x}</option>`).join('');
+  const cur = el('c-against').value;
+  el('c-against').innerHTML = '<option value="">(nobody)</option>' + V.factions.map((f) => `<option value="${esc(f.id)}">${esc(f.name)} (side)</option>`).join('') + V.people.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+  if (cur) el('c-against').value = cur;
+  const towns = V.towns.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
+  el('causes').innerHTML = (got.causes.length ? `<table class="small"><tr><th>Cause</th><th>Hot in</th><th></th></tr>${got.causes.map((c) => `<tr><td>${esc(c.want)}${c.against ? ` against ${esc(c.against)}` : ''} <span class="muted">(${esc(c.forms)})</span></td><td>${c.hot.map((h) => `${esc(h.place)} ${h.heat}`).join(', ') || '<span class="muted">nowhere yet</span>'}</td><td><select data-ct="${esc(c.id)}">${towns}</select><button data-spark="${esc(c.id)}">Light it</button></td></tr>`).join('')}</table>` : '<p class="small muted">No causes yet.</p>')
+    + (got.groups.length ? `<table class="small"><tr><th>Group</th><th>Led by</th><th>Members</th><th>State</th><th></th></tr>${got.groups.slice().reverse().map((g) => `<tr><td>${esc(g.name)}</td><td>${esc(g.leader)}</td><td>${g.members.map((m) => esc(m.name)).join(', ')}</td><td>${esc(g.state)}${g.note ? `: ${esc(g.note)}` : ''}</td><td>${g.state === 'active' ? `<button data-disband="${esc(g.id)}">Break up</button>` : ''}</td></tr>`).join('')}</table>` : '');
+  el('causes').querySelectorAll('[data-spark]').forEach((b) => { const id = b.dataset.spark; b.onclick = () => act(() => call('POST', 'causes/spark', { cause: id, place: el('causes').querySelector(`[data-ct="${id}"]`).value, heat: 6 })); });
+  el('causes').querySelectorAll('[data-disband]').forEach((b) => { b.onclick = () => act(() => call('POST', 'causes/disband', { group: b.dataset.disband, why: 'the GM' })); });
+}
 async function loadPlots() {
   const got = await call('GET', 'plots').catch((e) => ({ off: e.message }));
   if (got.off) { el('plots-box').hidden = /off in this world|no conspiracies/.test(got.off); el('plots').innerHTML = `<p class="small muted">${esc(got.off)}</p>`; return; }
@@ -193,6 +214,7 @@ async function load() {
   el('goals').querySelectorAll('[data-drop]').forEach((b) => { b.onclick = () => act(() => call('POST', 'director/drop', { goal: b.dataset.drop })); });
   const log = (V.log || []).slice().reverse();
   await loadPlots();
+  await loadCauses();
   el('log').innerHTML = log.length ? `<table><tr><th>Day</th><th>What</th><th>Why</th><th></th></tr>${log.map((l) => `<tr><td>${l.day}</td><td>${esc(l.kind)} ${esc(l.note)}${l.secret ? ' (secret)' : ''}</td><td>${esc(l.why)}</td><td>${l.ok ? '<span class="ok">✓</span>' : '<span class="err">✗</span>'}</td></tr>`).join('')}</table>` : '<p class="muted">Nothing yet.</p>';
   fit();
 }

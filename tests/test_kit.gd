@@ -58,14 +58,14 @@ func _hooks() -> void:
 
 
 func _report() -> void:
-	var w := LifeWorld.new(vale_data({ "canon": { "law": [{ "never": "fly", "text": "bad" }, { "never": "war", "colour": "red" }] }, "causes": {} }))
+	var w := LifeWorld.new(vale_data({ "canon": { "law": [{ "never": "fly", "text": "bad" }, { "never": "war", "colour": "red" }] }, "macros": {} }))
 	var kit := LifeKit.attach(w)
 	var rows := {}
 	for r: Dictionary in kit.report():
 		rows[r.feature] = r
 	check(rows.canon.state == "partly on", "canon is on, partly (some modules it uses are missing): %s" % rows.canon.state)
 	check(rows.canon.without.has("people"), "the report names what canon works without")
-	check(rows.causes.state == "not built", "a feature the world asks for but the kit lacks says so")
+	check(rows.macros.state == "not built", "a feature the world asks for but the kit lacks says so")
 	check(rows.peoples.state == "unused", "a feature the world doesn't ask for is unused")
 	check(kit.is_on("canon") and w.module("canon") is LifeCanon, "canon is a module of the world")
 	var text := kit.report_text()
