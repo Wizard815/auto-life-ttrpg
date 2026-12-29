@@ -82,6 +82,13 @@ const SCHEMA = `
     place TEXT NOT NULL,
     day INTEGER NOT NULL,
     PRIMARY KEY (world_id, place)
+  );
+  CREATE TABLE IF NOT EXISTS auto_life_news_marks (
+    world_id TEXT NOT NULL,
+    event_id INTEGER NOT NULL,
+    state TEXT NOT NULL,
+    at TEXT NOT NULL,
+    PRIMARY KEY (world_id, event_id)
   );` + ARCHITECT_SCHEMA;
 
 const one = (d, sql, ...p) => d.db.prepare(sql).get(...p);
@@ -278,6 +285,8 @@ export async function arrived(d, worldId, town) {
 /** A new world in place of the old one (a link, the world builder): what was kept about the old one goes. */
 function freshWorld(d, worldId) {
   run(d, 'DELETE FROM auto_life_visits WHERE world_id = ?', worldId);
+  // Event ids start again in a new world: the GM's show and hide marks were for the old one.
+  run(d, 'DELETE FROM auto_life_news_marks WHERE world_id = ?', worldId);
   // The Architect's briefs and moves were about the old world's people and days.
   run(d, 'DELETE FROM auto_life_moves WHERE world_id = ?', worldId);
   run(d, 'DELETE FROM auto_life_runs WHERE world_id = ?', worldId);
@@ -499,8 +508,50 @@ function routes(d) {
     const row = needLink(d, res);
     // Players hear what has travelled to where the party is (plus what was told to them), not the whole world.
     const here = isGM(res) ? '' : (await partyPlaceNow(d, worldOf(res))) ?? '';
-    const out = await sidecar(d, 'GET', `/w/${row.life_id}/events?who=${q(whoOf(d, res))}&limit=${q(req.query?.limit ?? 30)}&since_day=${q(req.query?.since_day ?? 0)}&place=${q(here)}`);
+    const limit = Math.max(1, Math.min(500, Number(req.query?.limit) || 30));
+    const review = !isGM(res) && pluginOn(d, worldOf(res), 'review');
+    // With "News you approve" on, players get only what the GM showed: ask for more, keep the shown ones.
+    const out = await sidecar(d, 'GET', `/w/${row.life_id}/events?who=${q(whoOf(d, res))}&limit=${q(review ? 500 : limit)}&since_day=${q(req.query?.since_day ?? 0)}&place=${q(here)}`);
+    if (review) {
+      const shown = new Set(all(d, "SELECT event_id FROM auto_life_news_marks WHERE world_id = ? AND state = 'shown'", worldOf(res)).map((m) => m.event_id));
+      out.events = (out.events ?? []).filter((e) => shown.has(e.id)).slice(0, limit);
+    }
     return isGM(res) ? out : { ...out, place: here || null, ...(here ? {} : { note: 'The party is not in a town the living world knows, so only news told to you shows here.' }) };
+  }));
+
+  // ---- News you approve: what players could hear, waiting for the GM to show or hide it ----
+  r.get('/news/review', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const w = worldOf(res);
+    const party = d.env.ALX_AUTO_LIFE_PARTY || 'main';
+    const evs = (await sidecar(d, 'GET', `/w/${row.life_id}/events?who=${q(party)}&place=*&limit=${q(Math.min(500, Number(req.query?.limit) || 100))}&since_day=${q(req.query?.since_day ?? 0)}`)).events ?? [];
+    const marks = new Map(all(d, 'SELECT event_id, state FROM auto_life_news_marks WHERE world_id = ?', w).map((m) => [m.event_id, m.state]));
+    const list = evs.map((e) => ({ ...e, state: marks.get(e.id) ?? 'waiting' }));
+    return { on: pluginOn(d, w, 'review'), waiting: list.filter((e) => e.state === 'waiting'), shown: list.filter((e) => e.state === 'shown').slice(0, 30), hidden: list.filter((e) => e.state === 'hidden').slice(0, 30) };
+  }));
+  r.post('/news/review', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const w = worldOf(res);
+    const b = req.body ?? {};
+    const state = b.state === 'hidden' ? 'hidden' : b.state === 'waiting' ? 'waiting' : 'shown';
+    let ids = Array.isArray(b.ids) ? b.ids.map(Number).filter(Number.isInteger) : [];
+    if (b.all === true) {
+      // Every event still waiting (the GM's "show all" or "hide all").
+      const party = d.env.ALX_AUTO_LIFE_PARTY || 'main';
+      const evs = (await sidecar(d, 'GET', `/w/${row.life_id}/events?who=${q(party)}&place=*&limit=500`)).events ?? [];
+      const marked = new Set(all(d, 'SELECT event_id FROM auto_life_news_marks WHERE world_id = ?', w).map((m) => m.event_id));
+      ids = evs.map((e) => e.id).filter((id) => !marked.has(id));
+    }
+    if (!ids.length) throw fail(400, 'ids (event ids) or all: true is needed');
+    const at = new Date().toISOString();
+    for (const id of ids.slice(0, 500)) {
+      if (state === 'waiting') run(d, 'DELETE FROM auto_life_news_marks WHERE world_id = ? AND event_id = ?', w, id);
+      else run(d, 'INSERT INTO auto_life_news_marks (world_id, event_id, state, at) VALUES (?, ?, ?, ?) ON CONFLICT(world_id, event_id) DO UPDATE SET state = excluded.state, at = excluded.at', w, id, state, at);
+    }
+    if (state === 'shown') try { d.hub.emit(w, 'mods-news', { mod: ID }, () => true); } catch { /* a ping never breaks anything */ }
+    return { state, count: Math.min(ids.length, 500) };
   }));
 
   r.get('/digest', handler(async (req, res) => {
@@ -659,6 +710,10 @@ export default {
           : a.op === 'notes' ? { method: 'PUT', path: path('architect'), body: { intent: a.intent ?? '' } }
             : a.op === 'mode' ? { method: 'PUT', path: path('architect'), body: { mode: a.mode } }
               : { method: 'POST', path: path(`architect/moves/${Number(a.id)}/${a.op}`), body: {} }) },
+    { name: 'auto_life_news_review', description: "News you approve (when that part is on, players hear living-world news only after the GM shows it). op view: the news waiting, shown and hidden, with ids. op show|hide { ids }: show it to the players or keep it from them; all: true for everything waiting. Only what the GM asked for.", write: true, gmOnly: true,
+      props: { op: { type: 'string', enum: ['view', 'show', 'hide'] }, ids: { type: 'array', items: { type: 'number' } }, all: { type: 'boolean' } }, required: ['op'],
+      call: (a) => (a.op === 'view' ? { method: 'GET', path: path('news/review') }
+        : { method: 'POST', path: path('news/review'), body: { state: a.op === 'hide' ? 'hidden' : 'shown', ids: a.ids ?? [], all: a.all === true } }) },
     { name: 'auto_life_status', description: "The living world's date, its kit features and whether it is in step with the world clock.", gmOnly: true, props: {},
       call: () => ({ method: 'GET', path: path('status') }) },
     { name: 'auto_life_arcs', description: 'Every arc, plot and quest in the living world and how it stands (on track, wobbling, rerouted, turned, done).', gmOnly: true, props: {},

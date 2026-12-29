@@ -31,6 +31,7 @@ The tab shows a switch for each part, per world:
 | Part | What it does |
 | --- | --- |
 | News and rumours | Players hear what reached them, as it is told. Off: only the GM sees the news. |
+| News you approve | Off by default. On: players hear living-world news only after the GM shows it, from "News waiting for you" on the Living world tab (show or hide each, or show all) or by asking Minerva (`auto_life_news_review`). Hidden news stays away until the GM puts it back to waiting. A new world starts with nothing shown. |
 | Since you were here | When the party arrives in a matched town, the GM gets what happened there since their last visit. |
 | Living markets | Shop prices in matched towns follow the sim's market there, on top of the GM's own town level. It is the town against the rest of the world (a siege or a bad harvest shows, the sim's overall drift does not), held to -30%..+60%. |
 | Job board | The jobs the sim's towns post, for the GM and players (`auto_life_jobs` for the assistants). |
@@ -103,7 +104,7 @@ Money, goods and factions are not read from the export yet: towns get plain stan
 - **GM:** everything: `status`, `news`, `digest`, `arcs`, and can record deeds (`push`, `complete`, `learn`).
 - **Players:** the date, and `news` / `digest` filtered by the sim: only events whose `vis` lets their party
   (`ALX_AUTO_LIFE_PARTY`, default `main`) or their own account know them. Secret plots stay GM-only until a party
-  learns of them.
+  learns of them. With **News you approve** on, only what the GM showed (`GET/POST news/review`).
 - **Minerva and players' assistants** get MCP tools (`auto_life_news`, `auto_life_digest`, and for the GM
   `auto_life_status`, `auto_life_arcs`, `auto_life_push`). They read what the sim did; they never make world state up.
 

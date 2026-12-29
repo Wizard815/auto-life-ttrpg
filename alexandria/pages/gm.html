@@ -7,6 +7,7 @@
 <style>
   :root { --bg: Canvas; --fg: CanvasText; --card: transparent; --line: color-mix(in srgb, var(--fg) 18%, transparent); --accent: #6a8; --input: var(--bg);
     color-scheme: light dark; font: 14px/1.45 var(--font, system-ui, sans-serif); }
+  ul.plain { list-style: none; padding-left: 0; }
   body { margin: 0; padding: 4px 2px 16px; color: var(--fg); background: transparent; }
   section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
   h2 { font-size: 15px; margin: 0 0 8px; }
@@ -31,6 +32,7 @@
 <section id="dun-box" hidden><h2>Dungeons</h2><p class="small muted">Record what the party did: floors cleared, a boss beaten.</p><div id="dun"></div></section>
 <section id="wx-box" hidden><h2>Weather today</h2><div id="wx"></div></section>
 <section id="jobs-box" hidden><h2>Job board where the party is</h2><div id="jobs"></div></section>
+<section id="review-box" hidden><h2>News waiting for you</h2><p class="small muted">Players hear these only after you show them. Hide what should stay secret for now.</p><div id="review"></div></section>
 <section id="news-box" hidden><h2>Latest news (everything)</h2><div id="news"></div></section>
 <script>
 const MOD = 'auto-life';
@@ -68,7 +70,7 @@ async function load() {
       <label class="small">Seed <input id="seed" type="number" value="1" style="width:6em"></label><button id="go">Start the living world</button></div>
       <p class="small muted">It starts at today's world date and lives every day the clock passes from now on.</p>`;
     el('go').onclick = () => act(() => call('POST', 'link', { world: el('w').value, seed: Number(el('seed').value) || 1 }));
-    ['arch-box', 'feat-box', 'arcs-box', 'towns-box', 'jobs-box', 'news-box'].forEach((x) => show(x, false));
+    ['arch-box', 'feat-box', 'arcs-box', 'towns-box', 'jobs-box', 'review-box', 'news-box'].forEach((x) => show(x, false));
     return fit();
   }
   const behind = Math.floor((st.clockMinutes - st.syncedMinutes) / 1440);
@@ -82,7 +84,7 @@ async function load() {
   el('unlink').onclick = () => act(() => call('POST', 'unlink', {}));
   show('feat-box', true);
   el('features').innerHTML = `<ul>${(st.report || []).map((f) => `<li><span class="tag">${esc(f.state)}</span> <strong>${esc(f.label || f.feature)}</strong>${f.state === 'off' && f.missing?.length ? ` <span class="small muted">needs ${esc(f.missing.join(', '))}</span>` : ''}${f.state === 'partly on' && f.without?.length ? ` <span class="small muted">works without ${esc(f.without.join(', '))}</span>` : ''}</li>`).join('')}</ul>`;
-  await Promise.all([architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), news()]);
+  await Promise.all([architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), review(), news()]);
   fit();
 }
 
@@ -173,6 +175,24 @@ async function jobs() {
   if (plugins.jobs === false) return;
   const j = await call('GET', 'jobs').catch((e) => ({ jobs: [], note: e.message }));
   el('jobs').innerHTML = j.jobs.length ? `<ul>${j.jobs.map((x) => `<li><strong>${esc(x.kind.replace(/_/g, ' '))}</strong>: ${esc(x.target_name || x.target)} (${esc(x.faction_name || x.faction)}) · reward ${x.reward}</li>`).join('')}</ul>` : `<p class="small muted">${esc(j.note || 'No jobs posted here right now.')}</p>`;
+}
+
+async function review() {
+  show('review-box', plugins.review === true);
+  if (plugins.review !== true) return;
+  const v = await call('GET', 'news/review?limit=100').catch((e) => ({ waiting: [], shown: [], note: e.message }));
+  const row = (e) => `<li><label><input type="checkbox" class="rv" value="${e.id}"> <span class="small muted">day ${e.day}</span> ${esc(e.text)}</label></li>`;
+  el('review').innerHTML = (v.note ? `<p class="err small">${esc(v.note)}</p>` : '')
+    + (v.waiting.length ? `<ul class="plain">${v.waiting.slice(0, 40).map(row).join('')}</ul>
+      <div class="row"><button id="rv-show">Show checked</button><button id="rv-hide">Hide checked</button><button id="rv-all">Show all ${v.waiting.length}</button></div>`
+      : '<p class="small muted">Nothing waiting.</p>')
+    + (v.shown.length ? `<details><summary class="small">Shown to players (${v.shown.length})</summary><ul>${v.shown.map((e) => `<li class="small">${esc(e.text)}</li>`).join('')}</ul></details>` : '')
+    + (v.hidden.length ? `<details><summary class="small">Hidden (${v.hidden.length})</summary><ul>${v.hidden.map((e) => `<li class="small">${esc(e.text)} <button class="rv-un" data-id="${e.id}">Back to waiting</button></li>`).join('')}</ul></details>` : '');
+  const checked = () => [...document.querySelectorAll('.rv:checked')].map((x) => Number(x.value));
+  if (el('rv-show')) el('rv-show').onclick = () => act(() => call('POST', 'news/review', { state: 'shown', ids: checked() }));
+  if (el('rv-hide')) el('rv-hide').onclick = () => act(() => call('POST', 'news/review', { state: 'hidden', ids: checked() }));
+  if (el('rv-all')) el('rv-all').onclick = () => act(() => call('POST', 'news/review', { state: 'shown', all: true }));
+  document.querySelectorAll('.rv-un').forEach((b) => { b.onclick = () => act(() => call('POST', 'news/review', { state: 'waiting', ids: [Number(b.dataset.id)] })); });
 }
 
 async function news() {

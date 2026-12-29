@@ -139,6 +139,34 @@ test('news: the GM sees a secret plot, players do not until they learn of it', a
   assert.ok(Array.isArray(digest.body.digest));
 });
 
+test('news you approve: players hear only what the GM showed; off, they hear it at once', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'w9');
+  assert.equal((await r.call('POST', '/link', { world: 'w9', body: { world: 'vale', seed: 3 } })).statusCode, 200);
+  await r.call('POST', '/advance', { world: 'w9', body: { days: 30 } });
+  d.db.prepare("INSERT INTO shop_towns (id, world_id, name) VALUES ('t9', 'w9', 'Kingsreach')").run();
+  d.db.prepare("INSERT OR REPLACE INTO shop_here (world_id, town_id) VALUES ('w9', 't9')").run();
+  const heard = (await r.call('GET', '/news', { world: 'w9', role: 'player', query: { limit: 200 } })).body.events;
+  assert.ok(heard.length > 0, 'off: players hear what reached them');
+  plugin(d, 'w9', 'review', true);
+  assert.equal((await r.call('GET', '/news', { world: 'w9', role: 'player' })).body.events.length, 0, 'on: nothing until the GM shows it');
+  assert.equal((await r.call('GET', '/news/review', { world: 'w9', role: 'player' })).statusCode, 403);
+  const v = (await r.call('GET', '/news/review', { world: 'w9' })).body;
+  assert.ok(v.on && v.waiting.length > 0 && v.shown.length === 0);
+  const [a, b] = v.waiting;
+  assert.equal((await r.call('POST', '/news/review', { world: 'w9', body: { state: 'shown', ids: [a.id] } })).body.count, 1);
+  await r.call('POST', '/news/review', { world: 'w9', body: { state: 'hidden', ids: [b.id] } });
+  const now = (await r.call('GET', '/news', { world: 'w9', role: 'player', query: { limit: 200 } })).body.events.map((e) => e.id);
+  assert.ok(!now.includes(b.id), 'a hidden one stays away');
+  assert.ok(now.every((id) => id === a.id), JSON.stringify(now));
+  const after = (await r.call('GET', '/news/review', { world: 'w9' })).body;
+  assert.ok(after.shown.some((e) => e.id === a.id) && after.hidden.some((e) => e.id === b.id));
+  await r.call('POST', '/news/review', { world: 'w9', body: { state: 'shown', all: true } });
+  assert.equal((await r.call('GET', '/news/review', { world: 'w9' })).body.waiting.length, 0, 'show all');
+  assert.equal((await r.call('POST', '/news/review', { world: 'w9', body: { state: 'shown' } })).statusCode, 400);
+});
+
 test('a sidecar that is down is a clear 502, not a crash', async () => {
   const d = deps('http://127.0.0.1:1');
   const r = mod.worldRoutes(d);
@@ -150,7 +178,7 @@ test('a sidecar that is down is a clear 502, not a crash', async () => {
 
 test('the MCP tools call the mod routes', () => {
   const names = mod.mcpTools.map((t) => t.name);
-  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
+  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
   const b = mod.mcpTools.find((t) => t.name === 'auto_life_builder');
   assert.ok(b.write && b.gmOnly);
   assert.deepEqual(b.call({ op: 'view' }), { method: 'GET', path: '/codemods/auto-life/builder' });
@@ -272,7 +300,7 @@ test('the engine\'s newer parts: a place card, dungeons, weather, the GM\'s leve
   assert.equal((await r.call('POST', '/reveal', { world: 'wv', body: { place: town } })).statusCode, 404, 'a town is not hidden');
 });
 
-test('the DM\'s hand: GM only; acts, goals and beats reach the sim; the GM gets a note', async () => {
+test('the GM\'s hand: GM only; acts, goals and beats reach the sim; the GM gets a note', async () => {
   const d = deps();
   const r = mod.worldRoutes(d);
   ruleOnFor(d, 'wd');

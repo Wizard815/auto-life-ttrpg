@@ -24,6 +24,12 @@
 			"summary": "Players hear what reached them, as it is told. Off: only the Game Master sees the living world's news."
 		},
 		{
+			"id": "review",
+			"name": "News you approve",
+			"summary": "Players hear living-world news only after you show it (Living world page, or ask Minerva). Off: they hear what reached them at once.",
+			"default": false
+		},
+		{
 			"id": "arrivals",
 			"name": "Since you were here",
 			"summary": "When the party arrives in a matched town, you get what happened there since their last visit."

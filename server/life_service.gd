@@ -133,9 +133,10 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			var since := int(query.get("since_day", 0))
 			var limit := clampi(int(query.get("limit", 50)), 1, 500)
 			# A player hears news where they are: only what has travelled to that place (gossip or travel time), plus
-			# what was told to them. No place given for a player: only what was told to them.
+			# what was told to them. No place given for a player: only what was told to them. place "*": whatever they could
+			# hear anywhere (not secret from them), for the GM's "news you approve" list.
 			var here := str(query.get("place", ""))
-			if here != "" and not _has_place(w, here):
+			if here != "" and here != "*" and not _has_place(w, here):
 				return [400, { "error": "no place '%s'" % here }]
 			var out := []
 			for i in range(w.s.events.size() - 1, -1, -1):
@@ -385,7 +386,7 @@ static func may_hear(w: LifeWorld, e: Dictionary, who: Array, here: String) -> b
 			return true   # told to them: they know wherever they are
 	if here == "":
 		return false
-	if str(e.get("place", "")) == here:
+	if here == "*" or str(e.get("place", "")) == here:
 		return true
 	if w.gossip.on():
 		return w.gossip.knows(here, int(e.id))

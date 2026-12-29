@@ -15,6 +15,9 @@ code mods; stacked on the Director).
 - **The kit's own dice use the engine's LifeRng** (`LifeKitDice`): people names and picks, old age, arc drivers and
   fate-bound rolls are seeded by an FNV-1a 64 key instead of Godot's `hash()` and `RandomNumberGenerator`, so a port
   gives the same results. This changes those results once for every world (same seed, other names and rolls).
+- **News you approve** (plugin `review`, off by default): players hear living-world news only after the GM shows
+  it (Living world tab, or Minerva's `auto_life_news_review`). Sidecar `events?place=*`: what players could hear
+  anywhere, for that list.
 - **Fixes from a GM run inside Alexandria:** places can be named in any case or by the Alexandria town (`?place=Millbrook`),
   and a wrong one lists the places; the first visit to a town tells the GM what happened there before the party came;
   players' news no longer comes up empty right after a restart; linking or building a new world clears the old world's
