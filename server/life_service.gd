@@ -306,7 +306,7 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 	return [404, { "error": "no such request" }]
 
 
-## The DM's hand (LifeDirector) and the DM's story beats (LifeArcs.add_arc).
+## The GM's hand (LifeDirector) and the GM's story beats (LifeArcs.add_arc).
 ##   GET  /w/<id>/director            the log, the goals, and the living named people, sides and places to pick from
 ##   POST /w/<id>/director/act        { kind, args, why, secret }        it happens now
 ##   POST /w/<id>/director/goal       { agent, kind, target, why, secret, by_day }   someone works toward it
@@ -425,7 +425,7 @@ func _create(id: String, body: Dictionary) -> Array:
 		return [400, { "error": "that world has no data" }]
 	if body.has("seed"):
 		d.seed = int(body.seed)
-	# Every table world has the DM's hand and room for the DM's story beats (both quiet until used).
+	# Every table world has the GM's hand and room for the GM's story beats (both quiet until used).
 	if not d.has("director"):
 		d.director = {}
 	if not d.has("arcs"):

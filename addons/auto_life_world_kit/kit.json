@@ -56,7 +56,7 @@
 			"uses": []
 		},
 		"director": {
-			"label": "The DM's hand (Director)",
+			"label": "The GM's hand (Director)",
 			"script": "life_director.gd",
 			"requires": [],
 			"uses": [

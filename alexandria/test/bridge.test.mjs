@@ -174,9 +174,17 @@ test('towns match places; the party arriving tells the GM what changed; prices a
   assert.equal((await r.call('POST', '/places/map', { world: 'w5', body: { town: 't2', place: 'nowhere' } })).statusCode, 400);
   assert.equal((await r.call('POST', '/places/map', { world: 'w5', body: { town: 't2', place: 'kingsreach' } })).body.place, 'kingsreach');
   const hooks = mod.hooks(d, { chat() {}, gmNote() {} });
-  // First visit: noted; then the world lives a while; the second visit gets what happened since.
-  await mod.__arrived(d, 'w5', { id: 't1', name: 'Millbrook' });
-  assert.ok(d.notes.some((n) => /party is in Millbrook/.test(n.data.text)));
+  // A GM names places as they read: a place or town name in any case works, a wrong one lists the places.
+  assert.equal((await r.call('GET', '/here', { world: 'w5', query: { place: 'Millbrook' } })).body.place, 'millbrook');
+  assert.equal((await r.call('GET', '/market', { world: 'w5', query: { place: 'MILLBROOK' } })).body.place, 'millbrook');
+  const bad = await r.call('GET', '/digest', { world: 'w5', query: { place: 'Nowhere' } });
+  assert.equal(bad.statusCode, 400);
+  assert.match(bad.body.error, /places: .*millbrook/);
+  // First visit: what happened there before the party came; then the world lives a while; the second visit gets
+  // what happened since.
+  const first = await mod.__arrived(d, 'w5', { id: 't1', name: 'Millbrook' });
+  assert.equal(first.first, true);
+  assert.ok(d.notes.some((n) => /before the party's first visit/.test(n.data.text)), JSON.stringify(d.notes.map((n) => n.data.text)));
   await r.call('POST', '/advance', { world: 'w5', body: { days: 40 } });
   const again = await mod.__arrived(d, 'w5', { id: 't1', name: 'Millbrook' });
   assert.equal(again.place, 'millbrook');
