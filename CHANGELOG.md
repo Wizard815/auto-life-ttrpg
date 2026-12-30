@@ -82,6 +82,10 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   hooks. Sidecar `magic`, `misfire`; tool `auto_life_magic`.
 - **Three clues** (the Alexandrian's Three Clue Rule): a plot with fewer than three leads left for the party to find is
   flagged on the Director page and in "since last session".
+- **A model judge for the sliders** (`tools/judge.mjs`, `tools/chronicle.gd`; report item 18): the continent as is and
+  with the sliders in `VALUES` are told as chronicles, and a model says which reads more like a world a GM could run
+  a campaign in, asked twice with the order swapped (only an answer that holds both ways counts). First run, free
+  Nemotron 3.5 Super, 45 days: "as is" beat War 2 both ways (it keeps the war swinging both ways).
 - **Prep sheet** (the Alexandrian's campaign status document): one page before play with what is coming, since last
   session, the fronts, clocks, hooks, the party's standing (renown, rival, wanted) and the party's town's rumour table
   and "Meanwhile...". Copy or print it from the Living world tab; Minerva gets it with `auto_life_prep`. Sidecar `prep`.

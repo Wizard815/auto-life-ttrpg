@@ -70,8 +70,7 @@ request. The six above can then be closed. The owner pushes version tags.
    taking land, merging, splitting and spreading; the world lighting its own causes; magic and the Magic slider;
    the Three Clue Rule; fronts; dry runs and deny reasons on the Architect's cards; session snapshots and rewind;
    rumour tables; a news budget; "Meanwhile..."; patron pacts. See CHANGELOG 0.7.0.
-   Next: timing the Architect on a local model; a per-release
-   model judge over the sweep (the report's item 18, second half).
+   Next: timing the Architect on a local model; running `tools/judge.mjs` per release (needs a model).
 6. When a change alters the world's state on purpose, refresh the golden fingerprint: `GOLDEN_UPDATE=1` on
    `tests/test_soak.gd`, then copy `tests/data/golden.json` back. A new kit feature must come after the features it
    requires in `kit.json`: they attach in file order.
