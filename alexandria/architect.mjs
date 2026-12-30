@@ -22,6 +22,7 @@ const GOALS = new Set(['go', 'meet', 'marry', 'join', 'kill']);
 const BIG_GOALS = new Set(['kill', 'marry', 'join']);
 const MAX_CALLS = 12;
 const STALE_DAYS = 28;
+const MAX_WAITING = 5;
 const JOBS = ['gm', 'alt', 'chat'];
 
 export const ARCHITECT_SCHEMA = `
@@ -253,6 +254,7 @@ export function makeArchitect(h) {
       s.intent ? `The Game Master's story notes:\n${s.intent}` : 'The Game Master left no story notes: keep the world lively and plausible.',
       `Brief (today is day ${brief.day}, ${brief.date}; ${brief.happened} things happened since day ${brief.since_day}):\n${JSON.stringify({ news: brief.news, wars: brief.wars, dm_goals: brief.dm_goals, arcs: brief.arcs, plots: brief.plots, groups: brief.groups, clocks: brief.clocks, fronts: brief.fronts, party_standing: brief.standing, movers: brief.movers })}`,
       lists.people ? `Ids you may use:\npeople: ${lists.people.join('; ')}\nsides: ${lists.sides.join('; ')}\ntowns: ${lists.towns.join('; ')}` : 'This world has no Director: give a summary and hooks, and no moves.',
+      waiting.length >= MAX_WAITING ? `${waiting.length} cards already wait for the Game Master: make only small moves now.` : '',
       locked.size ? `Locked by the Game Master (they can't die; never make a move to kill them): ${[...locked].join(', ')}` : '',
       waiting.length ? `Already waiting for the Game Master (don't repeat): ${waiting.join(' | ')}` : '',
       denied.length ? `The Game Master said no to these, and why (don't make moves like them): ${denied.join(' | ')}` : '',
@@ -278,15 +280,20 @@ export function makeArchitect(h) {
     moves.ungrounded = found.ungrounded;
     const lockDrops = found.filter(kills).length;
     const repeats = found.length - moves.length - lockDrops;
-    let done = 0; let waitingNow = 0; let failed = 0;
+    let done = 0; let waitingNow = 0; let failed = 0; let full = 0;
+    // A few cards at a time (research report: approval cards arrive a few at a time): past MAX_WAITING, a move that
+    // would wait is dropped, and the GM is told.
+    let open = all(d, "SELECT id FROM auto_life_moves WHERE world_id = ? AND state = 'waiting'", worldId).length;
     for (const m of moves) {
       const go = s.mode === 'auto' || (s.mode === 'half' && m.size === 'small');
+      if (!go && open >= MAX_WAITING) { full++; continue; }
+      if (!go) open++;
       let state = 'waiting'; let note = '';
       if (go) { const r = await apply(d, row, m); state = r.ok ? 'done' : 'failed'; note = r.note; if (r.ok) done++; else failed++; } else waitingNow++;
       run(d, 'INSERT INTO auto_life_moves (world_id, run_id, day, op, body, why, size, state, note, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         worldId, runId, brief.day, m.op, JSON.stringify(m.body), m.why, m.size, state, note.slice(0, 300), at);
     }
-    gmNote(d, worldId, error ? `Auto-Life Architect (day ${brief.day}): ${error}` : `Auto-Life Architect (${brief.date}): ${String(ans.summary ?? '').slice(0, 220)}${moves.length ? ` · ${done} move${done === 1 ? '' : 's'} made${waitingNow ? `, ${waitingNow} waiting for you` : ''}${failed ? `, ${failed} refused by the world` : ''}` : ''}${moves.ungrounded ? ` · ${moves.ungrounded} dropped: they answered nothing that happened` : ''}${repeats ? ` · ${repeats} already waiting for you` : ''}${lockDrops ? ` · ${lockDrops} dropped: they'd kill someone you locked` : ''}`);
+    gmNote(d, worldId, error ? `Auto-Life Architect (day ${brief.day}): ${error}` : `Auto-Life Architect (${brief.date}): ${String(ans.summary ?? '').slice(0, 220)}${moves.length ? ` · ${done} move${done === 1 ? '' : 's'} made${waitingNow ? `, ${waitingNow} waiting for you` : ''}${failed ? `, ${failed} refused by the world` : ''}` : ''}${moves.ungrounded ? ` · ${moves.ungrounded} dropped: they answered nothing that happened` : ''}${repeats ? ` · ${repeats} already waiting for you` : ''}${lockDrops ? ` · ${lockDrops} dropped: they'd kill someone you locked` : ''}${full ? ` · ${full} left out: ${MAX_WAITING} cards already wait for you` : ''}`);
     save(d, { ...s, last_day: brief.day });
     return { run: runId, day: brief.day, summary: ans?.summary ?? '', moves: moves.length, done, waiting: waitingNow, failed, ungrounded: moves.ungrounded ?? 0, error };
   }

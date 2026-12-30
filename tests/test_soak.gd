@@ -91,6 +91,7 @@ func _init() -> void:
 	var dead := {}
 	var problems := []
 	var places: Dictionary = w.map.places
+	var locked := ""
 	for day in DAYS:
 		w.advance_days(1)
 		if day % 10 == 9:
@@ -102,6 +103,28 @@ func _init() -> void:
 			if not fr.is_empty() and fr[0].kind != "war":
 				sv.handle("POST", "/w/soak/front", {}, { "id": fr[0].id })
 			sv.handle("POST", "/w/soak/session", {}, { "note": "soak %d" % day })
+		if day % 30 == 19:
+			# Dooms wait for the GM, and the GM locks a famous person for a while.
+			sv.handle("POST", "/w/soak/dooms", {}, { "hold": true })
+			var best := ""
+			for a: Dictionary in w.s.agents.values():
+				if w.agents.alive(a.id) and str(a.get("name", "")) != "" and (best == "" or float(a.get("fame", 0)) > float(w.s.agents[best].get("fame", 0))):
+					best = a.id
+			if best != "":
+				sv.handle("POST", "/w/soak/lock", {}, { "who": best, "text": "soak" })
+				locked = best
+		if day % 30 == 29:
+			var dv: Dictionary = sv.handle("GET", "/w/soak/dooms", {}, {})[1]
+			for i in dv.waiting.size():
+				sv.handle("POST", "/w/soak/doom", {}, { "id": dv.waiting[i].id, "go": i % 2 == 0 })
+			if day % 60 == 59:
+				sv.handle("POST", "/w/soak/dooms", {}, { "hold": false })
+			if locked != "":
+				sv.handle("POST", "/w/soak/unlock", {}, { "id": locked })
+				locked = ""
+		if locked != "" and not w.agents.alive(locked):
+			problems.append("day %d: %s was locked and died" % [w.day(), locked])
+			locked = ""
 		for a: Dictionary in w.s.agents.values():
 			if a.get("state", "") == "dead":
 				dead[a.id] = true

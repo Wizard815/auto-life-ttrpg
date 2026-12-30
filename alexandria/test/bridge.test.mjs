@@ -408,6 +408,28 @@ test('the Architect never moves to kill someone the GM locked', async () => {
   assert.ok(d.notes.some((n) => /2 dropped: they'd kill someone you locked/.test(n.data?.text ?? '')), JSON.stringify(d.notes.map((n) => n.data?.text)));
 });
 
+test('the Architect sends a few cards at a time', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wcap');
+  await r.call('POST', '/link', { world: 'wcap', body: { world: 'vale', seed: 3 } });
+  const asked = [];
+  d.ai = { json: async (_job, messages) => {
+    asked.push(messages[1].content);
+    const seen = (messages[1].content.match(/"id":"(e\d+)"/) ?? [])[1] ?? 'e1';
+    return { summary: 'Busy.', hooks: [], moves: [{ op: 'act', kind: 'death', args: { agent: 'trader_1' }, why: 'a shock', because: [seen] }] };
+  } };
+  await r.call('PUT', '/architect', { world: 'wcap', body: { mode: 'off' } });
+  setClock(d, 'wcap', 7 * 1440);
+  await sync(d, 'wcap');
+  for (let i = 0; i < 5; i++) d.db.prepare("INSERT INTO auto_life_moves (world_id, day, op, body, why, size, state, at) VALUES ('wcap', 6, 'act', ?, 'x', 'big', 'waiting', '')").run(JSON.stringify({ kind: 'marry', args: { a: 'trader_0', b: `x${i}` }, why: 'x', secret: false }));
+  await r.call('PUT', '/architect', { world: 'wcap', body: { mode: 'suggest' } });
+  await r.call('POST', '/architect/look', { world: 'wcap' });
+  assert.match(asked[0], /5 cards already wait for the Game Master: make only small moves now/);
+  assert.equal((await r.call('GET', '/architect', { world: 'wcap' })).body.waiting.length, 5, 'no sixth card');
+  assert.ok(d.notes.some((n) => /1 left out: 5 cards already wait for you/.test(n.data?.text ?? '')));
+});
+
 test("minds: Minerva reads an NPC and records the party swaying them", async () => {
   const d = deps();
   const r = mod.worldRoutes(d);

@@ -102,11 +102,14 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   way: a Director death with `force: true` on a protected person said it worked but the engine's own check stopped it;
   a forced death now goes past the rules, and a death that still doesn't happen says so. A world saved before world
   rules were on no longer breaks when they are. Golden fingerprint refreshed (the state now holds the canon section).
+- **A few cards at a time.** At most 5 Architect cards wait for the GM; past that the model is told to make only small
+  moves, and a big move that would wait is left out (the GM's note says how many).
 - **Old Architect cards expire.** A card waiting for the GM expires when its front can no longer be pressed, when it is
   a copy of an older card, or after 28 world days; it moves to the Architect's log with the reason, so "Waiting for
   you" only holds moves that still make sense.
 - **Soak with the GM at the table** (`SEED=n DAYS=n` on `tests/test_soak.gd`): every 10 days a deed (a crime every
-  other time), a portent and a session mark, and the text scan reads fronts, pacts, magic, standing, rumour tables,
+  other time), a portent and a session mark; every 30 days dooms held and answered and a famous person locked (a
+  locked person who dies is a problem); and the text scan reads fronts, pacts, magic, standing, rumour tables,
   "Meanwhile..." and the prep sheet too. 20 seeds x 60 days and 4 seeds x 365 days clean. The year-long runs found
   groups "winning" within two days against monster sides that died out and came back: a side must now stay beaten a
   week before a group against it has won, and new followers a day from a group of their cause join it instead of
