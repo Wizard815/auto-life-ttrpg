@@ -235,6 +235,9 @@ export function makeArchitect(h) {
     const s = settings(d, worldId);
     const brief = await sidecar(d, 'GET', `/w/${row.life_id}/brief?since_day=${sinceDay}&count=15`);
     try { brief.fronts = (await sidecar(d, 'GET', `/w/${row.life_id}/fronts`)).fronts.map((f) => ({ id: f.id, name: f.name, impulse: f.impulse, next: f.portents[0] ?? '', doom: f.doom, can_press: f.can_advance !== false })); } catch { brief.fronts = []; }
+    // The GM's locks: the world won't kill these people, so the Architect isn't asked to try.
+    let locked = new Set();
+    try { locked = new Set(((await sidecar(d, 'GET', `/w/${row.life_id}/locks`)).locks ?? []).filter((l) => l.who && (l.against ?? ['death']).includes('death') && l.mode !== 'fate_bound').map((l) => l.who)); } catch { /* no world rules */ }
     let lists = {};
     try {
       const v = await sidecar(d, 'GET', `/w/${row.life_id}/director`);
@@ -250,6 +253,7 @@ export function makeArchitect(h) {
       s.intent ? `The Game Master's story notes:\n${s.intent}` : 'The Game Master left no story notes: keep the world lively and plausible.',
       `Brief (today is day ${brief.day}, ${brief.date}; ${brief.happened} things happened since day ${brief.since_day}):\n${JSON.stringify({ news: brief.news, wars: brief.wars, dm_goals: brief.dm_goals, arcs: brief.arcs, plots: brief.plots, groups: brief.groups, clocks: brief.clocks, fronts: brief.fronts, party_standing: brief.standing, movers: brief.movers })}`,
       lists.people ? `Ids you may use:\npeople: ${lists.people.join('; ')}\nsides: ${lists.sides.join('; ')}\ntowns: ${lists.towns.join('; ')}` : 'This world has no Director: give a summary and hooks, and no moves.',
+      locked.size ? `Locked by the Game Master (they can't die; never make a move to kill them): ${[...locked].join(', ')}` : '',
       waiting.length ? `Already waiting for the Game Master (don't repeat): ${waiting.join(' | ')}` : '',
       denied.length ? `The Game Master said no to these, and why (don't make moves like them): ${denied.join(' | ')}` : '',
       brief.moods === false ? 'This world has no moods: never use the mood act.' : '',
@@ -268,9 +272,12 @@ export function makeArchitect(h) {
     // Never queue the same move twice: once waiting for the GM is enough.
     const queued = all(d, "SELECT op, body FROM auto_life_moves WHERE world_id = ? AND state = 'waiting'", worldId);
     const stuck = new Set((brief.fronts ?? []).filter((f) => !f.can_press).map((f) => f.id));
-    const moves = found.filter((m, i) => !(m.op === 'front' && stuck.has(m.body.id)) && !queued.some((q) => sameMove(q, m)) && !found.slice(0, i).some((o) => sameMove(o, m)));
+    const kills = (m) => (m.op === 'act' && ['death', 'assassinate'].includes(m.body.kind) && [m.body.args?.agent, m.body.args?.target].some((x) => locked.has(x)))
+      || (m.op === 'goal' && m.body.kind === 'kill' && locked.has(m.body.target));
+    const moves = found.filter((m, i) => !(m.op === 'front' && stuck.has(m.body.id)) && !kills(m) && !queued.some((q) => sameMove(q, m)) && !found.slice(0, i).some((o) => sameMove(o, m)));
     moves.ungrounded = found.ungrounded;
-    const repeats = found.length - moves.length;
+    const lockDrops = found.filter(kills).length;
+    const repeats = found.length - moves.length - lockDrops;
     let done = 0; let waitingNow = 0; let failed = 0;
     for (const m of moves) {
       const go = s.mode === 'auto' || (s.mode === 'half' && m.size === 'small');
@@ -279,7 +286,7 @@ export function makeArchitect(h) {
       run(d, 'INSERT INTO auto_life_moves (world_id, run_id, day, op, body, why, size, state, note, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         worldId, runId, brief.day, m.op, JSON.stringify(m.body), m.why, m.size, state, note.slice(0, 300), at);
     }
-    gmNote(d, worldId, error ? `Auto-Life Architect (day ${brief.day}): ${error}` : `Auto-Life Architect (${brief.date}): ${String(ans.summary ?? '').slice(0, 220)}${moves.length ? ` · ${done} move${done === 1 ? '' : 's'} made${waitingNow ? `, ${waitingNow} waiting for you` : ''}${failed ? `, ${failed} refused by the world` : ''}` : ''}${moves.ungrounded ? ` · ${moves.ungrounded} dropped: they answered nothing that happened` : ''}${repeats ? ` · ${repeats} already waiting for you` : ''}`);
+    gmNote(d, worldId, error ? `Auto-Life Architect (day ${brief.day}): ${error}` : `Auto-Life Architect (${brief.date}): ${String(ans.summary ?? '').slice(0, 220)}${moves.length ? ` · ${done} move${done === 1 ? '' : 's'} made${waitingNow ? `, ${waitingNow} waiting for you` : ''}${failed ? `, ${failed} refused by the world` : ''}` : ''}${moves.ungrounded ? ` · ${moves.ungrounded} dropped: they answered nothing that happened` : ''}${repeats ? ` · ${repeats} already waiting for you` : ''}${lockDrops ? ` · ${lockDrops} dropped: they'd kill someone you locked` : ''}`);
     save(d, { ...s, last_day: brief.day });
     return { run: runId, day: brief.day, summary: ans?.summary ?? '', moves: moves.length, done, waiting: waitingNow, failed, ungrounded: moves.ungrounded ?? 0, error };
   }

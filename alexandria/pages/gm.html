@@ -32,7 +32,9 @@
 <section id="feel-box" hidden><h2>Feel sliders</h2><p class="small muted">Each slider moves many of the world's rules at once. 1 is the world as it was built.</p><div id="feel"></div></section>
 <section id="realm-box" hidden><h2>The world at a glance</h2><div id="realms"></div></section>
 <section id="stand-box" hidden><h2>The party's standing</h2><p class="small muted">How each side feels about the party. After a session, record what the party did: the sim moves standing (and their enemies' too) and remembers why.</p><div id="stand"></div></section>
-<section id="clock-box" hidden><h2>Clocks</h2><p class="small muted">The world's threats as clocks, named for what happens when they fill. Locked ones are secret from the players.</p><div id="clocks"></div></section>
+<section id="lock-box" hidden><h2>Locks</h2><p class="small muted">Keep a person or a town safe from the living world until you lift it: a locked person can't die by the world's hand (or the Architect's), a locked town can't be ruined. It can still change hands.</p><div id="locks"></div>
+<div class="row small"><input id="lock-who" placeholder="a person or a town" list="lock-names" style="width:14em"><datalist id="lock-names"></datalist><select id="lock-mode"><option value="law">no one, players too</option><option value="players_only">only the players can</option></select><input id="lock-why" placeholder="why (for you)" style="width:12em"><button id="lock-go">Lock</button></div></section>
+<section id="clock-box" hidden><h2>Clocks</h2><p class="small muted">The world's threats as clocks, named for what happens when they fill. The ones marked secret are hidden from the players.</p><div id="clocks"></div></section>
 <section id="hook-box" hidden><h2>Ready hooks</h2><p class="small muted">From what the world holds now: relics sides want, lost and plundered items, people with a claim on a seat.</p><div id="hooks"></div></section>
 <section id="feat-box" hidden><h2>What the world runs</h2><div id="features"></div></section>
 <section id="arcs-box" hidden><h2>Arcs, plots and quests</h2><div id="arcs"></div></section>
@@ -93,7 +95,7 @@ async function load() {
   el('unlink').onclick = () => act(() => call('POST', 'unlink', {}));
   show('feat-box', true);
   el('features').innerHTML = `<ul>${(st.report || []).map((f) => `<li><span class="tag">${esc(f.state)}</span> <strong>${esc(f.label || f.feature)}</strong>${f.state === 'off' && f.missing?.length ? ` <span class="small muted">needs ${esc(f.missing.join(', '))}</span>` : ''}${f.state === 'partly on' && f.without?.length ? ` <span class="small muted">works without ${esc(f.without.join(', '))}</span>` : ''}</li>`).join('')}</ul>`;
-  await Promise.all([since(), fronts(), rumours(), prep(), feel(), realms(), clocks(), standing(), hooks(), architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), review(), news()]);
+  await Promise.all([since(), fronts(), rumours(), prep(), feel(), realms(), clocks(), locks(), standing(), hooks(), architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), review(), news()]);
   fit();
 }
 
@@ -196,6 +198,17 @@ async function fronts() {
     <ol class="small">${f.portents.map((p) => `<li>${esc(p)}</li>`).join('')}</ol>
     <div class="small"><em>${esc(f.stakes)}</em> ${f.can_advance === false ? '' : `<button data-front="${esc(f.id)}">A portent comes true</button>`}</div></div>`).join('');
   el('fronts').querySelectorAll('[data-front]').forEach((b) => { b.onclick = async () => { await call('POST', 'front', { id: b.dataset.front }).catch(err); fronts(); clocks(); }; });
+  fit();
+}
+async function locks() {
+  const v = await call('GET', 'locks').catch(() => null);
+  if (!v) return show('lock-box', false);
+  show('lock-box', true);
+  const mode = { law: 'no one', players_only: 'only the players', fate_bound: 'fate-bound' };
+  el('locks').innerHTML = v.locks.length ? `<ul class="small">${v.locks.map((l) => `<li><strong>${esc(l.name)}</strong> ${l.who ? '(person)' : '(town)'} · ${esc(mode[l.mode] ?? l.mode)} · <span class="muted">${esc(l.text ?? '')}</span>${l.gm ? ` <button data-unlock="${esc(l.who ?? l.place)}">Lift</button>` : ' <span class="tag" title="set in the world\'s data">world rule</span>'}</li>`).join('')}</ul>` : '<p class="small muted">Nothing is locked.</p>';
+  el('locks').querySelectorAll('[data-unlock]').forEach((b) => { b.onclick = () => act(() => call('POST', 'unlock', { id: b.dataset.unlock })); });
+  call('GET', 'director').then((dv) => { el('lock-names').innerHTML = [...(dv.people ?? []), ...(dv.towns ?? [])].map((x) => `<option value="${esc(x.name)}">`).join(''); }).catch(() => {});
+  el('lock-go').onclick = () => { const who = el('lock-who').value.trim(); if (!who) return; act(async () => { await call('POST', 'lock', { id: who, mode: el('lock-mode').value, text: el('lock-why').value }); el('lock-who').value = ''; el('lock-why').value = ''; }); };
   fit();
 }
 async function clocks() {

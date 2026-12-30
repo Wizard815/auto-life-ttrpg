@@ -178,7 +178,7 @@ test('a sidecar that is down is a clear 502, not a crash', async () => {
 
 test('the MCP tools call the mod routes', () => {
   const names = mod.mcpTools.map((t) => t.name);
-  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_realms', 'auto_life_standing', 'auto_life_since', 'auto_life_clocks', 'auto_life_prep', 'auto_life_meanwhile', 'auto_life_rumours', 'auto_life_rewind', 'auto_life_fronts', 'auto_life_pacts', 'auto_life_magic', 'auto_life_hooks', 'auto_life_town_history', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
+  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_realms', 'auto_life_standing', 'auto_life_since', 'auto_life_clocks', 'auto_life_prep', 'auto_life_meanwhile', 'auto_life_rumours', 'auto_life_rewind', 'auto_life_fronts', 'auto_life_pacts', 'auto_life_lock', 'auto_life_magic', 'auto_life_hooks', 'auto_life_town_history', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
   const b = mod.mcpTools.find((t) => t.name === 'auto_life_builder');
   assert.ok(b.write && b.gmOnly);
   assert.deepEqual(b.call({ op: 'view' }), { method: 'GET', path: '/codemods/auto-life/builder' });
@@ -383,6 +383,29 @@ test('the Architect looks every few days, nudges at once, and big moves wait for
   setClock(d, 'wa', 28 * 1440);
   assert.equal((await sync(d, 'wa')).looks, 0);
   assert.equal(asked.length, 3);
+});
+
+test('the Architect never moves to kill someone the GM locked', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wal');
+  await r.call('POST', '/link', { world: 'wal', body: { world: 'vale', seed: 3 } });
+  const asked = [];
+  d.ai = { json: async (_job, messages) => {
+    asked.push(messages[1].content);
+    const seen = (messages[1].content.match(/"id":"(e\d+)"/) ?? [])[1] ?? 'e1';
+    return { summary: 'Quiet.', hooks: [], moves: [{ op: 'act', kind: 'death', args: { agent: 'trader_2' }, why: 'a shock', because: [seen] }, { op: 'goal', agent: 'captain', kind: 'kill', target: 'trader_2', why: 'a feud', because: [seen] }] };
+  } };
+  assert.equal((await r.call('POST', '/lock', { world: 'wal', body: { who: 'trader_2' } })).statusCode, 200);
+  await r.call('PUT', '/architect', { world: 'wal', body: { mode: 'off' } });
+  setClock(d, 'wal', 7 * 1440);
+  await sync(d, 'wal');
+  await r.call('PUT', '/architect', { world: 'wal', body: { mode: 'suggest' } });
+  await r.call('POST', '/architect/look', { world: 'wal' });
+  assert.match(asked[0], /Locked by the Game Master[^\n]*trader_2/, 'the model is told who is locked');
+  const v = (await r.call('GET', '/architect', { world: 'wal' })).body;
+  assert.equal(v.waiting.length, 0, JSON.stringify(v.waiting));
+  assert.ok(d.notes.some((n) => /2 dropped: they'd kill someone you locked/.test(n.data?.text ?? '')), JSON.stringify(d.notes.map((n) => n.data?.text)));
 });
 
 test("minds: Minerva reads an NPC and records the party swaying them", async () => {
@@ -604,6 +627,24 @@ test('fronts: the GM reads the top threats and advances one', async () => {
   const a = await r.call('POST', '/front', { world: 'wfr', body: { id: f.id } });
   assert.equal(a.statusCode, 200, JSON.stringify(a.body));
   assert.ok(d.notes.some((n) => /Auto-Life front:/.test(n.data.text)));
+});
+
+test('locks: the GM locks a person and a town by name, and lifts one', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wlk');
+  assert.equal((await r.call('POST', '/link', { world: 'wlk', body: { world: 'vale', seed: 3 } })).statusCode, 200);
+  assert.equal((await r.call('POST', '/lock', { world: 'wlk', role: 'player', body: { who: 'Reeve' } })).statusCode, 403, 'players never lock');
+  const a = await r.call('POST', '/lock', { world: 'wlk', body: { who: 'Reeve', text: 'the finale needs him' } });
+  assert.equal(a.statusCode, 200, JSON.stringify(a.body));
+  assert.ok(a.body.locks.some((l) => l.who && l.gm && l.text === 'the finale needs him'), JSON.stringify(a.body));
+  const b = await r.call('POST', '/lock', { world: 'wlk', body: { place: 'Millbrook', mode: 'players_only' } });
+  assert.equal(b.statusCode, 200, JSON.stringify(b.body));
+  assert.equal(b.body.locks.filter((l) => l.gm).length, 2);
+  assert.equal((await r.call('POST', '/lock', { world: 'wlk', body: { who: 'Nobody Atall' } })).statusCode, 400);
+  const u = await r.call('POST', '/unlock', { world: 'wlk', body: { who: 'Reeve' } });
+  assert.equal(u.statusCode, 200, JSON.stringify(u.body));
+  assert.deepEqual((await r.call('GET', '/locks', { world: 'wlk' })).body.locks.filter((l) => l.gm).map((l) => l.name), ['Millbrook']);
 });
 
 test('rewind: the GM takes the world back to a session mark, and the days are lived again', async () => {

@@ -29,19 +29,37 @@ extends LifeModule
 ## Players act through as_player(callable) (or ctx "by_player": true). What players break is kept in broken() for fate
 ## to work around later.
 ##
-## State s.canon: { refused: { action: n }, log: [last 50 refusals], broken: [player breaks], warnings: [bad rules] }.
+## The GM's locks (lock()/unlock(), 2026-12-30, research report: "show the protections as a one-click lock"): the
+## same entries as "protected", kept in the world's state instead of its data, so the GM can add and lift them in play.
+##
+## State s.canon: { refused: { action: n }, log: [last 50 refusals], broken: [player breaks], warnings: [bad rules],
+## locks: [GM locks] }.
 
 const ACTIONS := ["war", "peace", "ruin", "death", "marry", "pass_law", "defect", "found", "happening"]
 const CONDITIONS := ["between", "peoples", "people", "faction", "tags", "ids", "law", "place", "agent", "forced"]
 const LOG_KEEP := 50
+const LOCK_MODES := ["law", "fate_bound", "players_only"]
+const LOCK_AGAINST := { "who": ["death", "defect", "marry"], "place": ["ruin"] }
 
 var _player := 0
+var _force := 0
 var _rng := LifeRng.new()   # the kit's own dice (LifeKitDice keys), never the world's
 
 
 func setup() -> void:
-	s.canon = { "refused": {}, "log": [], "broken": [], "warnings": _check_rules() }
+	s.canon = _fresh()
 	w.add_gate(gate)
+
+
+func _fresh() -> Dictionary:
+	return { "refused": {}, "log": [], "broken": [], "warnings": _check_rules(), "locks": [] }
+
+
+## The state, made if missing: a world saved before world rules were switched on loads with none.
+func _st() -> Dictionary:
+	if not s.has("canon"):
+		s.canon = _fresh()
+	return s.canon
 
 
 func _cfg() -> Dictionary:
@@ -55,7 +73,17 @@ func as_player(act: Callable) -> void:
 	_player -= 1
 
 
+## The GM's own hand forcing an act (the Director's force: true): no rule or protection stops it, and nothing is logged
+## as broken (the GM chose it).
+func forced(act: Callable) -> void:
+	_force += 1
+	act.call()
+	_force -= 1
+
+
 func gate(action: String, ctx: Dictionary) -> bool:
+	if _force > 0:
+		return true
 	var by_player: bool = _player > 0 or bool(ctx.get("by_player", false))
 	# Breaks are kept only once every rule has said yes, so a later refusal leaves no break that never happened.
 	var breaks: Array = []
@@ -63,7 +91,7 @@ func gate(action: String, ctx: Dictionary) -> bool:
 		if _names(rule.get("never", ""), action) and _match(rule, action, ctx):
 			_refuse(action, ctx, rule.get("text", "world rule"))
 			return false
-	for p: Dictionary in _cfg().get("protected", []):
+	for p: Dictionary in _cfg().get("protected", []) + _st().get("locks", []):
 		if not _protects(p, action, ctx):
 			continue
 		var mode: String = p.get("mode", "law")
@@ -83,9 +111,54 @@ func gate(action: String, ctx: Dictionary) -> bool:
 	return true
 
 
+## The GM locks a person or a place: { who | place, mode (law), against (death / ruin), text }. A second lock on the
+## same one replaces the first. Returns "" or why it was refused.
+func lock(e: Dictionary) -> String:
+	var key := "who" if e.has("who") else "place" if e.has("place") else ""
+	if key == "":
+		return "give who (a person) or place"
+	var id := str(e[key])
+	if key == "who" and not s.agents.has(id):
+		return "no person '%s'" % id
+	if key == "place" and w.map.places.get(id) == null:
+		return "no place '%s'" % id
+	var mode := str(e.get("mode", "law"))
+	if not mode in LOCK_MODES:
+		return "mode is one of %s" % [LOCK_MODES]
+	var against: Array = e.get("against", [LOCK_AGAINST[key][0]]) if e.get("against") is Array else [LOCK_AGAINST[key][0]]
+	against = against.filter(func(a): return a in LOCK_AGAINST[key])
+	if against.is_empty():
+		return "against is some of %s" % [LOCK_AGAINST[key]]
+	unlock(id)
+	_st().locks = _st().get("locks", []) + [{ key: id, "mode": mode, "against": against,
+		"text": str(e.get("text", "the Game Master locked this")).substr(0, 200), "day": w.day() }]
+	return ""
+
+
+## Lifts the GM's lock on a person or place. True if there was one.
+func unlock(id: String) -> bool:
+	var before: Array = _st().get("locks", [])
+	_st().locks = before.filter(func(l): return str(l.get("who", l.get("place", ""))) != id)
+	return _st().locks.size() != before.size()
+
+
+## Every protection, the world's own (data) and the GM's locks: [{ who | place, mode, against, text, gm, day? }].
+func locks() -> Array:
+	var out := []
+	for p: Dictionary in _cfg().get("protected", []):
+		var q := p.duplicate()
+		q.gm = false
+		out.append(q)
+	for p: Dictionary in _st().get("locks", []):
+		var q := p.duplicate()
+		q.gm = true
+		out.append(q)
+	return out
+
+
 ## How many times the world was stopped (one action, or all).
 func refused(action := "") -> int:
-	var r: Dictionary = s.canon.refused
+	var r: Dictionary = _st().refused
 	if action != "":
 		return int(r.get(action, 0))
 	var n := 0
@@ -95,17 +168,17 @@ func refused(action := "") -> int:
 
 
 func log_entries() -> Array:
-	return s.canon.log
+	return _st().log
 
 
 ## Protections that gave way (to players, or the 1 time in 100 fate let go): { day, action, why, mode, ctx }.
 func broken() -> Array:
-	return s.canon.broken
+	return _st().broken
 
 
 ## Rules the world data got wrong (an unknown action or condition): shown in the kit report, never silently ignored.
 func warnings() -> Array:
-	return s.canon.warnings
+	return _st().warnings
 
 
 # --- Matching -----------------------------------------------------------------------------------------------------
@@ -249,15 +322,15 @@ func _faction_of(id) -> String:
 # --- Records --------------------------------------------------------------------------------------------------------
 
 func _refuse(action: String, ctx: Dictionary, why: String) -> void:
-	s.canon.refused[action] = int(s.canon.refused.get(action, 0)) + 1
-	var lg: Array = s.canon.log
+	_st().refused[action] = int(_st().refused.get(action, 0)) + 1
+	var lg: Array = _st().log
 	lg.append({ "day": w.day(), "action": action, "why": why, "ctx": ctx.duplicate() })
 	if lg.size() > LOG_KEEP:
 		lg.pop_front()
 
 
 func _broken(action: String, ctx: Dictionary, why: String, mode: String) -> void:
-	s.canon.broken.append({ "day": w.day(), "action": action, "why": why, "mode": mode, "ctx": ctx.duplicate(),
+	_st().broken.append({ "day": w.day(), "action": action, "why": why, "mode": mode, "ctx": ctx.duplicate(),
 		"by_player": _player > 0 or bool(ctx.get("by_player", false)) })
 
 

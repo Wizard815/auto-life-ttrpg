@@ -68,8 +68,17 @@ func act(kind: String, args: Dictionary, why := "", secret := false) -> Dictiona
 			elif not args.get("force", false) and not w.allows("death", { "agent": a.id, "why": why }):
 				out = { "ok": false, "note": "the world's rules protect %s (send force: true to override)" % a.name }
 			else:
-				w.agents.kill(a.id, str(args.get("why", why if why != "" else "dies")), because)
-				_tag_last(vis, because)
+				# The engine asks the world's rules again as it kills: a forced death goes past them (LifeCanon.forced).
+				var cn := w.module("canon") as LifeCanon
+				var die := func(): w.agents.kill(a.id, str(args.get("why", why if why != "" else "dies")), because)
+				if cn != null and args.get("force", false):
+					cn.forced(die)
+				else:
+					die.call()
+				if a.state != "dead":
+					out = { "ok": false, "note": "%s did not die (something in the world stopped it)" % a.name }
+				else:
+					_tag_last(vis, because)
 		"assassinate":
 			out = _hire(args, why, secret)
 		"marry":

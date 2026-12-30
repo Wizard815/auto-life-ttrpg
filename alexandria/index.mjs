@@ -590,6 +590,39 @@ function routes(d) {
     return out;
   }));
 
+  // ---- the GM's locks: the world can't kill a locked person or ruin a locked town ----
+  // A name or an id: "Valiell Wynald" or "valiell_wynald", "Sevania" or its id.
+  const lockTarget = async (row, b) => {
+    const raw = String(b.who ?? b.place ?? b.id ?? '').trim();
+    if (!raw) return {};
+    const v = await sidecar(d, 'GET', `/w/${row.life_id}/director`).catch(() => ({}));
+    const low = raw.toLowerCase();
+    const find = (xs) => (xs ?? []).find((x) => x.id === raw) ?? (xs ?? []).find((x) => String(x.name ?? '').toLowerCase() === low);
+    const p = b.place === undefined ? find(v.people) : null;
+    if (p) return { who: p.id };
+    const t = find(v.towns);
+    if (t) return { place: t.id };
+    return b.place !== undefined ? { place: raw } : { who: raw };
+  };
+  r.get('/locks', handler(async (_req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    return sidecar(d, 'GET', `/w/${row.life_id}/locks`);
+  }));
+  r.post('/lock', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const b = req.body ?? {};
+    const out = await sidecar(d, 'POST', `/w/${row.life_id}/lock`, { ...(await lockTarget(row, b)), mode: b.mode ?? 'law', ...(Array.isArray(b.against) ? { against: b.against } : {}), text: String(b.text ?? '').slice(0, 200) || 'the Game Master locked this' });
+    return out;
+  }));
+  r.post('/unlock', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const t = await lockTarget(row, req.body ?? {});
+    return sidecar(d, 'POST', `/w/${row.life_id}/unlock`, { id: t.who ?? t.place ?? '' });
+  }));
+
   // ---- magic in the world (GM): auras, and whether a spell cast somewhere misfires ----
   r.get('/pacts', handler(async (_req, res) => {
     needGM(res);
@@ -1007,6 +1040,10 @@ export default {
       call: (a) => (a.op === 'advance' ? { method: 'POST', path: path('front'), body: { id: a.id ?? '' } } : { method: 'GET', path: path(`fronts?count=${q(a.count ?? 3)}`) }) },
     { name: 'auto_life_pacts', description: "Patron pacts (GM, secret): which cult groups have bound themselves to a power (arcane, fey, holy or infernal; who it is, is yours to say), how deep the pact runs (rank 0-4: bolder, the patron's mark as an aura at their home, strange signs, the patron calls in its due) and when it deepens next. People going missing at a cult's home is the patron's due.", gmOnly: true, props: {},
       call: () => ({ method: 'GET', path: path('pacts') }) },
+    { name: 'auto_life_lock', description: "Locks (GM): keep a person or a town safe from the living world until the GM lifts it. A locked person can't die or be killed by the world (or the Architect); a locked town can't be ruined (it can still change hands). Mode law (default): no one, players included; players_only: only the players' own hands can; fate_bound: holds in 99 of 100 worlds. op list: every protection, the world's own and the GM's. op lock { who | place, mode, text }: who and place take a name or an id. op unlock { who | place }. The GM's own Director can still force a death past a lock.", write: true, gmOnly: true,
+      props: { op: { type: 'string', enum: ['list', 'lock', 'unlock'] }, who: { type: 'string', description: 'a person (name or id)' }, place: { type: 'string', description: 'a town (name or id)' }, mode: { type: 'string', enum: ['law', 'players_only', 'fate_bound'] }, text: { type: 'string', description: 'why, for the GM' } }, required: ['op'],
+      call: (a) => (a.op === 'list' ? { method: 'GET', path: path('locks') }
+        : { method: 'POST', path: path(a.op === 'unlock' ? 'unlock' : 'lock'), body: { ...(a.who ? { who: a.who } : { place: a.place ?? '' }), mode: a.mode, text: a.text } }) },
     { name: 'auto_life_magic', description: "Magic in the living world (GM): places that hold old power (auras: arcane, fey, holy, infernal, level 1 to 7; the Magic feel slider sets how many and how strong). op view: every aura. op at { place }: the aura at or near a place and the chance a spell cast there misfires (as a d20 of N or less). op misfire { place, who }: a spell was cast there at the table; the sim's dice say whether it misfired and how, from the kit's own table. Use it when a caster works magic somewhere strange.", write: true, gmOnly: true,
       props: { op: { type: 'string', enum: ['view', 'at', 'misfire'] }, place: { type: 'string' }, who: { type: 'string' } }, required: ['op'],
       call: (a) => (a.op === 'misfire' ? { method: 'POST', path: path('misfire'), body: { place: a.place ?? '', who: a.who ?? '' } }

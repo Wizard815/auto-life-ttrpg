@@ -28,6 +28,9 @@ extends RefCounted
 ##   POST /w/<id>/sway     { of, about, approach, margin, coins, why, by, toward }   the table works on someone's mind
 ##   GET  /w/<id>/brief    ?since_day&count       what an architect model reads to steer the world (LifeMinds.brief)
 ##   GET  /w/<id>/pacts                       cults' patron pacts: patron kind, rank 0..4, next rank (GM)
+##   GET  /w/<id>/locks                       every protection: the world's own and the GM's locks (GM)
+##   POST /w/<id>/lock    { who | place, mode, against, text }   the GM locks a person (death) or place (ruin)
+##   POST /w/<id>/unlock  { id }                                 lifts the GM's lock
 ##   GET  /w/<id>/magic    ?place              every aura (GM), or the aura at a place and a spell's misfire chance there
 ##   POST /w/<id>/misfire  { place, who }      a spell cast there: did it misfire, and how (the kit's own table)
 ##   POST /w/<id>/preview/<act> {…}          a dry run of a Director move: what would happen, then put back (GM)
@@ -261,6 +264,24 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			return [200, { "day": w.day(), "pacts": pm.view().map(func(p):
 				p.home_name = _name_of(nm, str(p.home))
 				return p) }]
+		["GET", "locks"], ["POST", "lock"], ["POST", "unlock"]:
+			# The GM's locks (LifeCanon): the world can't kill a locked person or ruin a locked place; players can still,
+			# unless the mode is "law".
+			var cn := w.module("canon") as LifeCanon
+			if cn == null:
+				return [409, { "error": "this world has no world rules (data 'canon')" }]
+			if method == "POST":
+				if what == "lock":
+					var why := cn.lock(body)
+					if why != "":
+						return [400, { "error": why }]
+				elif not cn.unlock(str(body.get("id", ""))):
+					return [404, { "error": "no lock of the Game Master's on '%s'" % body.get("id", "") }]
+				_save(id, w)
+			var nm := _names(w)
+			return [200, { "day": w.day(), "locks": cn.locks().map(func(l):
+				l.name = _name_of(nm, str(l.get("who", l.get("place", ""))))
+				return l) }]
 		["GET", "magic"]:
 			# Magic in the world (GM): every aura, or the aura at a place and a spell's misfire chance there.
 			var mg := w.module("magic") as LifeMagic
@@ -936,6 +957,8 @@ func _create(id: String, body: Dictionary) -> Array:
 		d.magic = {}
 	if not d.has("pacts"):
 		d.pacts = {}
+	if not d.has("canon"):
+		d.canon = {}
 	DirAccess.make_dir_recursive_absolute(_dir(id))
 	# world.bin is the exact copy the world is rebuilt from (Godot's JSON reader is off in the last digit for about a
 	# third of decimals, so a world rebuilt from JSON would drift); world.json is there for people to read.
@@ -969,6 +992,8 @@ func _make(d: Dictionary) -> LifeWorld:
 		d.magic = {}
 	if d.has("arcs") and not d.has("pacts"):
 		d.pacts = {}
+	if d.has("arcs") and not d.has("canon"):
+		d.canon = {}
 	var w := LifeWorld.new(d)
 	w.set_meta("kit", LifeKit.attach(w))
 	return w

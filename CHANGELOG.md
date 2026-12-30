@@ -87,6 +87,13 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   not queued again (it had asked to press the same front five times; the GM is told "n already waiting"), and a
   misspelt or named id ("aleel_rosell", "Corila") is mended to the id it plainly means (one or two letters off, no
   other id as close) before the world sees it.
+- **Locks.** The GM locks a person or a town (Living world tab, `POST lock`/`unlock`, Minerva's `auto_life_lock`):
+  the world can't kill a locked person or ruin a locked town, "only the players can" leaves it to the table, and the
+  Architect is told who is locked and its moves to kill them are dropped. Locks live in the world's state, so they last
+  through saves and rewinds. New and older table worlds get world rules (`canon`) switched on, empty. Fixed on the
+  way: a Director death with `force: true` on a protected person said it worked but the engine's own check stopped it;
+  a forced death now goes past the rules, and a death that still doesn't happen says so. A world saved before world
+  rules were on no longer breaks when they are. Golden fingerprint refreshed (the state now holds the canon section).
 - **Old Architect cards expire.** A card waiting for the GM expires when its front can no longer be pressed, when it is
   a copy of an older card, or after 28 world days; it moves to the Architect's log with the reason, so "Waiting for
   you" only holds moves that still make sense.
