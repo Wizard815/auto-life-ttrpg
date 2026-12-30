@@ -120,6 +120,8 @@ Money, goods and factions are not read from the export yet: towns get plain stan
 
 ## Before a session: since last session, clocks, hooks
 
+The short version, before, at and after the table: [docs/running-a-session.md](../docs/running-a-session.md).
+
 On the Living world tab (always there; tools for Minerva):
 
 - **Since last session** (`auto_life_since`): what is coming for the party (clocks at 3/4, beats due in two weeks,
