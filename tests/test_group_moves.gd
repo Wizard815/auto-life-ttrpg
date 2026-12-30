@@ -75,5 +75,13 @@ func _init() -> void:
 		var realm := cz.take_land("gd")
 		var hot: Dictionary = w.s.causes.heat.get("free_vale", {})
 		check(realm != "" and hot.keys().any(func(t): return t != home and t in crown_towns and float(hot[t]) >= 2.0), "the cause catches in the crown's towns nearby: %s" % [hot])
+	# The world's own causes: a raid by monsters lights "defend" in that town; a conquest lights "rebel".
+	var monsters: Array = w.s.factions.keys().filter(func(f): return w.factions.kind(f) in ["monster", "bandit"])
+	if not monsters.is_empty():
+		w.event("raid", "millbrook", "%s raid millbrook" % monsters[0], { "faction": monsters[0] })
+		check(cz.causes().has("auto_defend_" + monsters[0]) and float(w.s.causes.heat["auto_defend_" + monsters[0]].get("millbrook", 0.0)) > 0.0, "a raid lights the town's will to defend itself")
+	w.event("town_taken", "millbrook", "crown takes millbrook", { "faction": "crown", "from": "rebels" })
+	check(cz.causes().has("auto_rebel_crown"), "a conquest lights a rising against the conqueror")
+	check(w.s.events.any(func(e): return e.kind == "cause_sparked" and e.vis == ["gm"]), "the GM hears the talk turn")
 	print("test_group_moves: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)

@@ -82,6 +82,10 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   hooks. Sidecar `magic`, `misfire`; tool `auto_life_magic`.
 - **Three clues** (the Alexandrian's Three Clue Rule): a plot with fewer than three leads left for the party to find is
   flagged on the Director page and in "since last session".
+- **The world lights its own causes** (`causes_rules` `auto`, on in new worlds): a town taken lights "rebel against
+  the new side" there, a monster or bandit raid "defend against the raiders", a levy or war tax "rebel against that
+  side" at its seat. Plain causes that only name who is involved, so groups can rise in a world with no hand-made
+  causes; the GM hears the talk turn and sees them like any other. Golden fingerprint refreshed.
 - **The slider sweep takes seeds and writes a CSV** (`SEEDS=7,8,9 CSV=sweep.csv`), counts groups and auras, and
   sweeps the Groups, Magic and Monsters sliders too. **It found the Magic slider did nothing in a living world**
   (auras were placed once, at the Magic level the world was made with): moving it now wakes or fades the world's own

@@ -36,6 +36,12 @@ extends LifeModule
 ##   6. End     won (who it is against is dead, or a side with no towns and no lairs left), lost (fewer members than
 ##              its line), or the leader dies and nobody steps up. Members go home with the memory.
 ##
+## Causes of the world's own (data "causes_rules" { auto: true }; on in new worlds): with no hand-made cause, what
+## happens lights plain ones, so groups rise in any world:
+##   a town taken           "rebel against <the new side>" in that town (heat 3)
+##   a monster or bandit raid "defend against <the raiders>" in that town (heat 2)
+##   a levy or war tax      "rebel against <that side>" in its seat (heat 1)
+## Each is a cause like any other (the GM sees it, can break up its groups); it only names who is involved.
 ## A cause also takes "unite": true with a dominance share (data "causes_rules" { dominance: 0.4 }): when one side holds
 ## more than that share of the towns, a "stop them" cause against it sparks in every town it doesn't hold (the
 ## balance-against-the-strong rule of section 8).
@@ -160,6 +166,8 @@ func _heard(e: Dictionary) -> void:
 	var place := str(e.get("place", ""))
 	if place == "" or not w.s.settlements.has(place):
 		return
+	if _rules().get("auto", false) == true:
+		_auto(e, place)
 	var all := causes()
 	for id: String in all:
 		var c: Dictionary = all[id]
@@ -173,6 +181,38 @@ func _heard(e: Dictionary) -> void:
 			continue
 		spark(id, place, float(fed[e.kind]) * _feel())
 		s.causes.get_or_add("seen", {})[id] = true
+
+
+## The world's own causes, lit by what happens (see the header).
+func _auto(e: Dictionary, place: String) -> void:
+	var f := str(e.get("faction", ""))
+	if f == "" or not w.s.factions.has(f) or w.factions.kind(f) == "free":
+		return
+	var want := ""
+	var heat := 0.0
+	match str(e.kind):
+		"town_taken":
+			want = "rebel"
+			heat = 3.0
+		"raid":
+			if not w.factions.kind(f) in ["monster", "bandit"]:
+				return
+			want = "defend"
+			heat = 2.0
+		"law_passed":
+			if not str(e.get("law", "")) in ["levy", "war_tax"]:
+				return
+			want = "rebel"
+			heat = 1.0
+		_:
+			return
+	var id := "auto_%s_%s" % [want, f]
+	if not causes().has(id):
+		var r := add({ "id": id, "want": want, "against": f, "name": ("the folk against %s" if want == "rebel" else "the watch against the %s") % f })
+		if not r.get("ok", false):
+			return
+		_event("cause_sparked", place, "talk in %s turns to %s %s" % [place, "rising against" if want == "rebel" else "standing against", f], { "cause": id })
+	spark(id, place, heat * _feel())
 
 
 ## The ids an event is about: its fields and the words of its text (texts keep ids).

@@ -897,6 +897,8 @@ func _create(id: String, body: Dictionary) -> Array:
 		d.conspiracies = []
 	if not d.has("causes"):
 		d.causes = []
+		if not d.has("causes_rules"):
+			d.causes_rules = { "auto": true }
 	if not d.has("macros"):
 		d.macros = {}
 	if not d.has("standing"):
