@@ -203,7 +203,7 @@ func _tick(id: String) -> void:
 	p.progress = minf(1.0, float(p.progress) + (0.75 + 0.1 * size) / float(p.days))
 	if p.recruit and (w.day() - int(p.made)) % RECRUIT_EVERY == RECRUIT_EVERY - 1 and _roll(id, "recruit") < 0.6 * (w.knob("groups") if w.module("macros") != null else 1.0):
 		_recruit(id)
-	if p.progress >= 1.0:
+	if p.progress >= 1.0 and not LifeDooms.held(w, "plot:" + id, "plot", "%s strikes" % p.name, str(_alive(p.leader).get("at", ""))):
 		_strike(id)
 
 

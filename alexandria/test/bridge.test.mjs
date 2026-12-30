@@ -178,7 +178,7 @@ test('a sidecar that is down is a clear 502, not a crash', async () => {
 
 test('the MCP tools call the mod routes', () => {
   const names = mod.mcpTools.map((t) => t.name);
-  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_realms', 'auto_life_standing', 'auto_life_since', 'auto_life_clocks', 'auto_life_prep', 'auto_life_meanwhile', 'auto_life_rumours', 'auto_life_rewind', 'auto_life_fronts', 'auto_life_pacts', 'auto_life_lock', 'auto_life_magic', 'auto_life_hooks', 'auto_life_town_history', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
+  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_realms', 'auto_life_standing', 'auto_life_since', 'auto_life_clocks', 'auto_life_prep', 'auto_life_meanwhile', 'auto_life_rumours', 'auto_life_rewind', 'auto_life_fronts', 'auto_life_pacts', 'auto_life_dooms', 'auto_life_lock', 'auto_life_magic', 'auto_life_hooks', 'auto_life_town_history', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
   const b = mod.mcpTools.find((t) => t.name === 'auto_life_builder');
   assert.ok(b.write && b.gmOnly);
   assert.deepEqual(b.call({ op: 'view' }), { method: 'GET', path: '/codemods/auto-life/builder' });
@@ -645,6 +645,25 @@ test('locks: the GM locks a person and a town by name, and lifts one', async () 
   const u = await r.call('POST', '/unlock', { world: 'wlk', body: { who: 'Reeve' } });
   assert.equal(u.statusCode, 200, JSON.stringify(u.body));
   assert.deepEqual((await r.call('GET', '/locks', { world: 'wlk' })).body.locks.filter((l) => l.gm).map((l) => l.name), ['Millbrook']);
+});
+
+test('dooms: with hold on, a plot waits at the brink until the GM lets it go', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wdm');
+  assert.equal((await r.call('POST', '/link', { world: 'wdm', body: { world: 'vale', seed: 3 } })).statusCode, 200);
+  assert.equal((await r.call('GET', '/dooms', { world: 'wdm', role: 'player' })).statusCode, 403);
+  assert.equal((await r.call('POST', '/dooms', { world: 'wdm', body: { hold: true } })).body.hold, true);
+  await r.call('POST', '/plots/add', { world: 'wdm', body: { leader: 'Reeve', goal: { kind: 'kill', target: 'King' }, days: 8 } });
+  setClock(d, 'wdm', 15 * 1440);
+  await sync(d, 'wdm');
+  const v = (await r.call('GET', '/dooms', { world: 'wdm' })).body;
+  assert.equal(v.waiting.length, 1, JSON.stringify(v));
+  const a = await r.call('POST', '/doom', { world: 'wdm', body: { id: v.waiting[0].id, go: false } });
+  assert.equal(a.statusCode, 200, JSON.stringify(a.body));
+  assert.ok(d.notes.some((n) => /Auto-Life: held back/.test(n.data.text)));
+  const p = (await r.call('GET', '/prep', { world: 'wdm' })).body;
+  assert.ok(p.sheet.dooms && Array.isArray(p.sheet.dooms.waiting), 'the prep sheet carries what waits');
 });
 
 test('rewind: the GM takes the world back to a session mark, and the days are lived again', async () => {

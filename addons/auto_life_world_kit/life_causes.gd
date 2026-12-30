@@ -532,6 +532,8 @@ func _land(gid: String, want: String) -> void:
 		g.erase("ultimatum")
 		_event("group_backs_down", g.home, "%s backs down from its demand for %s" % [g.name, g.home], { "group": gid }, [])
 		return
+	if LifeDooms.held(w, "group:" + gid, "group", "%s rises for %s against %s" % [g.name, g.home, owner], g.home, owner):
+		return
 	var chance := clampf(float(odds.ratio) - 0.3, 0.2, 0.9)
 	if _roll(g.cause, g.home, "land:" + gid) < chance:
 		take_land(gid)

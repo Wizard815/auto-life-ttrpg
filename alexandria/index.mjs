@@ -590,6 +590,25 @@ function routes(d) {
     return out;
   }));
 
+  // ---- dooms wait for the GM: a plot about to strike or a group about to rise stops at the brink ----
+  r.get('/dooms', handler(async (_req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    return sidecar(d, 'GET', `/w/${row.life_id}/dooms`);
+  }));
+  r.post('/dooms', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    return sidecar(d, 'POST', `/w/${row.life_id}/dooms`, { hold: req.body?.hold === true });
+  }));
+  r.post('/doom', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const out = await sidecar(d, 'POST', `/w/${row.life_id}/doom`, { id: String(req.body?.id ?? ''), go: req.body?.go === true });
+    gmNote(d, worldOf(res), `Auto-Life: ${out.note}`);
+    return out;
+  }));
+
   // ---- the GM's locks: the world can't kill a locked person or ruin a locked town ----
   // A name or an id: "Valiell Wynald" or "valiell_wynald", "Sevania" or its id.
   const lockTarget = async (row, b) => {
@@ -1040,6 +1059,10 @@ export default {
       call: (a) => (a.op === 'advance' ? { method: 'POST', path: path('front'), body: { id: a.id ?? '' } } : { method: 'GET', path: path(`fronts?count=${q(a.count ?? 3)}`) }) },
     { name: 'auto_life_pacts', description: "Patron pacts (GM, secret): which cult groups have bound themselves to a power (arcane, fey, holy or infernal; who it is, is yours to say), how deep the pact runs (rank 0-4: bolder, the patron's mark as an aura at their home, strange signs, the patron calls in its due) and when it deepens next. People going missing at a cult's home is the patron's due.", gmOnly: true, props: {},
       call: () => ({ method: 'GET', path: path('pacts') }) },
+    { name: 'auto_life_dooms', description: "Dooms that wait for the GM: with hold on, a plot about to strike or a group about to rise for its town stops at the brink until the GM lets it happen or holds it back (the plot loses its moment, the group backs down). op view: whether hold is on and what waits. op hold { on }: turn it on or off (off lets whatever waits go ahead). op go { id } / op stop { id }: only when the GM says so.", write: true, gmOnly: true,
+      props: { op: { type: 'string', enum: ['view', 'hold', 'go', 'stop'] }, on: { type: 'boolean' }, id: { type: 'string' } }, required: ['op'],
+      call: (a) => (a.op === 'view' ? { method: 'GET', path: path('dooms') } : a.op === 'hold' ? { method: 'POST', path: path('dooms'), body: { hold: a.on === true } }
+        : { method: 'POST', path: path('doom'), body: { id: a.id ?? '', go: a.op === 'go' } }) },
     { name: 'auto_life_lock', description: "Locks (GM): keep a person or a town safe from the living world until the GM lifts it. A locked person can't die or be killed by the world (or the Architect); a locked town can't be ruined (it can still change hands). Mode law (default): no one, players included; players_only: only the players' own hands can; fate_bound: holds in 99 of 100 worlds. op list: every protection, the world's own and the GM's. op lock { who | place, mode, text }: who and place take a name or an id. op unlock { who | place }. The GM's own Director can still force a death past a lock.", write: true, gmOnly: true,
       props: { op: { type: 'string', enum: ['list', 'lock', 'unlock'] }, who: { type: 'string', description: 'a person (name or id)' }, place: { type: 'string', description: 'a town (name or id)' }, mode: { type: 'string', enum: ['law', 'players_only', 'fate_bound'] }, text: { type: 'string', description: 'why, for the GM' } }, required: ['op'],
       call: (a) => (a.op === 'list' ? { method: 'GET', path: path('locks') }

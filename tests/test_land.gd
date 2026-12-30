@@ -94,5 +94,33 @@ func _init() -> void:
 	var w3 := LifeWorld.new(d)
 	LifeKit.attach(w3)
 	check((w3.module("causes") as LifeCauses)._land_rules().is_empty(), "causes_rules land: false turns it off")
+	# Dooms wait for the GM: the same rising stops at the brink until the GM lets it go.
+	sv.handle("POST", "/w/l4/create", {}, { "world": "vale", "seed": 3 })
+	var w4: LifeWorld = sv.worlds["l4"]
+	sv.handle("POST", "/w/l4/dooms", {}, { "hold": true })
+	var gs4 := _rise(sv, "l4", w4)
+	if not gs4.is_empty():
+		var g4: Dictionary = w4.s.causes.groups[gs4[0].id]
+		var t4: String = g4.home
+		var o4 := w4.factions.owner_of(t4)
+		# Kept weak (another side may storm it first: then the card must go).
+		for day in 42:
+			w4.s.settlements[t4].guards = 2.0
+			w4.s.factions[o4].pool = 10.0
+			sv.handle("POST", "/w/l4/advance", {}, { "days": 1 })
+			if w4.s.get("dooms", {}).get("waiting", {}).has("group:" + gs4[0].id):
+				break
+		var dv: Dictionary = sv.handle("GET", "/w/l4/dooms", {}, {})[1]
+		check(g4.state == "active" and dv.waiting.any(func(x): return x.id == "group:" + gs4[0].id), "the rising waits for the GM at the brink: %s %s" % [g4.state, dv])
+		sv.handle("POST", "/w/l4/doom", {}, { "id": "group:" + gs4[0].id, "go": true })
+		for day in 7:
+			w4.s.settlements[t4].guards = 2.0
+			w4.s.factions[o4].pool = 10.0
+			sv.handle("POST", "/w/l4/advance", {}, { "days": 1 })
+		if w4.factions.owner_of(t4) != o4 and g4.state == "active":
+			# The world moved on (another side stormed the town first): the card is gone.
+			check(sv.handle("GET", "/w/l4/dooms", {}, {})[1].waiting.is_empty() and w4.s.dooms.go.is_empty(), "a doom the world moved past leaves the list")
+		else:
+			check(g4.state != "active", "let go, it rises at the next look: %s" % g4.state)
 	print("test_land: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)

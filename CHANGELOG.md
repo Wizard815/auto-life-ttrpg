@@ -87,6 +87,11 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   not queued again (it had asked to press the same front five times; the GM is told "n already waiting"), and a
   misspelt or named id ("aleel_rosell", "Corila") is mended to the id it plainly means (one or two letters off, no
   other id as close) before the world sees it.
+- **Dooms wait for the GM** (`POST dooms {hold}`, `POST doom {id, go}`, Minerva's `auto_life_dooms`, a box on the
+  Fronts card): with hold on, a plot about to strike or a group about to rise for its town stops at the brink until
+  the GM lets it happen or holds it back (the plot drops back to three quarters, the group backs down). A doom the
+  world moved past (the plot ended, another side took the town) leaves the list. Off by default; nothing changes in
+  the world's state until the GM turns it on. The prep sheet lists what waits.
 - **The hunt has a face.** From Wanted 2 a side's bounty goes to a named hunter (its best fighter, else a sell-sword),
   named in the news, the standing table and the prep sheet; a side hunting the party is a front card ("bounty, squads,
   taken on sight" as portents, the hunter as its cast), and "a portent comes true" makes the hunt a step worse.

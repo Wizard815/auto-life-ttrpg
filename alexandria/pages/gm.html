@@ -27,7 +27,7 @@
 <section id="since-box" hidden><h2>Since last session</h2><p class="small muted">Read this before the next session: what is coming for the party, the news that mattered, and what changed in each town. Mark the session when you sit down to play (or when you stop), and the next look starts there.</p><div id="since"></div></section>
 <section id="prep-box"><h2>Prep sheet</h2><p class="small muted">Everything above in one page to read or print before play: what is coming, the fronts, clocks, hooks, the party's standing, and the talk of the party's town.</p><div class="row small"><button id="prep-go">Make the sheet</button> <button id="prep-copy" hidden>Copy</button> <button id="prep-print" hidden>Print</button></div><pre id="prep" class="small" style="white-space:pre-wrap"></pre></section>
 <section id="rum-box" hidden><h2>Rumour table</h2><p class="small muted">What a town is saying, from what it has really heard. Roll the die when the party asks around. Only you see which lines are true.</p><div class="row small"><select id="rum-place"></select> <select id="rum-die"><option>6</option><option>8</option></select> <button id="rum-go">Make the table</button></div><div id="rumours"></div></section>
-<section id="front-box" hidden><h2>Fronts</h2><p class="small muted">The three biggest threats the world is running, each with what it wants, who is in it, what comes next, and what happens if no one stops it. "A portent comes true" moves one a step on.</p><div id="fronts"></div></section>
+<section id="front-box" hidden><h2>Fronts</h2><p class="small muted">The three biggest threats the world is running, each with what it wants, who is in it, what comes next, and what happens if no one stops it. "A portent comes true" moves one a step on.</p><label class="small"><input type="checkbox" id="doom-hold"> Dooms wait for me: a plot about to strike or a group about to rise stops at the brink until I say so</label><div id="dooms"></div><div id="fronts"></div></section>
 <section id="arch-box" hidden><h2>The Architect</h2><p class="small muted">A model looks at the world every few days and steers it with your story notes, only through the Director. Small nudges happen at once in Half mode; big moves wait for you here.</p><div id="arch"></div></section>
 <section id="feel-box" hidden><h2>Feel sliders</h2><p class="small muted">Each slider moves many of the world's rules at once. 1 is the world as it was built.</p><div id="feel"></div></section>
 <section id="realm-box" hidden><h2>The world at a glance</h2><div id="realms"></div></section>
@@ -158,6 +158,7 @@ function prepText(v) {
   sec('Coming for the party', (s.since?.coming || []).map((c) => `${c.name} (${c.when}; then: ${c.fills})${c.secret ? ' [secret]' : ''}`));
   sec('Since last session', (s.since?.news || []).map((n) => n.text));
   sec('Fronts', (s.fronts?.fronts || []).map((f) => `${f.name}: ${f.impulse}. Next: ${f.portents[0] || '-'}. Doom: ${f.doom}. ${f.stakes}`));
+  sec('Waiting for you', (s.dooms?.waiting || []).map((x) => `${x.text} (since day ${x.day})`));
   sec('Clocks', (s.clocks?.clocks || []).map((c) => `${c.name} ${c.filled}/${c.segments}${c.secret ? ' [secret]' : ''}`));
   sec('Hooks', (s.hooks?.hooks || []).slice(0, 6).map((h) => h.text));
   const st = s.standing; if (st) sec('The party', [st.renown ? `renown: ${st.renown.label}` : '', st.rival?.name ? `rival: ${st.rival.name}` : '', ...(st.sides || []).slice(0, 6).map((x) => `${x.side_name}: ${x.band}${x.wanted > 0 ? `, wanted (${x.label})${x.hunter_name ? `, hunted by ${x.hunter_name}` : ''}` : ''}`)].filter(Boolean));
@@ -190,9 +191,16 @@ async function rumours() {
   };
 }
 async function fronts() {
-  const v = await call('GET', 'fronts').catch(() => null);
-  if (!v || !v.fronts.length) return show('front-box', false);
+  const [v, dm] = await Promise.all([call('GET', 'fronts').catch(() => null), call('GET', 'dooms').catch(() => null)]);
+  if ((!v || !v.fronts.length) && !dm?.waiting?.length && !dm) return show('front-box', false);
   show('front-box', true);
+  if (dm) {
+    el('doom-hold').checked = !!dm.hold;
+    el('doom-hold').onchange = () => act(() => call('POST', 'dooms', { hold: el('doom-hold').checked }));
+    el('dooms').innerHTML = dm.waiting.length ? `<h3 style="font-size:14px;margin:10px 0 4px">Waiting for you</h3><ul class="small">${dm.waiting.map((x) => `<li>${esc(x.text)} <span class="muted">since day ${x.day}</span> <button data-doom="${esc(x.id)}" data-go="1">Let it happen</button> <button data-doom="${esc(x.id)}" data-go="0">Hold it back</button></li>`).join('')}</ul>` : '';
+    el('dooms').querySelectorAll('[data-doom]').forEach((b) => { b.onclick = () => act(() => call('POST', 'doom', { id: b.dataset.doom, go: b.dataset.go === '1' })); });
+  }
+  if (!v || !v.fronts.length) { el('fronts').innerHTML = ''; return fit(); }
   el('fronts').innerHTML = v.fronts.map((f) => `<div style="margin:0 0 10px"><strong>${esc(f.name)}</strong>${f.secret ? ' <span class="tag">secret</span>' : ''} <span class="small muted">${esc(f.impulse)}</span>
     <div class="small">${f.cast.length ? `Cast: ${esc(f.cast.join(', '))} · ` : ''}Doom: ${esc(f.doom)}</div>
     <ol class="small">${f.portents.map((p) => `<li>${esc(p)}</li>`).join('')}</ol>

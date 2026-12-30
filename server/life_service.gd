@@ -28,6 +28,9 @@ extends RefCounted
 ##   POST /w/<id>/sway     { of, about, approach, margin, coins, why, by, toward }   the table works on someone's mind
 ##   GET  /w/<id>/brief    ?since_day&count       what an architect model reads to steer the world (LifeMinds.brief)
 ##   GET  /w/<id>/pacts                       cults' patron pacts: patron kind, rank 0..4, next rank (GM)
+##   GET  /w/<id>/dooms                       dooms waiting for the GM, and whether they wait (hold)
+##   POST /w/<id>/dooms   { hold }                                 dooms wait for the GM (true) or not
+##   POST /w/<id>/doom    { id, go }                               let it happen (go: true) or hold it back
 ##   GET  /w/<id>/locks                       every protection: the world's own and the GM's locks (GM)
 ##   POST /w/<id>/lock    { who | place, mode, against, text }   the GM locks a person (death) or place (ruin)
 ##   POST /w/<id>/unlock  { id }                                 lifts the GM's lock
@@ -264,6 +267,21 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			return [200, { "day": w.day(), "pacts": pm.view().map(func(p):
 				p.home_name = _name_of(nm, str(p.home))
 				return p) }]
+		["GET", "dooms"], ["POST", "dooms"], ["POST", "doom"]:
+			# Dooms wait for the GM (LifeDooms): with hold on, a plot about to strike or a group about to rise stops at the
+			# brink until the GM lets it happen or holds it back.
+			if method == "POST" and what == "dooms":
+				LifeDooms.set_hold(w, bool(body.get("hold", false)))
+				_save(id, w)
+			var dout := {}
+			if what == "doom":
+				dout = LifeDooms.answer(w, str(body.get("id", "")), bool(body.get("go", false)))
+				if not dout.ok:
+					return [400, { "error": dout.note }]
+				_save(id, w)
+			var dnm := _names(w)
+			return [200, { "day": w.day(), "hold": LifeDooms.on(w), "note": "" if dout.is_empty() else _named(dnm, str(dout.note)),
+				"waiting": LifeDooms.waiting(w).map(func(x): return { "id": x.key, "kind": x.kind, "text": _named(dnm, str(x.text)), "day": x.day, "place_name": _name_of(dnm, str(x.place)) }) }]
 		["GET", "locks"], ["POST", "lock"], ["POST", "unlock"]:
 			# The GM's locks (LifeCanon): the world can't kill a locked person or ruin a locked place; players can still,
 			# unless the mode is "law".
@@ -314,7 +332,7 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			# A session prep sheet (the Alexandrian's campaign status document): one read before play, from the parts above.
 			var pp := str(query.get("place", ""))
 			var sections := {}
-			for part in [["since", "/since"], ["fronts", "/fronts"], ["clocks", "/clocks"], ["hooks", "/hooks"]]:
+			for part in [["since", "/since"], ["fronts", "/fronts"], ["dooms", "/dooms"], ["clocks", "/clocks"], ["hooks", "/hooks"]]:
 				var r := handle("GET", "/w/%s%s" % [id, part[1]], {}, {})
 				sections[part[0]] = r[1] if r[0] == 200 else {}
 			if pp != "" and _has_place(w, pp):
