@@ -10,6 +10,8 @@ extends LifeModule
 ##             good (true: for the side; false: against it), why }. A minor deed is 1 point, major 2, huge 5 (x3 to
 ##             reach the scale's ends in a campaign); a minor deed never moves standing past liked or disliked, a major
 ##             one past admired or hated. Each deed is logged with the day and why, so every change has its reason.
+##   people    a deed for or against a person: they remember it (an opinion of "party:<id>", 10 points a step, for a
+##             year), and it counts for their side unless they belong to none (kind "free")
 ##   ripple    a deed against a side pleases its enemies at war with it (half, rounded down); a deed for it does the
 ##             reverse. Allies are not guessed at.
 ##   fading    every 30 days, standing inside liked..disliked drifts one point back to ignored (strong feelings stay)
@@ -94,6 +96,13 @@ func deed(party: String, target: String, size: String, good: bool, why: String) 
 		return {}
 	var n: int = SIZE[size] * (1 if good else -1)
 	var out := {}
+	# A deed for or against a person: they remember it (10 opinion points a step), and their side counts it unless
+	# they belong to no real side (the unaffiliated "free" folk).
+	if not w.agents.agent(target).is_empty():
+		w.agents.add_opinion(target, "party:" + party, float(n * 10), why if why != "" else ("the party helped me" if good else "the party wronged me"), 365)
+		out[target] = n * 10
+		if w.factions.kind(side) == "free":
+			return out
 	var d := _move(party, side, n, CAP[size], why, size, good)
 	if d != 0:
 		out[side] = d

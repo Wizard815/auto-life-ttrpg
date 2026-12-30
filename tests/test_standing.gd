@@ -47,6 +47,7 @@ func _init() -> void:
 	check(m.points("main", "crown") == 15, "a minor deed doesn't lift admired any higher")
 	sv.handle("POST", "/w/s1/standing/deed", {}, { "target": person, "size": "major", "good": true, "why": "helped them" })
 	check(m.points("main", "crown") == 17, "a deed for a person counts for their side (%d)" % m.points("main", "crown"))
+	check(w.agents.opinion(person, "party:main") >= 20.0, "and the person remembers it (%s)" % w.agents.opinion(person, "party:main"))
 	# The after-session form: many deeds at once.
 	r = sv.handle("POST", "/w/s1/standing/deeds", {}, { "party": "main", "deeds": [{ "target": "rebels", "size": "major", "good": false, "why": "turned in a rebel" }, { "target": "goblins", "size": "major", "good": false, "why": "killed the chief" }] })
 	check(r[0] == 200 and r[1].moved.size() == 2, "the after-session form takes many deeds")
