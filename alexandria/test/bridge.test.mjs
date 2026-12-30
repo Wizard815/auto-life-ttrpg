@@ -178,7 +178,7 @@ test('a sidecar that is down is a clear 502, not a crash', async () => {
 
 test('the MCP tools call the mod routes', () => {
   const names = mod.mcpTools.map((t) => t.name);
-  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_realms', 'auto_life_standing', 'auto_life_since', 'auto_life_clocks', 'auto_life_rumours', 'auto_life_rewind', 'auto_life_fronts', 'auto_life_magic', 'auto_life_hooks', 'auto_life_town_history', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
+  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_realms', 'auto_life_standing', 'auto_life_since', 'auto_life_clocks', 'auto_life_meanwhile', 'auto_life_rumours', 'auto_life_rewind', 'auto_life_fronts', 'auto_life_magic', 'auto_life_hooks', 'auto_life_town_history', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
   const b = mod.mcpTools.find((t) => t.name === 'auto_life_builder');
   assert.ok(b.write && b.gmOnly);
   assert.deepEqual(b.call({ op: 'view' }), { method: 'GET', path: '/codemods/auto-life/builder' });
@@ -630,4 +630,19 @@ test('rumours: the GM sees what is true, players only hear the talk', async () =
   assert.ok(gm.body.lines.length === 6 && gm.body.lines.every((l) => l.truth && l.note), JSON.stringify(gm.body));
   const pl = await r.call('GET', '/rumours', { world: 'wru', role: 'player', query: { place: 'millbrook' } });
   assert.ok(pl.statusCode === 403 || pl.statusCode === 409, 'players only hear the party\'s town');
+});
+
+test('meanwhile: a few lines of what reached the party since the last session', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wmw');
+  assert.equal((await r.call('POST', '/link', { world: 'wmw', body: { world: 'vale', seed: 3 } })).statusCode, 200);
+  await r.call('POST', '/session', { world: 'wmw', body: {} });
+  const base = d.db.prepare('SELECT synced_minutes FROM auto_life_worlds WHERE world_id = ?').get('wmw').synced_minutes;
+  setClock(d, 'wmw', base + 30 * 1440);
+  await sync(d, 'wmw');
+  const gm = (await r.call('GET', '/meanwhile', { world: 'wmw', query: { place: 'millbrook' } })).body;
+  assert.ok(gm.lines.length >= 1 && gm.lines.length <= 7 && gm.text.startsWith('Meanwhile...'), JSON.stringify(gm));
+  const pl = (await r.call('GET', '/meanwhile', { world: 'wmw', role: 'player' })).body;
+  assert.ok(pl.lines.length <= gm.lines.length);
 });

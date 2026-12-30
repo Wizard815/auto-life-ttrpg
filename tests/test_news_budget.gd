@@ -41,5 +41,17 @@ func _init() -> void:
 			top_day[e.day] = e
 	check(top_day.keys().all(func(d): return cut.any(func(e): return e.day == d and float(e.salience) >= float(top_day[d].salience))), "each day's biggest news is kept")
 	check(sv.handle("GET", "/w/c1/events", { "who": "gm", "since_day": "10", "limit": "3", "budget": "6" }, {})[1].events.size() == 3, "limit still counts")
+	# "Meanwhile...": what reached the party since the session mark, a few lines, never the GM's secrets.
+	sv.handle("POST", "/w/c1/session", {}, {})
+	sv.handle("POST", "/w/c1/advance", {}, { "days": 15 })
+	var w: LifeWorld = sv.worlds["c1"]
+	var town: String = w.factions.settlements_of(w.s.factions.keys()[0])[0]
+	var mw: Dictionary = sv.handle("GET", "/w/c1/meanwhile", { "who": "main", "place": town }, {})[1]
+	check(mw.lines.size() >= 1 and mw.lines.size() <= 7 and str(mw.text).begins_with("Meanwhile..."), "a few lines to read: %s" % [mw.text])
+	var by_id := {}
+	for e in w.s.events:
+		by_id[int(e.id)] = e
+	check(mw.lines.all(func(l): return by_id.has(int(l.id)) and int(by_id[int(l.id)].day) >= 20 and LifeService.may_hear(w, by_id[int(l.id)], ["main"], town)), "only what the party could hear, since the mark")
+	check(mw.lines.all(func(l): return not str(l.text).contains("_")), "in names")
 	print("test_news_budget: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)

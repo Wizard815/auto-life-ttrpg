@@ -46,6 +46,7 @@ The tab shows a switch for each part, per world:
 | Rumour table | A d6 or d8 of what a town is saying, from what it has really heard: true, told wrong, or just talk. You see which; players (and their helpers) only hear the lines, for the party's town. Minerva rolls on it with `auto_life_rumours`. |
 | Heat and Wanted | Tick "a crime" on a deed in the after-session form: the side whose law it broke gets heat, and every 9 heat the party is wanted a level more (notices, a bounty, squads, taken on sight). It cools if the party lies low. |
 | Renown and news budget | The party's renown grows with every deed, good or bad (known locally, in the region, famous, legendary). News is kept to a readable few lines a day, the same news merged, on the players' board and your Latest news. |
+| Meanwhile and town folk | "Meanwhile..." is a few lines of what reached the party since your last session, on the players' board and ready to read aloud. Deeds done in a town move how its commoners, soldiers and merchants see the party; friendly merchants sell for less. |
 | Since you were here | When the party arrives in a matched town, the GM gets what happened there since their last visit. |
 | Living markets | Shop prices in matched towns follow the sim's market there, on top of the GM's own town level. It is the town against the rest of the world (a siege or a bad harvest shows, the sim's overall drift does not), held to -30%..+60%. |
 | Job board | The jobs the sim's towns post, for the GM and players (`auto_life_jobs` for the assistants). |

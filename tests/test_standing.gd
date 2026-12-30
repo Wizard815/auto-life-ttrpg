@@ -93,5 +93,16 @@ func _init() -> void:
 	var r0 := int(m.renown("main").points)
 	sv.handle("POST", "/w/s1/advance", {}, { "days": 60 })
 	check(int(m.renown("main").points) < r0, "renown fades a little when the party does nothing (%d -> %d)" % [r0, m.renown("main").points])
+	# Folk: a deed in a town moves how its people see the party; merchants move the prices.
+	var fr := sv.handle("POST", "/w/s1/standing/deeds", {}, { "deeds": [
+		{ "target": "crown", "size": "major", "good": true, "why": "cleared the market of thieves", "where": "millbrook", "folk": ["merchants", "commoners"] },
+		{ "target": "crown", "size": "major", "good": true, "why": "paid the guild fair", "where": "millbrook", "folk": "merchants" },
+		{ "target": "crown", "size": "minor", "good": false, "why": "a brawl in the square", "where": "millbrook", "crime": true }] })
+	check(fr[0] == 200 and int(fr[1].moved[1].folk.merchants) == 4, "merchants like the party: %s" % [fr[1].moved.map(func(x): return x.folk)])
+	var tv: Array = sv.handle("GET", "/w/s1/standing", {}, {})[1].towns
+	var mb: Array = tv.filter(func(t): return t.town == "millbrook")
+	check(mb.size() == 1 and mb[0].town_name != "" and mb[0].folk.merchants.mood == "friendly" and mb[0].folk.soldiers.points < 0 and mb[0].price_pct == -4, "the town view: %s" % [mb])
+	var mk: Dictionary = sv.handle("GET", "/w/s1/market", { "place": "millbrook" }, {})[1]
+	check(int(mk.party_pct) == -4, "the market knows: %s" % [mk.get("party_pct")])
 	print("test_standing: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)

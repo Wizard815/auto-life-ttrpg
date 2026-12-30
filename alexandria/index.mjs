@@ -234,7 +234,8 @@ async function marketAt(d, worldId, place) {
   if (!row || !place) return null;
   try {
     const m = await sidecar(d, 'GET', `/w/${row.life_id}/market?place=${q(place)}`);
-    marketCache.set(`${worldId}|${place}`, Number(m.relative ?? m.index) || 1);
+    // The town's merchants' feeling for the party (standing "folk") moves their prices too, 1% a point.
+    marketCache.set(`${worldId}|${place}`, (Number(m.relative ?? m.index) || 1) * (1 + (Number(m.party_pct) || 0) / 100));
     return m;
   } catch { marketCache.delete(`${worldId}|${place}`); return null; }
 }
@@ -491,8 +492,9 @@ function routes(d) {
     if (!list.length || list.length > 30) throw fail(400, 'Give 1 to 30 deeds');
     const deeds = [];
     for (const x of list) {
-      const where = x.crime && x.where ? (await placeOf(d, worldOf(res), x.where)) || '' : '';
-      deeds.push({ target: await sideOrPerson(row, x.target ?? x.side), size: x.size ?? 'minor', good: x.good !== false, why: String(x.why ?? '').slice(0, 200), crime: x.crime === true, ...(where ? { where } : {}) });
+      const where = x.where ? (await placeOf(d, worldOf(res), x.where)) || '' : '';
+      const folk = (Array.isArray(x.folk) ? x.folk : x.folk ? [x.folk] : []).map(String).filter((f) => ['commoners', 'soldiers', 'merchants'].includes(f));
+      deeds.push({ target: await sideOrPerson(row, x.target ?? x.side), size: x.size ?? 'minor', good: x.good !== false, why: String(x.why ?? '').slice(0, 200), crime: x.crime === true, ...(where ? { where } : {}), ...(folk.length ? { folk } : {}) });
     }
     const out = await sidecar(d, 'POST', `/w/${row.life_id}/standing/deeds`, { party: d.env.ALX_AUTO_LIFE_PARTY || 'main', deeds });
     gmNote(d, worldOf(res), `Auto-Life standing: ${out.moved.map((m) => Object.entries(m.moved).map(([k, v]) => `${k} ${v > 0 ? '+' : ''}${v}`).join(', ')).filter(Boolean).join('; ') || 'no change'}`);
@@ -515,6 +517,22 @@ function routes(d) {
     const row = needLink(d, res);
     const out = await sidecar(d, 'POST', `/w/${row.life_id}/session`, { note: String(req.body?.note ?? '').slice(0, 300) });
     gmNote(d, worldOf(res), `Auto-Life: session marked on ${out.date}${req.body?.note ? ` (${String(req.body.note).slice(0, 80)})` : ''}; "since last session" starts here`);
+    return out;
+  }));
+
+  // ---- "Meanwhile..." (players: what reached the party since the last session; the GM sees the same text to read) ----
+  r.get('/meanwhile', handler(async (req, res) => {
+    const row = needLink(d, res);
+    const here = (isGM(res) && req.query?.place ? await placeOf(d, worldOf(res), req.query.place) : await partyPlaceNow(d, worldOf(res))) ?? '';
+    // The GM gets what the players would get, so it can be read aloud: always as the party hears it.
+    const who = isGM(res) ? (d.env.ALX_AUTO_LIFE_PARTY || 'main') : whoOf(d, res);
+    const out = await sidecar(d, 'GET', `/w/${row.life_id}/meanwhile?who=${q(who)}&place=${q(here)}&count=${q(Math.max(1, Math.min(20, Number(req.query?.count) || 7)))}`);
+    if (!isGM(res) && pluginOn(d, worldOf(res), 'review')) {
+      // "News you approve": players get only what the GM showed.
+      const shown = new Set(all(d, "SELECT event_id FROM auto_life_news_marks WHERE world_id = ? AND state = 'shown'", worldOf(res)).map((m) => m.event_id));
+      out.lines = out.lines.filter((l) => shown.has(l.id));
+      out.text = out.lines.length ? `Meanwhile...\n${out.lines.map((l) => `- ${l.text}`).join('\n')}` : '';
+    }
     return out;
   }));
 
@@ -947,7 +965,7 @@ export default {
     { name: 'auto_life_realms', description: "The living world at a glance (GM): every side with its lord, towns, lairs, people, wars, laws and relics; the chronicle of big events (wars, towns taken, lords dying); the stories people tell (the rise of a nobody, a turncoat, a fallen hero); and any monster risings. Read this before planning a session or answering 'what is going on in the world'.", gmOnly: true,
       props: { limit: { type: 'integer', description: 'How many chronicle lines (default 30)' } },
       call: (a) => ({ method: 'GET', path: path(`realms?limit=${q(a.limit ?? 30)}`) }) },
-    { name: 'auto_life_standing', description: "The party's standing with each side of the living world, from -50 to 50 in bands (hunted, hated, disliked, ignored, liked, admired, revered), with the reason for every change. op view. op record { deeds: [ { target (a side, person or town), size minor|major|huge, good (true: for them), why, crime (true when it broke a side's law: heat, and each 9 heat is a Wanted level 1-4: notices, bounty, squads, taken on sight), where (the town it happened in: whose law) } ] }: what the party did at the table, after a session or as it happens; small deeds only go so far, enemies at war with a side feel the opposite by half. Sides that hate the party send hunters, sides that admire it send offers (news for the GM). Record only what really happened at the table.", write: true, gmOnly: true,
+    { name: 'auto_life_standing', description: "The party's standing with each side of the living world, from -50 to 50 in bands (hunted, hated, disliked, ignored, liked, admired, revered), with the reason for every change. op view. op record { deeds: [ { target (a side, person or town), size minor|major|huge, good (true: for them), why, crime (true when it broke a side's law: heat, and each 9 heat is a Wanted level 1-4: notices, bounty, squads, taken on sight), where (the town it happened in: whose law, and its folk see it), folk (commoners, soldiers or merchants, or a list: who in that town it touched; merchants move the town's prices for the party) } ] }: what the party did at the table, after a session or as it happens; small deeds only go so far, enemies at war with a side feel the opposite by half. Sides that hate the party send hunters, sides that admire it send offers (news for the GM). Record only what really happened at the table.", write: true, gmOnly: true,
       props: { op: { type: 'string', enum: ['view', 'record'] }, deeds: { type: 'array', items: { type: 'object' } } }, required: ['op'],
       call: (a) => (a.op === 'record' ? { method: 'POST', path: path('standing/deeds'), body: { deeds: a.deeds ?? [] } } : { method: 'GET', path: path('standing') }) },
     { name: 'auto_life_since', description: "Since last session (GM): what to read before the next session. coming: bangs that will come looking for the party (clocks at 3/4 or more, story beats due within two weeks, plots near striking); news: the few things that mattered most since the last session mark, the same kind at the same place merged, with a count; places: per town, changes of hands and big events; moved: clocks that moved since the mark. op view (default) or mark { note } to mark a session (start or end) so the next view starts there. since_day looks from a day instead of the mark.", write: true, gmOnly: true,
@@ -957,6 +975,9 @@ export default {
     { name: 'auto_life_clocks', description: "The living world's threats as progress clocks (4, 6 or 8 parts, named for what happens when they fill): plots striking and being found out, story arcs, monster risings uniting, causes about to form a group in a town, GM goals' deadlines. The GM sees all; players only the ones that aren't secret. Use it to say how close something is without numbers.",
       props: {},
       call: () => ({ method: 'GET', path: path('clocks') }) },
+    { name: 'auto_life_meanwhile', description: "\"Meanwhile...\": what reached the party since the last session mark, a few lines, oldest first, as the party heard it (never the GM's secrets). Read it at the start of a session or after a time skip.",
+      props: { count: { type: 'integer', description: 'How many lines (default 7)' } },
+      call: (a) => ({ method: 'GET', path: path(`meanwhile?count=${q(a.count ?? 7)}`) }) },
     { name: 'auto_life_rumours', description: "A rumour table (d6 or d8) for a town, from what that town has really heard: each line is true, partial (told wrong: the doer lost, the place moved, the numbers grown) or false (just talk), with a note for the GM on what is off. Roll for the party when they ask around. Players only ever get the lines, for the party's own town.",
       props: { place: { type: 'string', description: 'a town (name or id); default the party\'s town' }, die: { type: 'integer', enum: [6, 8] } },
       call: (a) => ({ method: 'GET', path: path(`rumours?${a.place ? `place=${q(a.place)}&` : ''}die=${q(a.die ?? 6)}`) }) },

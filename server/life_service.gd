@@ -32,6 +32,7 @@ extends RefCounted
 ##   POST /w/<id>/preview/<act> {…}          a dry run of a Director move: what would happen, then put back (GM)
 ##   GET  /w/<id>/snapshots                  the saves kept at each session mark (GM)
 ##   POST /w/<id>/rewind   { day | "undo" }   back to a session mark, or undo the last rewind (GM)
+##   GET  /w/<id>/meanwhile ?who&place&since_day&count   "Meanwhile..." for the players since the last session mark
 ##   GET  /w/<id>/rumours  ?place&die (6|8)   a rumour table for a town: true, partial or false lines
 ##   GET  /w/<id>/fronts   ?count               the top threats (GM): impulse, cast, portents, doom, stakes
 ##   POST /w/<id>/front    { id }              a portent comes true: that threat moves a step on (GM)
@@ -271,6 +272,34 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			var out := mg.misfire(place, str(body.get("who", "")).substr(0, 60))
 			out.place_name = _name_of(_names(w), place)
 			return [200, out]
+		["GET", "meanwhile"]:
+			# "Meanwhile..." for the players: what reached them since the last session mark, a few lines, the same news
+			# merged, oldest first, ready to read aloud. Only what "who" may hear at "place" (never the GM's secrets).
+			var mw_who := _who(query.get("who", ""))
+			var mw_place := str(query.get("place", ""))
+			if mw_place != "" and not _has_place(w, mw_place):
+				return [400, { "error": "no place '%s'" % mw_place }]
+			var mk := LifeClocks.last_mark(w)
+			var from := int(query.get("since_day", mk.get("day", 0)))
+			var heard := []
+			for i in range(w.s.events.size() - 1, -1, -1):
+				var e: Dictionary = w.s.events[i]
+				if int(e.day) < from:
+					break
+				if float(e.get("salience", 1.0)) >= 0.3 and may_hear(w, e, mw_who, mw_place):
+					heard.append(_public(e, w))
+				if heard.size() >= 2000:
+					break
+			var nmw := _names(w)
+			for e: Dictionary in heard:
+				e.region_name = _name_of(nmw, str(e.get("region", "")))
+			var kept := LifeNewsBudget.trim(heard, 3)
+			kept.sort_custom(func(a, b): return float(a.get("salience", 0)) > float(b.get("salience", 0)))
+			kept = kept.slice(0, clampi(int(query.get("count", 7)), 1, 20))
+			kept.sort_custom(func(a, b): return int(a.id) < int(b.id))
+			var lines := kept.map(func(e): return { "id": int(e.id), "date": str(e.date), "text": str(e.text).left(1).to_upper() + str(e.text).substr(1), "place": str(e.get("place", "")) })
+			return [200, { "since_day": from, "day": w.day(), "date": w.date_string(), "lines": lines,
+				"text": "Meanwhile...\n" + "\n".join(lines.map(func(l): return "- " + l.text)) if not lines.is_empty() else "" }]
 		["GET", "rumours"]:
 			# A rumour table for a town (d6 or d8): what it has heard, true, told wrong, or just talk (marked for the GM).
 			var rp := str(query.get("place", ""))
@@ -459,7 +488,9 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 				logs += log(here / base)
 				rel_logs += log(here) - (all / m if m > 0 else log(here))
 				n += 1
-			return [200, { "place": place, "index": snappedf(exp(logs / n), 0.001) if n > 0 else 1.0,
+			var stm := w.module("standing") as LifeStanding
+			var ppct := stm.price_pct(str(query.get("party", "main")), place) if stm != null else 0
+			return [200, { "place": place, "party_pct": ppct, "index": snappedf(exp(logs / n), 0.001) if n > 0 else 1.0,
 				"relative": snappedf(exp(rel_logs / n), 0.001) if n > 0 else 1.0, "goods": goods }]
 		["GET", "jobs"]:
 			var place := str(query.get("place", ""))
@@ -767,7 +798,8 @@ static func may_know(e: Dictionary, who: Array) -> bool:
 # --- The party's standing ----------------------------------------------------------------------------------------
 ## GET  /w/<id>/standing?party=main        every side the party has a standing with: points, band, why (last 10)
 ## POST /w/<id>/standing/deed              { party, target (a side, person or town), size minor|major|huge, good, why,
-##                                          crime (breaks the law of the side holding "where", else the target's side) }
+##                                          crime (breaks the law of the side holding "where", else the target's side),
+##                                          where (a town: its folk see it), folk (commoners|soldiers|merchants, or a list) }
 ## POST /w/<id>/standing/deeds             { party, deeds: [ { target, size, good, why } ] }   (the after-session form)
 
 func _standing(w: LifeWorld, method: String, op: String, query: Dictionary, body: Dictionary) -> Array:
@@ -785,7 +817,9 @@ func _standing(w: LifeWorld, method: String, op: String, query: Dictionary, body
 				l.why = str(l.why)
 				l.from_name = _name_of(nm, str(l.from)) if str(l.from) != "" else ""
 			return x)
-		return [200, { "party": party, "day": w.day(), "sides": v, "renown": m.renown(party), "bands": LifeStanding.BANDS.map(func(b): return { "from": b[0], "band": b[1] }) }]
+		return [200, { "party": party, "day": w.day(), "sides": v, "renown": m.renown(party), "towns": m.towns_view(party).map(func(t):
+			t.town_name = _name_of(nm, str(t.town))
+			return t), "bands": LifeStanding.BANDS.map(func(b): return { "from": b[0], "band": b[1] }) }]
 	if method == "POST" and (op == "deed" or op == "deeds"):
 		var list: Array = body.get("deeds", []) if op == "deeds" else [body]
 		if list.is_empty() or list.size() > 30:
@@ -801,6 +835,11 @@ func _standing(w: LifeWorld, method: String, op: String, query: Dictionary, body
 			var got := m.deed(party, target, size, dd.get("good", true) == true, str(dd.get("why", "")).substr(0, 200))
 			if got.is_empty() and m._side_of(target) == "":
 				return [400, { "error": "'%s' is no side, person or town of this world" % target }]
+			var where := str(dd.get("where", ""))
+			var folk := {}
+			if where != "" and w.s.settlements.has(where):
+				var fl = dd.get("folk", [])
+				folk = m.folk_deed(party, where, fl if fl is Array else [str(fl)], size, dd.get("good", true) == true, dd.get("crime", false) == true)
 			var heat := {}
 			if dd.get("crime", false) == true:
 				# A crime: against the law of the side that holds the place (where), else the target's side.
@@ -812,7 +851,7 @@ func _standing(w: LifeWorld, method: String, op: String, query: Dictionary, body
 			var named := {}
 			for side: String in got:
 				named[_name_of(nm, side)] = got[side]
-			moved.append({ "target": target, "moved": named, "heat": heat })
+			moved.append({ "target": target, "moved": named, "heat": heat, "folk": folk })
 		return [200, { "party": party, "moved": moved }]
 	return [404, { "error": "no such standing request" }]
 

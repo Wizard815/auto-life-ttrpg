@@ -82,6 +82,13 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   hooks. Sidecar `magic`, `misfire`; tool `auto_life_magic`.
 - **Three clues** (the Alexandrian's Three Clue Rule): a plot with fewer than three leads left for the party to find is
   flagged on the Director page and in "since last session".
+- **"Meanwhile..."**: what reached the party since the last session mark, up to 7 lines, the same news merged, oldest
+  first, as the party heard it (and only what the GM showed, with "News you approve" on). On the players' board, and
+  for the GM to read aloud or copy under "Since last session". Sidecar `meanwhile`; tool `auto_life_meanwhile`.
+- **Town folk** (Kingdom Come: Deliverance): a deed done in a town moves how its commoners, soldiers or merchants see
+  the party (-10..10: hostile, wary, neutral, friendly, warm); a crime there sets its soldiers against them. Merchants'
+  feeling moves the town's prices for the party, 1% a point, through the shop price hook. "Town by town" on the GM's
+  standing table; deeds take `where` and `folk`.
 - **Renown** (Bannerlord's clan renown): one score for the party across the world, 2/8/25 per deed by size, good or
   bad. Tiers at 50/150/350/900 (known where they've been, in the region, famous, legendary), news for the GM; fades 2%
   a month. On the GM's standing table and the players' board.

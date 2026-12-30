@@ -28,6 +28,10 @@ extends LifeModule
 ##             by size, good or bad (infamy is fame too). Tiers at 50, 150, 350 and 900: unknown, known in the towns
 ##             they've been, known in the region, famous, legendary (the GM may let a legendary party found a realm).
 ##             It fades 2% a month. A new tier is news for the GM.
+##   folk      (Kingdom Come: Deliverance's per-town standing) a deed done in a town ("where") also moves how that town's
+##             commoners, soldiers or merchants (deed "folk"; commoners when not given) see the party, -10..10, and a
+##             crime there sets its soldiers against them. Merchants' standing moves the town's prices for the party,
+##             1% a point. Fades a point a month.
 ## The engine's own reputation (s.reputation, which contracts add to) gets every change too.
 ## data "standing": {} (on), or { parties: ["main"], rules: { hunt_chance, offer_chance, fade_every } }
 ## State s.standing: { <party>: { <side>: { points, log [ { day, delta, why, size, good, from } ] } }, answered: { key: day },
@@ -38,6 +42,7 @@ const SIZE := { "minor": 1, "major": 2, "huge": 5 }
 const CAP := { "minor": 14, "major": 29, "huge": 50 }
 const RENOWN := { "minor": 2, "major": 8, "huge": 25 }
 const TIERS := [[900, "legendary"], [350, "famous"], [150, "known in the region"], [50, "known where they've been"], [0, "unknown"]]
+const FOLK := ["commoners", "soldiers", "merchants"]
 const HEAT := { "minor": 1, "major": 2, "huge": 4 }
 const WANTED := ["not wanted", "on notice", "bountied", "hunted by squads", "taken on sight"]
 
@@ -210,11 +215,57 @@ func _add_renown(party: String, size: String) -> void:
 		w.event("party_renown", "", "the party is now %s" % now.label, { "party": party, "vis": ["gm"], "salience": 0.5 + 0.05 * int(now.tier) })
 
 
+## A deed in a town moves how its folk see the party. Returns { folk: points } for what moved.
+func folk_deed(party: String, town: String, folk: Array, size: String, good: bool, crime: bool) -> Dictionary:
+	if not w.s.get("settlements", {}).has(town):
+		return {}
+	var ts: Dictionary = s.standing.get_or_add("towns", {})
+	var t: Dictionary = ts.get_or_add("%s|%s" % [party, town], { "commoners": 0, "soldiers": 0, "merchants": 0 })
+	var n: int = int(SIZE.get(size, 1)) * (1 if good else -1)
+	var who := folk.filter(func(f): return f in FOLK)
+	if who.is_empty():
+		who = ["commoners"]
+	var out := {}
+	for f: String in who:
+		t[f] = clampi(int(t[f]) + n, -10, 10)
+		out[f] = int(t[f])
+	if crime:
+		t.soldiers = clampi(int(t.soldiers) - int(SIZE.get(size, 1)), -10, 10)
+		out.soldiers = int(t.soldiers)
+	return out
+
+
+static func mood(points: int) -> String:
+	return "warm" if points >= 5 else "friendly" if points >= 2 else "hostile" if points <= -5 else "wary" if points <= -2 else "neutral"
+
+
+func folk_of(party: String, town: String) -> Dictionary:
+	var t: Dictionary = s.standing.get("towns", {}).get("%s|%s" % [party, town], {})
+	var out := {}
+	for f: String in FOLK:
+		out[f] = { "points": int(t.get(f, 0)), "mood": mood(int(t.get(f, 0))) }
+	return out
+
+
+## The town's prices for the party, in percent: merchants who like the party sell for less.
+func price_pct(party: String, town: String) -> int:
+	return -int(s.standing.get("towns", {}).get("%s|%s" % [party, town], {}).get("merchants", 0))
+
+
+func towns_view(party: String) -> Array:
+	var out := []
+	for key: String in s.standing.get("towns", {}):
+		var ps := key.split("|")
+		if ps[0] == party:
+			out.append({ "town": ps[1], "folk": folk_of(party, ps[1]), "price_pct": price_pct(party, ps[1]) })
+	return out
+
+
 func _parties() -> Array:
 	var d = data.get("standing", {})
 	var out: Array = d.get("parties", []) if d is Dictionary and d.get("parties") is Array else []
 	for k: String in s.standing:
-		if not k in ["answered", "heat", "renown"] and not out.has(k):
+		if not k in ["answered", "heat", "renown", "towns"] and not out.has(k):
 			out.append(k)
 	return out
 
@@ -233,6 +284,10 @@ func daily() -> void:
 	if w.day() % 30 == 29:
 		for party: String in s.standing.get("renown", {}):
 			s.standing.renown[party] = float(s.standing.renown[party]) * 0.98
+		for key: String in s.standing.get("towns", {}):
+			var t: Dictionary = s.standing.towns[key]
+			for f: String in FOLK:
+				t[f] = int(t[f]) - signi(int(t[f]))
 	if w.day() % 7 != 6:
 		return
 	_answer_wanted()
