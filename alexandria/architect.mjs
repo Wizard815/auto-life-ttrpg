@@ -15,7 +15,14 @@
 // Model calls go through Alexandria (d.ai, core/ai.ts: the GM's model job by default, its queue and fallbacks). A
 // sync makes at most MAX_CALLS calls; longer gaps live the rest in one go and say so.
 
-export const MODES = ['off', 'suggest', 'half', 'auto'];
+export const MODES = ['off', 'suggest', 'half', 'custom', 'auto'];
+/** What the GM can let the Architect do on its own in "custom" mode: act kinds, goal:<kind>, and front. */
+export const ALLOW_KEYS = [...ACTS_LIST(), 'goal:go', 'goal:meet', 'goal:marry', 'goal:join', 'goal:kill', 'front'];
+function ACTS_LIST() { return ['thought', 'memory', 'mood', 'move', 'money', 'trait', 'unrest', 'aggression', 'join', 'marry', 'owner', 'set_lord', 'war', 'peace', 'death', 'assassinate']; }
+/** Ticked when the GM first picks "custom": the small nudges. */
+export const ALLOW_DEFAULT = ['thought', 'memory', 'mood', 'move', 'money', 'trait', 'goal:go', 'goal:meet'];
+/** The key a move is allowed by. */
+export const moveKey = (m) => (m.op === 'act' ? String(m.body?.kind ?? '') : m.op === 'goal' ? `goal:${m.body?.kind ?? ''}` : m.op);
 const ACTS = new Set(['thought', 'memory', 'mood', 'move', 'join', 'marry', 'money', 'trait', 'aggression', 'unrest', 'war', 'peace', 'owner', 'set_lord', 'death', 'assassinate']);
 const BIG_ACTS = new Set(['death', 'assassinate', 'war', 'peace', 'owner', 'set_lord', 'join', 'marry']);
 const GOALS = new Set(['go', 'meet', 'marry', 'join', 'kill']);
@@ -47,6 +54,14 @@ export const ARCHITECT_SCHEMA = `
     state TEXT NOT NULL,
     note TEXT NOT NULL DEFAULT '',
     at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS auto_life_architect_allow (
+    world_id TEXT PRIMARY KEY,
+    allow TEXT NOT NULL DEFAULT '[]'
+  );
+  CREATE TABLE IF NOT EXISTS auto_life_move_log (
+    move_id INTEGER PRIMARY KEY,
+    log_id INTEGER NOT NULL
   );
   CREATE TABLE IF NOT EXISTS auto_life_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -205,13 +220,18 @@ export function makeArchitect(h) {
   const save = (d, s) => run(d, `INSERT INTO auto_life_architect (world_id, mode, every, max_moves, intent, job, last_day) VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(world_id) DO UPDATE SET mode = excluded.mode, every = excluded.every, max_moves = excluded.max_moves, intent = excluded.intent, job = excluded.job, last_day = excluded.last_day`,
   s.world_id, s.mode, s.every, s.max_moves, s.intent, s.job, s.last_day ?? null);
+  const allowOf = (d, worldId) => {
+    const r = one(d, 'SELECT allow FROM auto_life_architect_allow WHERE world_id = ?', worldId);
+    try { return r ? JSON.parse(r.allow) : ALLOW_DEFAULT; } catch { return ALLOW_DEFAULT; }
+  };
+  const goesAlone = (s, allow, m) => s.mode === 'auto' || (s.mode === 'half' && m.size === 'small') || (s.mode === 'custom' && allow.includes(moveKey(m)));
   const active = (d, worldId) => pluginOn(d, worldId, 'architect') && settings(d, worldId).mode !== 'off' && !!d.ai?.json;
 
   /** Do one move through the Director. Returns { ok, note }. */
   async function apply(d, row, move) {
     try {
-      const out = await sidecar(d, 'POST', move.op === 'front' ? `/w/${row.life_id}/front` : `/w/${row.life_id}/director/${move.op}`, move.body);
-      return { ok: out?.ok !== false, note: String(out?.note ?? '') };
+      const out = await sidecar(d, 'POST', move.op === 'front' ? `/w/${row.life_id}/front` : `/w/${row.life_id}/director/${move.op}`, { ...move.body, by: 'architect' });
+      return { ok: out?.ok !== false, note: String(out?.note ?? ''), log_id: Number.isInteger(out?.log_id) ? out.log_id : null };
     } catch (e) { return { ok: false, note: String(e.message) }; }
   }
 
@@ -245,18 +265,25 @@ export function makeArchitect(h) {
     let lists = {};
     try {
       const v = await sidecar(d, 'GET', `/w/${row.life_id}/director`);
+      // The GM's own edits since the last look, with their reasons: the Architect works with them, never against them.
+      const edits = (v.log ?? []).filter((l) => l.ok && ['gm', 'minerva'].includes(l.by ?? 'gm') && !String(l.kind).startsWith('undo') && Number(l.day) >= sinceDay)
+        .slice(-12).map((l) => `day ${l.day}: ${l.kind} ${JSON.stringify(l.args)}${l.why ? ` (${l.why})` : ''}${l.undone ? ` [taken back: ${l.undone_why || 'no reason'}]` : ''}`);
       lists = { ids: new Map([...(v.people ?? []).map((p) => [p.id, p.name]), ...(v.factions ?? []).map((f) => [f.id, f.name]), ...(v.towns ?? []).map((t) => [t.id, t.name])]),
         people: (v.people ?? []).slice(0, 80).map((p) => `${p.id} (${p.name}, ${p.role}${p.faction ? `, ${p.faction}` : ''}, at ${p.at_name ?? p.at})`), sides: (v.factions ?? []).map((f) => `${f.id} (${f.name})`), towns: (v.towns ?? []).map((t) => `${t.id} (${t.name}, held by ${t.owner || 'nobody'})`) };
+      lists.edits = edits;
       // Every place too (caves, ruins, wild places), so a goal to go somewhere can be mended.
       try { for (const p of (await sidecar(d, 'GET', `/w/${row.life_id}/places`)).places ?? []) if (!lists.ids.has(p.id)) lists.ids.set(p.id, p.name); } catch { /* towns only */ }
     } catch { /* a world with no Director: the Architect only summarises */ }
     expire(d, worldId, brief.day, new Set((brief.fronts ?? []).filter((f) => !f.can_press).map((f) => f.id)));
     const waiting = all(d, "SELECT op, body FROM auto_life_moves WHERE world_id = ? AND state = 'waiting' ORDER BY id DESC LIMIT 10", worldId).map((m) => `${m.op} ${m.body}`);
+    const undone = all(d, "SELECT op, body, note FROM auto_life_moves WHERE world_id = ? AND state = 'undone' ORDER BY id DESC LIMIT 8", worldId).map((m) => `${m.op} ${m.body} (${m.note.replace(/^undone: /, '')})`);
     const denied = all(d, "SELECT op, body, note FROM auto_life_moves WHERE world_id = ? AND state = 'denied' AND note != '' ORDER BY id DESC LIMIT 8", worldId).map((m) => `${m.op} ${m.body} (${m.note.replace(/^denied: /, '')})`);
     const user = [
       s.intent ? `The Game Master's story notes:\n${s.intent}` : 'The Game Master left no story notes: keep the world lively and plausible.',
       `Brief (today is day ${brief.day}, ${brief.date}; ${brief.happened} things happened since day ${brief.since_day}):\n${JSON.stringify({ news: brief.news, wars: brief.wars, dm_goals: brief.dm_goals, arcs: brief.arcs, plots: brief.plots, groups: brief.groups, clocks: brief.clocks, fronts: brief.fronts, party_standing: brief.standing, movers: brief.movers })}`,
       lists.people ? `Ids you may use:\npeople: ${lists.people.join('; ')}\nsides: ${lists.sides.join('; ')}\ntowns: ${lists.towns.join('; ')}` : 'This world has no Director: give a summary and hooks, and no moves.',
+      lists.edits?.length ? `The Game Master changed the world by hand since your last look (it is the GM's story: build on these, never undo them):\n${lists.edits.join('\n')}` : '',
+      undone.length ? `The Game Master took back these moves of yours, and why (the world has adapted; don't make them again): ${undone.join(' | ')}` : '',
       waiting.length >= MAX_WAITING ? `${waiting.length} cards already wait for the Game Master: make only small moves now.` : '',
       dooms.length ? `Waiting for the Game Master's word (never make a move that brings these about or stops them): ${dooms.map((x) => `${x.text} [${x.id}]`).join('; ')}` : '',
       locked.size ? `Locked by the Game Master (they can't die; never make a move to kill them): ${[...locked].join(', ')}` : '',
@@ -298,14 +325,17 @@ export function makeArchitect(h) {
     // A few cards at a time (research report: approval cards arrive a few at a time): past MAX_WAITING, a move that
     // would wait is dropped, and the GM is told.
     let open = all(d, "SELECT id FROM auto_life_moves WHERE world_id = ? AND state = 'waiting'", worldId).length;
+    const allow = allowOf(d, worldId);
     for (const m of moves) {
-      const go = s.mode === 'auto' || (s.mode === 'half' && m.size === 'small');
+      const go = goesAlone(s, allow, m);
       if (!go && open >= MAX_WAITING) { full++; continue; }
       if (!go) open++;
       let state = 'waiting'; let note = '';
-      if (go) { const r = await apply(d, row, m); state = r.ok ? 'done' : 'failed'; note = r.note; if (r.ok) done++; else failed++; } else waitingNow++;
-      run(d, 'INSERT INTO auto_life_moves (world_id, run_id, day, op, body, why, size, state, note, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        worldId, runId, brief.day, m.op, JSON.stringify(m.body), m.why, m.size, state, note.slice(0, 300), at);
+      let logId = null;
+      if (go) { const r = await apply(d, row, m); state = r.ok ? 'done' : 'failed'; note = r.note; logId = r.log_id; if (r.ok) done++; else failed++; } else waitingNow++;
+      const mid = Number(run(d, 'INSERT INTO auto_life_moves (world_id, run_id, day, op, body, why, size, state, note, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        worldId, runId, brief.day, m.op, JSON.stringify(m.body), m.why, m.size, state, note.slice(0, 300), at).lastInsertRowid);
+      if (logId) run(d, 'INSERT OR REPLACE INTO auto_life_move_log (move_id, log_id) VALUES (?, ?)', mid, logId);
     }
     gmNote(d, worldId, error ? `Auto-Life Architect (day ${brief.day}): ${error}` : `Auto-Life Architect (${brief.date}): ${String(ans.summary ?? '').slice(0, 220)}${moves.length ? ` · ${done} move${done === 1 ? '' : 's'} made${waitingNow ? `, ${waitingNow} waiting for you` : ''}${failed ? `, ${failed} refused by the world` : ''}` : ''}${moves.ungrounded ? ` · ${moves.ungrounded} dropped: they answered nothing that happened` : ''}${repeats ? ` · ${repeats} already waiting for you` : ''}${lockDrops ? ` · ${lockDrops} dropped: they'd kill someone you locked` : ''}${full ? ` · ${full} left out: ${MAX_WAITING} cards already wait for you` : ''}${doomDrops ? ` · ${doomDrops} dropped: a doom already waits for your word` : ''}`);
     save(d, { ...s, last_day: brief.day });
@@ -349,7 +379,7 @@ export function makeArchitect(h) {
       const w = worldOf(res);
       expire(d, w, settings(d, w).last_day ?? NaN);
       return {
-        on: pluginOn(d, w, 'architect'), model: !!d.ai?.json, settings: settings(d, w), modes: MODES, jobs: JOBS,
+        on: pluginOn(d, w, 'architect'), model: !!d.ai?.json, settings: settings(d, w), modes: MODES, jobs: JOBS, allow: allowOf(d, w), allow_keys: ALLOW_KEYS,
         waiting: all(d, "SELECT * FROM auto_life_moves WHERE world_id = ? AND state = 'waiting' ORDER BY id", w).map(outMove),
         runs: all(d, 'SELECT * FROM auto_life_runs WHERE world_id = ? ORDER BY id DESC LIMIT 10', w).map((x) => ({ ...x, hooks: JSON.parse(x.hooks || '[]') })),
         moves: all(d, "SELECT * FROM auto_life_moves WHERE world_id = ? AND state != 'waiting' ORDER BY id DESC LIMIT 30", w).map(outMove),
@@ -365,8 +395,12 @@ export function makeArchitect(h) {
       if (b.max_moves !== undefined) { const n = Number(b.max_moves); if (!Number.isInteger(n) || n < 0 || n > 10) throw fail(400, 'max_moves is 0 to 10'); s.max_moves = n; }
       if (b.intent !== undefined) s.intent = String(b.intent).slice(0, 4000);
       if (b.job !== undefined) { if (!JOBS.includes(b.job)) throw fail(400, `job is one of ${JOBS.join(', ')}`); s.job = b.job; }
+      if (b.allow !== undefined) {
+        if (!Array.isArray(b.allow) || b.allow.some((k) => !ALLOW_KEYS.includes(k))) throw fail(400, `allow is a list of ${ALLOW_KEYS.join(', ')}`);
+        run(d, 'INSERT INTO auto_life_architect_allow (world_id, allow) VALUES (?, ?) ON CONFLICT(world_id) DO UPDATE SET allow = excluded.allow', w, JSON.stringify([...new Set(b.allow)]));
+      }
       save(d, s);
-      return settings(d, w);
+      return { ...settings(d, w), allow: allowOf(d, w) };
     }));
     r.post('/architect/look', handler(async (req, res) => {
       needGM(res);
@@ -381,6 +415,18 @@ export function makeArchitect(h) {
       const row = needLink(d, res);
       const m = one(d, 'SELECT * FROM auto_life_moves WHERE id = ? AND world_id = ?', Number(req.params.id), worldOf(res));
       if (!m) throw fail(404, 'No such move');
+      if (req.params.what === 'undo') {
+        // Take back a move the Architect made, with the GM's reason: the opposite happens now, as news with that reason,
+        // and the next look is told (it adapts, and doesn't make the move again).
+        if (m.state !== 'done') throw fail(409, `Only a move that happened can be taken back (this one is ${m.state})`);
+        const lg = one(d, 'SELECT log_id FROM auto_life_move_log WHERE move_id = ?', m.id);
+        if (!lg) throw fail(409, m.op === 'front' ? 'A portent that came true can only be answered by a new move, not taken back' : 'This move was made before undo existed');
+        const reason = String(req.body?.reason ?? '').trim().slice(0, 300);
+        const out = await sidecar(d, 'POST', `/w/${row.life_id}/director/undo`, { id: lg.log_id, why: reason });
+        run(d, "UPDATE auto_life_moves SET state = 'undone', note = ? WHERE id = ?", `undone: ${reason || 'the GM took it back'}`, m.id);
+        gmNote(d, worldOf(res), `Auto-Life: you took back the Architect's ${moveKey({ op: m.op, body: JSON.parse(m.body) })}${reason ? ` (${reason})` : ''}`);
+        return { ...outMove({ ...m, state: 'undone', note: `undone: ${reason}` }), result: out };
+      }
       if (m.state !== 'waiting') throw fail(409, `That move is already ${m.state}`);
       if (req.params.what === 'preview') {
         // A dry run: what the move would do, with the world put back after. Nothing changes.
@@ -392,10 +438,11 @@ export function makeArchitect(h) {
         run(d, "UPDATE auto_life_moves SET state = 'denied', note = ? WHERE id = ?", reason ? `denied: ${reason}` : '', m.id);
         return outMove({ ...m, state: 'denied', note: reason ? `denied: ${reason}` : '' });
       }
-      if (req.params.what !== 'approve') throw fail(404, 'approve, deny or preview');
+      if (req.params.what !== 'approve') throw fail(404, 'approve, deny, preview or undo');
       const body = req.body?.body && typeof req.body.body === 'object' ? req.body.body : JSON.parse(m.body); // the GM may edit it first
       const r2 = await apply(d, row, { op: m.op, body });
       run(d, 'UPDATE auto_life_moves SET state = ?, note = ?, body = ? WHERE id = ?', r2.ok ? 'done' : 'failed', r2.note.slice(0, 300), JSON.stringify(body), m.id);
+      if (r2.log_id) run(d, 'INSERT OR REPLACE INTO auto_life_move_log (move_id, log_id) VALUES (?, ?)', m.id, r2.log_id);
       return outMove({ ...m, body: JSON.stringify(body), state: r2.ok ? 'done' : 'failed', note: r2.note });
     }));
   }

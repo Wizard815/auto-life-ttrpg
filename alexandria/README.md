@@ -74,7 +74,15 @@ default (the ALT or main chat model can be picked).
   Architect can never force past them. It prefers nudges: a thought in someone's head with a reason, a memory, a
   mood, someone setting off or meeting someone.
 - **Modes:** off · suggest (every move waits for the GM) · **half** (default: nudges happen at once; a death, a war, a
-  town changing hands, a new lord, an assassin, a marriage, someone changing sides or a story beat waits) · auto.
+  town changing hands, a new lord, an assassin, a marriage, someone changing sides or a story beat waits) ·
+  **custom** (you tick what it may do on its own, from a thought in someone's head to a death; the rest waits) · auto.
+- **Undo with a reason:** every change in the Director log says who made it (you, the Architect, Minerva, or the
+  world's own plots and causes) and has Undo with a box for why. The world adapts from the opposite: a death taken
+  back becomes "X lives after all: the healer got there in time", a town goes back to its old owner, a goal stops.
+  The Architect's done moves have the same Undo (`POST architect/moves/<id>/undo { reason }`), and its next look is
+  told what you took back and why, plus your own hand edits since its last look, so it builds on them.
+- **A death can say how:** the Director's why is how it happened ("a heart attack"), and "killed by" names a
+  killer: the killer remembers it, and the dead's spouse and friends turn on them.
 - **Story notes:** what the story builds toward, who must not die yet, what stays secret. They go with every look.
 - **Where:** Mods → Living world → The Architect (settings, what it saw, Make it happen / No for waiting moves, its
   last moves), the `auto_life_architect` tool, and a GM note after every look.

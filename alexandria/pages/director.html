@@ -30,7 +30,7 @@
 <section id="act-box" hidden>
   <h2>Make it happen now</h2>
   <div class="row"><select id="act-kind"></select><span id="act-fields" class="row"></span></div>
-  <div class="row"><input id="act-why" class="wide" placeholder="Why (your story's reason, kept in the log and in their heads)"><label class="small"><input id="act-secret" type="checkbox"> secret (GM-only news)</label><button id="act-go">Do it</button></div>
+  <div class="row"><input id="act-why" class="wide" placeholder="Why, or how it happened (a heart attack, an ambush): the world adapts from it"><label class="small"><input id="act-secret" type="checkbox"> secret (GM-only news)</label><button id="act-go">Do it</button></div>
   <div id="act-out" class="small"></div>
 </section>
 <section id="goal-box" hidden>
@@ -88,7 +88,7 @@ async function act(fn) { try { err(null); await fn(); await load(); } catch (e) 
 
 // What each act asks for: [field, kind of picker, label].
 const FIELDS = {
-  death: [['agent', 'person', 'who']], assassinate: [['target', 'person', 'target'], ['hired_by', 'person?', 'paid by'], ['by', 'person?', 'blade (or the nearest)']],
+  death: [['agent', 'person', 'who'], ['by', 'person?', 'killed by (optional)']], assassinate: [['target', 'person', 'target'], ['hired_by', 'person?', 'paid by'], ['by', 'person?', 'blade (or the nearest)']],
   marry: [['a', 'person', ''], ['b', 'person', 'and']], move: [['agent', 'person', ''], ['to', 'place', 'to']], join: [['agent', 'person', ''], ['faction', 'side', 'joins']],
   owner: [['place', 'town', ''], ['faction', 'side?', 'now held by']], war: [['a', 'side', ''], ['b', 'side', 'against']], peace: [['a', 'side', ''], ['b', 'side', 'and']],
   aggression: [['faction', 'side', ''], ['value', 'number', 'warlike 0..1']], set_lord: [['faction', 'side', ''], ['agent', 'person', 'new lord']],
@@ -215,7 +215,9 @@ async function load() {
   const log = (V.log || []).slice().reverse();
   await loadPlots();
   await loadCauses();
-  el('log').innerHTML = log.length ? `<table><tr><th>Day</th><th>What</th><th>Why</th><th></th></tr>${log.map((l) => `<tr><td>${l.day}</td><td>${esc(l.kind)} ${esc(l.note)}${l.secret ? ' (secret)' : ''}</td><td>${esc(l.why)}</td><td>${l.ok ? '<span class="ok">✓</span>' : '<span class="err">✗</span>'}</td></tr>`).join('')}</table>` : '<p class="muted">Nothing yet.</p>';
+  const WHO = { gm: 'you', architect: 'the Architect', minerva: 'Minerva', world: 'the world (a plot or cause)' };
+  el('log').innerHTML = log.length ? `<table><tr><th>Day</th><th>What</th><th>Who</th><th>Why</th><th></th></tr>${log.map((l) => `<tr><td>${l.day}</td><td>${esc(l.kind)} ${esc(l.note)}${l.secret ? ' (secret)' : ''}${l.undone ? ` <span class="small muted">(taken back${l.undone_why ? `: ${esc(l.undone_why)}` : ''})</span>` : ''}</td><td>${esc(WHO[l.by] ?? 'you')}</td><td>${esc(l.why)}</td><td>${l.ok ? '<span class="ok">✓</span>' : '<span class="err">✗</span>'}${l.ok && l.undo && !l.undone && l.id ? ` <input data-uwhy="${l.id}" placeholder="why take it back?" style="width:10em"> <button data-undo="${l.id}">Undo</button>` : ''}</td></tr>`).join('')}</table>` : '<p class="muted">Nothing yet.</p>';
+  el('log').querySelectorAll('[data-undo]').forEach((b) => { b.onclick = () => act(() => call('POST', 'director/undo', { id: Number(b.dataset.undo), why: el('log').querySelector(`[data-uwhy="${b.dataset.undo}"]`)?.value || '' })); });
   fit();
 }
 </script>

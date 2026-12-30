@@ -38,7 +38,10 @@ read it, steer it a little, and tell it what the party did.
    robbed Talica's tax cart in Sevania and saved a Karand merchant" and approve the card.
 2. **Let days pass** on the world clock as the story says. The living world lives them; the Architect looks every
    few days in Half mode (small nudges at once, big moves wait for you).
-3. **Didn't like what happened off-screen?** Go back to the last mark (two clicks). The days are lived again with the
+3. **Didn't like one thing?** Undo it in the Director log (or the Architect's "What it did"), and write why: "the
+   healer got there in time". The world hears the opposite as news and goes on from there. Want the AI to do more by
+   itself? Set the Architect to custom and tick what it may do; you read the log and undo what you don't like.
+4. **Didn't like the whole stretch?** Go back to the last mark (two clicks). The days are lived again with the
    same dice plus whatever you changed.
 
 ## What goes wrong

@@ -15,7 +15,8 @@ extends LifeModule
 ## protections): a protected person can't be killed by the DM's hand either, unless the act says force.
 ##
 ## Kinds of act:
-##   death { agent, why, force }                       someone dies
+##   death { agent, why, force, by? }                  someone dies; why is how ("a heart attack"), by who did it (a
+##                                                     person: those who cared for the dead turn on them)
 ##   assassinate { target, by?, hired_by?, fee? }       a blade is bought: by (or the nearest mercenary or adventurer)
 ##                                                     goes to the target and kills them; hired_by pays the fee
 ##   marry { a, b }                                    two people marry
@@ -29,6 +30,8 @@ extends LifeModule
 ##   money { agent | place, coins }                    give or take money
 ##   trait { agent, trait, value }                     greed, bravery, loyalty, honor, ambition (0..1)
 ##   role { agent, role } | add_person { id, name, role, faction, home }   people the DM adds or changes
+## Every act is logged with an id and who did it (by: gm, architect, minerva); undo(id, reason) takes one back with
+## the opposite act, as news with the GM's reason (a death: they live after all), so the world adapts from there.
 ## Goal kinds: go (to a place), kill (a person: an assassination), marry (a person), join (a faction, at its seat),
 ##   meet (a person: they become friends, or enemies with value < 0).
 ## data "director": { fee: 300, assassin_roles: ["mercenary", "adventurer"], log_keep: 500 }
@@ -54,10 +57,11 @@ func loaded() -> void:
 
 
 ## Do it now. Returns { ok, note, ... } (ok false: why not, nothing changed).
-func act(kind: String, args: Dictionary, why := "", secret := false) -> Dictionary:
+func act(kind: String, args: Dictionary, why := "", secret := false, by := "gm") -> Dictionary:
 	if not kind in ACTS:
-		return _log(kind, args, why, secret, { "ok": false, "note": "no act '%s'" % kind })
+		return _log(kind, args, why, secret, { "ok": false, "note": "no act '%s'" % kind }, by)
 	var out := { "ok": true, "note": "" }
+	var undo := {}
 	var vis := ["gm"] if secret else []
 	var because := "the DM's story" + (": " + why if why != "" else "")
 	match kind:
@@ -70,7 +74,10 @@ func act(kind: String, args: Dictionary, why := "", secret := false) -> Dictiona
 			else:
 				# The engine asks the world's rules again as it kills: a forced death goes past them (LifeCanon.forced).
 				var cn := w.module("canon") as LifeCanon
-				var die := func(): w.agents.kill(a.id, str(args.get("why", why if why != "" else "dies")), because)
+				var cause := str(args.get("why", why))
+				if cause == "" and str(args.get("by", "")) != "":
+					cause = "killed by %s" % _name(str(args.by))
+				var die := func(): w.agents.kill(a.id, cause if cause != "" else "dies", because)
 				if cn != null and args.get("force", false):
 					cn.forced(die)
 				else:
@@ -79,8 +86,11 @@ func act(kind: String, args: Dictionary, why := "", secret := false) -> Dictiona
 					out = { "ok": false, "note": "%s did not die (something in the world stopped it)" % a.name }
 				else:
 					_tag_last(vis, because)
+					undo = { "op": "revive", "agent": a.id }
+					if str(args.get("by", "")) != "":
+						_killed_by(a, str(args.by))
 		"assassinate":
-			out = _hire(args, why, secret)
+			out = _hire(args, why, secret, by)
 		"marry":
 			var a := _alive(args.get("a", ""))
 			var b := _alive(args.get("b", ""))
@@ -93,6 +103,7 @@ func act(kind: String, args: Dictionary, why := "", secret := false) -> Dictiona
 			else:
 				a.spouse = b.id
 				b.spouse = a.id
+				undo = { "op": "divorce", "a": a.id, "b": b.id }
 				_event("marriage", str(a.get("at", "")), "%s marries %s" % [a.name, b.name], { "agent": a.id, "other": b.id }, vis, because)
 		"move":
 			var a := _alive(args.get("agent", ""))
@@ -100,6 +111,7 @@ func act(kind: String, args: Dictionary, why := "", secret := false) -> Dictiona
 			if a.is_empty() or not w.map.places.has(to):
 				out = { "ok": false, "note": "a living person and a place are needed" }
 			else:
+				undo = { "op": "travel", "agent": a.id, "to": str(a.get("at", "")) }
 				w.agents._travel(a, to)
 				out.note = "%s sets off for %s" % [a.name, to]
 		"join":
@@ -109,6 +121,7 @@ func act(kind: String, args: Dictionary, why := "", secret := false) -> Dictiona
 				out = { "ok": false, "note": "a living person and a faction are needed" }
 			else:
 				var was := str(a.faction)
+				undo = { "op": "faction", "agent": a.id, "faction": was }
 				a.faction = f
 				w.agents.changed()
 				_event("joins", str(a.get("at", "")), "%s leaves %s for %s" % [a.name, was, f], { "agent": a.id, "from": was, "to": f, "major": true }, vis, because)
@@ -118,11 +131,26 @@ func act(kind: String, args: Dictionary, why := "", secret := false) -> Dictiona
 			if not w.s.settlements.has(place) or (f != "" and not w.s.factions.has(f)):
 				out = { "ok": false, "note": "a town and a faction are needed" }
 			else:
+				undo = { "op": "owner", "place": place, "faction": w.factions.owner_of(place) }
 				w.set_owner(place, f)
 				_event("town_taken", place, "%s is now held by %s" % [place, f if f != "" else "nobody"], { "faction": f, "major": true }, vis, because)
 		"war", "peace", "aggression", "set_lord", "unrest":
 			var a2: Dictionary = args.duplicate()
 			a2.do = kind
+			match kind:
+				"war":
+					undo = { "op": "act", "kind": "peace", "args": { "a": args.get("a", ""), "b": args.get("b", "") } }
+				"peace":
+					undo = { "op": "act", "kind": "war", "args": { "a": args.get("a", ""), "b": args.get("b", "") } }
+				"set_lord":
+					undo = { "op": "act", "kind": "set_lord", "args": { "faction": args.get("faction", ""), "agent": w.agents.lord_of(str(args.get("faction", ""))) } }
+				"aggression":
+					undo = { "op": "act", "kind": "aggression", "args": { "faction": args.get("faction", ""), "value": float(w.s.factions.get(str(args.get("faction", "")), {}).get("aggression", 0.5)) } }
+				"unrest":
+					var was_u := {}
+					for p: String in w.s.settlements:
+						was_u[p] = float(w.s.settlements[p].get("unrest", 0.0))
+					undo = { "op": "unrest", "was": was_u }
 			w.history.do_action(a2)
 			_tag_last(vis, because)
 		"thought":
@@ -133,6 +161,7 @@ func act(kind: String, args: Dictionary, why := "", secret := false) -> Dictiona
 			else:
 				var v := clampf(float(args.get("value", 30)), -100.0, 100.0)
 				w.agents.add_opinion(of.id, about, v, str(args.get("why", why if why != "" else "the DM's story")), int(args.get("days", 365)))
+				undo = { "op": "act", "kind": "thought", "args": { "of": of.id, "about": about, "value": -v, "days": int(args.get("days", 365)) } }
 				out.opinion = w.agents.opinion(of.id, about)
 		"memory":
 			var a := _alive(args.get("agent", ""))
@@ -150,8 +179,10 @@ func act(kind: String, args: Dictionary, why := "", secret := false) -> Dictiona
 			var coins := float(args.get("coins", 0))
 			if str(args.get("agent", "")) != "" and not _alive(args.agent).is_empty():
 				_add_money_agent(_alive(args.agent), coins)
+				undo = { "op": "act", "kind": "money", "args": { "agent": args.agent, "coins": -coins } }
 			elif w.s.settlements.has(str(args.get("place", ""))):
 				_add_money_town(str(args.place), coins)
+				undo = { "op": "act", "kind": "money", "args": { "place": args.place, "coins": -coins } }
 			else:
 				out = { "ok": false, "note": "an agent or a town is needed" }
 		"trait":
@@ -160,12 +191,14 @@ func act(kind: String, args: Dictionary, why := "", secret := false) -> Dictiona
 			if a.is_empty() or not t in ["greed", "bravery", "loyalty", "honor", "ambition"]:
 				out = { "ok": false, "note": "a living person and one of greed, bravery, loyalty, honor, ambition" }
 			else:
+				undo = { "op": "act", "kind": "trait", "args": { "agent": a.id, "trait": t, "value": float(a.traits.get(t, 0.5)) } }
 				a.traits[t] = clampf(float(args.get("value", 0.5)), 0.0, 1.0)
 		"role":
 			var a := _alive(args.get("agent", ""))
 			if a.is_empty() or str(args.get("role", "")) == "":
 				out = { "ok": false, "note": "a living person and a role are needed" }
 			else:
+				undo = { "op": "act", "kind": "role", "args": { "agent": a.id, "role": str(a.role) } }
 				a.role = str(args.role)
 				w.agents.changed()
 		"add_person":
@@ -178,8 +211,105 @@ func act(kind: String, args: Dictionary, why := "", secret := false) -> Dictiona
 				if not w.s.factions.has(d.faction):
 					d.faction = "free"
 				w.agents.add_agent(d)
+				undo = { "op": "remove", "agent": id }
 				_event("arrival", home, "%s comes to %s" % [d.name, home], { "agent": id }, vis, because)
-	return _log(kind, args, why, secret, out)
+	if out.get("ok", false) and not undo.is_empty():
+		out.undo = undo
+	return _log(kind, args, why, secret, out, by)
+
+
+## A death the GM says someone caused (death { by }): those who cared for the dead turn on the killer, and the killer
+## remembers it. The world takes it from there (heirs, feuds, plots of revenge are the sim's own).
+func _killed_by(a: Dictionary, by: String) -> void:
+	var killer := w.agents.agent(by)
+	if killer.is_empty():
+		return
+	w.agents.remember(killer, "killed %s" % a.get("name", a.id))
+	for id: String in w.s.agents:
+		if id == by or id == a.id or not w.agents.alive(id):
+			continue
+		if str(w.s.agents[id].get("spouse", "")) == a.id or w.agents.opinion(id, a.id) >= 30.0:
+			w.agents.add_opinion(id, by, -60.0, "killed %s" % a.get("name", a.id), 3650)
+
+
+## Takes back an act from the log (its id), with the GM's reason: the opposite act happens now, as news with that
+## reason, so the world (and the Architect) adapt from here. What the first act set off stays: that happened.
+## Returns { ok, note }.
+func undo(log_id: int, reason: String, by := "gm") -> Dictionary:
+	var e := {}
+	for l: Dictionary in s.director.log:
+		if int(l.get("id", -1)) == log_id:
+			e = l
+	if e.is_empty():
+		return { "ok": false, "note": "no act %d in the log" % log_id }
+	if e.get("undone", false):
+		return { "ok": false, "note": "that act was already taken back" }
+	var u: Dictionary = e.get("undo", {})
+	if u.is_empty():
+		return { "ok": false, "note": "a %s can't be taken back (only changed by a new act)" % e.kind }
+	var why := "undo: %s" % (reason if reason != "" else "the GM took it back")
+	var vis := ["gm"] if e.get("secret", false) else []
+	var out := { "ok": true, "note": "" }
+	match str(u.op):
+		"revive":
+			var a := w.agents.agent(str(u.agent))
+			if a.is_empty() or a.state != "dead":
+				out = { "ok": false, "note": "they are not dead now" }
+			else:
+				a.state = "idle"
+				a.erase("died")
+				w.agents.remember(a, "lived after all: %s" % reason)
+				w.agents.changed()
+				_event("revived", str(a.get("at", "")), "%s lives after all: %s" % [a.get("name", a.id), reason if reason != "" else "the tale of the death was wrong"], { "agent": a.id, "major": true }, vis, why)
+		"divorce":
+			var a := w.agents.agent(str(u.a))
+			var b := w.agents.agent(str(u.b))
+			a.spouse = ""
+			b.spouse = ""
+			_event("marriage_ends", str(a.get("at", "")), "%s and %s are no longer wed: %s" % [a.get("name", u.a), b.get("name", u.b), reason], { "agent": u.a, "other": u.b }, vis, why)
+		"travel":
+			var a := _alive(u.agent)
+			if a.is_empty() or not w.map.places.has(str(u.to)):
+				out = { "ok": false, "note": "they can't go back now" }
+			else:
+				w.agents._travel(a, str(u.to))
+		"faction":
+			var a := _alive(u.agent)
+			if a.is_empty() or not w.s.factions.has(str(u.faction)):
+				out = { "ok": false, "note": "they or their old side are gone" }
+			else:
+				a.faction = str(u.faction)
+				w.agents.changed()
+				_event("joins", str(a.get("at", "")), "%s goes back to %s: %s" % [a.name, u.faction, reason], { "agent": a.id, "to": u.faction }, vis, why)
+		"owner":
+			w.set_owner(str(u.place), str(u.faction))
+			_event("town_taken", str(u.place), "%s is held by %s again: %s" % [u.place, u.faction if str(u.faction) != "" else "nobody", reason], { "faction": u.faction, "major": true }, vis, why)
+		"unrest":
+			for p: String in u.was:
+				if w.s.settlements.has(p):
+					w.s.settlements[p].unrest = float(u.was[p])
+		"drop":
+			if not drop(str(u.goal)):
+				out = { "ok": false, "note": "that goal is already over (done or failed); undo what it did instead" }
+			else:
+				s.director.goals[str(u.goal)].note = "taken back: %s" % reason
+		"remove":
+			var a := w.agents.agent(str(u.agent))
+			if not a.is_empty():
+				a.state = "faded"
+				w.agents.changed()
+				_event("departure", str(a.get("at", "")), "%s is gone: %s" % [a.get("name", u.agent), reason], { "agent": u.agent }, vis, why)
+		"act":
+			var args: Dictionary = (u.args as Dictionary).duplicate()
+			args.force = true
+			out = act(str(u.kind), args, why, e.get("secret", false), by)
+			s.director.log[-1].erase("undo")
+	if out.ok:
+		e.undone = true
+		e.undone_why = reason
+		if str(u.op) != "act":
+			_log("undo", { "of": log_id }, why, e.get("secret", false), { "ok": true, "note": "took back the %s" % e.kind }, by)
+	return out
 
 
 ## Someone works toward it on their own. opts: { why, secret, by_day (gives up after), value (meet) }.
@@ -194,10 +324,10 @@ func goal(agent: String, kind: String, target: String, opts := {}) -> Dictionary
 	s.director.seq = int(s.director.seq) + 1
 	var gid := "g%d" % s.director.seq
 	s.director.goals[gid] = { "agent": agent, "kind": kind, "target": target, "why": str(opts.get("why", "")), "secret": bool(opts.get("secret", false)),
-		"made": w.day(), "by_day": int(opts.get("by_day", w.day() + 120)), "state": "going", "note": "", "value": float(opts.get("value", 40)), "hired_by": str(opts.get("hired_by", "")) }
-	_log("goal:" + kind, { "agent": agent, "target": target, "goal": gid }, str(opts.get("why", "")), bool(opts.get("secret", false)), { "ok": true, "note": "%s now works to %s %s" % [a.name, "go to" if kind == "go" else kind, _name(target) if kind in ["kill", "marry", "meet"] else _place_or_side(target)] })
+		"made": w.day(), "by_day": int(opts.get("by_day", w.day() + 120)), "state": "going", "note": "", "value": float(opts.get("value", 40)), "hired_by": str(opts.get("hired_by", "")), "by": str(opts.get("by", "gm")) }
+	var logged := _log("goal:" + kind, { "agent": agent, "target": target, "goal": gid }, str(opts.get("why", "")), bool(opts.get("secret", false)), { "ok": true, "note": "%s now works to %s %s" % [a.name, "go to" if kind == "go" else kind, _name(target) if kind in ["kill", "marry", "meet"] else _place_or_side(target)], "undo": { "op": "drop", "goal": gid } }, str(opts.get("by", "gm")))
 	_step(gid)
-	return { "ok": true, "goal": gid }
+	return { "ok": true, "goal": gid, "log_id": logged.get("log_id", -1) }
 
 
 func goals() -> Dictionary:
@@ -263,7 +393,7 @@ func _step(gid: String) -> void:
 		"go":
 			_end(gid, "done", "%s reached %s" % [a.name, where])
 		"kill":
-			var r := act("death", { "agent": g.target, "why": "assassinated by %s" % a.name }, g.why, g.secret)
+			var r := act("death", { "agent": g.target, "why": "assassinated by %s" % a.name, "by": a.id }, g.why, g.secret, str(g.get("by", "gm")))
 			if r.ok:
 				_end(gid, "done", "%s killed %s" % [a.name, _name(g.target)])
 				_event("assassination", where, "%s is assassinated%s" % [_name(g.target), "" if g.secret else " by %s" % a.name],
@@ -271,10 +401,10 @@ func _step(gid: String) -> void:
 			else:
 				_end(gid, "failed", r.note)
 		"marry":
-			var r := act("marry", { "a": a.id, "b": g.target }, g.why, g.secret)
+			var r := act("marry", { "a": a.id, "b": g.target }, g.why, g.secret, str(g.get("by", "gm")))
 			_end(gid, "done" if r.ok else "failed", r.note)
 		"join":
-			var r := act("join", { "agent": a.id, "faction": g.target }, g.why, g.secret)
+			var r := act("join", { "agent": a.id, "faction": g.target }, g.why, g.secret, str(g.get("by", "gm")))
 			_end(gid, "done" if r.ok else "failed", r.note)
 		"meet":
 			w.agents.add_opinion(a.id, g.target, g.value, g.why if g.why != "" else "they met", 365)
@@ -291,7 +421,7 @@ func _end(gid: String, state: String, note: String) -> void:
 
 
 ## Buy a blade: the given one, or the nearest living mercenary (or adventurer) who isn't the target; they get a kill goal.
-func _hire(args: Dictionary, why: String, secret: bool) -> Dictionary:
+func _hire(args: Dictionary, why: String, secret: bool, who := "gm") -> Dictionary:
 	var target := _alive(args.get("target", ""))
 	if target.is_empty():
 		return { "ok": false, "note": "no living target '%s'" % args.get("target", "") }
@@ -317,7 +447,7 @@ func _hire(args: Dictionary, why: String, secret: bool) -> Dictionary:
 	if not pa.is_empty():
 		_add_money_agent(pa, -fee)
 	_add_money_agent(by, fee)
-	var r := goal(by.id, "kill", target.id, { "why": why, "secret": secret, "hired_by": payer, "by_day": w.day() + int(args.get("days", 90)) })
+	var r := goal(by.id, "kill", target.id, { "why": why, "secret": secret, "hired_by": payer, "by_day": w.day() + int(args.get("days", 90)), "by": who })
 	return { "ok": r.ok, "note": "%s is hired to kill %s" % [by.name, target.name], "assassin": by.id, "goal": r.get("goal", "") }
 
 
@@ -379,9 +509,15 @@ func _tag_last(vis: Array, because: String) -> void:
 	e.because = because
 
 
-func _log(kind: String, args: Dictionary, why: String, secret: bool, out: Dictionary) -> Dictionary:
+func _log(kind: String, args: Dictionary, why: String, secret: bool, out: Dictionary, by := "gm") -> Dictionary:
 	var l: Array = s.director.log
-	l.append({ "day": w.day(), "kind": kind, "args": args, "why": why, "secret": secret, "ok": bool(out.get("ok", false)), "note": str(out.get("note", "")) })
+	s.director.log_seq = int(s.director.get("log_seq", 0)) + 1
+	var entry := { "id": s.director.log_seq, "day": w.day(), "kind": kind, "args": args, "why": why, "secret": secret, "ok": bool(out.get("ok", false)), "note": str(out.get("note", "")), "by": by }
+	if out.has("undo"):
+		entry.undo = out.undo
+		out.erase("undo")
+	l.append(entry)
+	out.log_id = s.director.log_seq
 	var keep := int(_cfg().get("log_keep", 500))
 	if l.size() > keep:
 		s.director.log = l.slice(l.size() - keep)

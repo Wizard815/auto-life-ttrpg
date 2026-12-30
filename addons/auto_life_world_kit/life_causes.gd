@@ -455,7 +455,7 @@ func _act(gid: String) -> void:
 		"revenge":
 			var dir := w.module("director") as LifeDirector
 			if dir != null and not w.agents.agent(against).is_empty() and w.agents.alive(against) and not g.get("goal_set", false):
-				var r := dir.goal(g.leader, "kill", against, { "why": "revenge: %s" % g.name, "by_day": w.day() + 180 })
+				var r := dir.goal(g.leader, "kill", against, { "why": "revenge: %s" % g.name, "by_day": w.day() + 180, "by": "world" })
 				g.goal_set = r.get("ok", false)
 		"rebel":
 			var st: Dictionary = w.s.settlements.get(g.home, {})

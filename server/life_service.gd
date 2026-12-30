@@ -766,8 +766,15 @@ func _plots(w: LifeWorld, method: String, op: String, query: Dictionary, body: D
 ##   POST /w/<id>/director/act        { kind, args, why, secret }        it happens now
 ##   POST /w/<id>/director/goal       { agent, kind, target, why, secret, by_day }   someone works toward it
 ##   POST /w/<id>/director/drop       { goal }
+##   POST /w/<id>/director/undo       { id, why }                       take an act back, with the reason
 ##   POST /w/<id>/director/beat       { id?, text, day | in_days, place, roles { role: agent id }, do (engine action or
 ##                                    list, "$role" allowed), protect [roles], secret, importance, fate, difficulty }
+## Who made a change: gm (default), architect or minerva.
+func _by(body: Dictionary) -> String:
+	var b := str(body.get("by", "gm"))
+	return b if b in ["gm", "architect", "minerva"] else "gm"
+
+
 func _director(w: LifeWorld, method: String, op: String, query: Dictionary, body: Dictionary) -> Array:
 	var d := w.module("director") as LifeDirector
 	if d == null:
@@ -794,11 +801,17 @@ func _director(w: LifeWorld, method: String, op: String, query: Dictionary, body
 			return [200, { "log": d.log_of(int(query.get("count", 50))), "goals": d.goals(), "people": people, "factions": factions, "towns": towns,
 				"acts": LifeDirector.ACTS, "goal_kinds": LifeDirector.GOALS, "beats": arcs.arcs() if arcs != null else [] }]
 		["POST", "act"]:
-			var r := d.act(str(body.get("kind", "")), body.get("args", {}) if body.get("args") is Dictionary else {}, str(body.get("why", "")), bool(body.get("secret", false)))
+			var r := d.act(str(body.get("kind", "")), body.get("args", {}) if body.get("args") is Dictionary else {}, str(body.get("why", "")), bool(body.get("secret", false)), _by(body))
 			return [200 if r.ok else 400, r if r.ok else { "error": r.note }]
+		["POST", "undo"]:
+			# Take back an act (its log id), with the GM's reason: the opposite happens now, as news with that reason.
+			var u := d.undo(int(body.get("id", -1)), str(body.get("why", "")).substr(0, 300), _by(body))
+			if not u.ok:
+				return [400, { "error": u.note }]
+			return [200, u]
 		["POST", "goal"]:
 			var r := d.goal(str(body.get("agent", "")), str(body.get("kind", "")), str(body.get("target", "")),
-				{ "why": str(body.get("why", "")), "secret": bool(body.get("secret", false)), "by_day": int(body.get("by_day", w.day() + 120)), "value": float(body.get("value", 40)) })
+				{ "why": str(body.get("why", "")), "secret": bool(body.get("secret", false)), "by_day": int(body.get("by_day", w.day() + 120)), "value": float(body.get("value", 40)), "by": _by(body) })
 			return [200 if r.ok else 400, r if r.ok else { "error": r.note }]
 		["POST", "drop"]:
 			return [200, { "ok": true }] if d.drop(str(body.get("goal", ""))) else [400, { "error": "no such goal on its way" }]
