@@ -58,7 +58,7 @@ async function load() {
       h.dungeons?.length ? `<p class="small">Dungeons: ${h.dungeons.map((x) => `${esc(x.id)} (${esc(x.rank || x.type)}, ${x.floors_cleared}/${x.floors} floors cleared)`).join(', ')}</p>` : '',
       h.hidden_near?.length ? `<p class="small">You know the way to ${h.hidden_near.map((x) => esc(x.name)).join(', ')}.</p>` : ''].join('');
   }
-  const got = await call('GET', 'news?limit=20').catch((e) => { $('news-box').hidden = /off in this world/.test(e.message); return { events: [] }; });
+  const got = await call('GET', 'news?limit=20&budget=6').catch((e) => { $('news-box').hidden = /off in this world/.test(e.message); return { events: [] }; });
   const n = got.events || [];
   $('news').innerHTML = n.length ? `<ul>${n.map((e) => `<li>${esc(e.text)}</li>`).join('')}</ul>` : esc(got.note || 'No news has reached you here yet.');
   const pl = await call('GET', 'plots').catch(() => ({ plots: [] }));
@@ -66,7 +66,7 @@ async function load() {
   $('leads').innerHTML = (pl.plots || []).map((p) => `<p><strong>${esc(p.label ?? p.name)}</strong>${p.exposed ? ' <span class="small muted">(exposed)</span>' : ''}</p><ul>${p.leads.map((l) => `<li>${esc(l.text)} <span class="small muted">(${esc(l.place)}, ${esc(l.how)})</span></li>`).join('')}</ul>`).join('');
   const sd = await call('GET', 'standing').catch(() => ({ sides: [] }));
   $('stand-box').hidden = !(sd.sides || []).length;
-  $('stand').innerHTML = (sd.sides || []).map((x) => `<p class="small">${esc(x.side_name)}: <strong>${esc(x.band)}</strong>${x.wanted ? ` · wanted (${esc(x.wanted)})` : ""}</p>`).join('');
+  $('stand').innerHTML = (sd.renown && sd.renown.tier > 0 ? `<p class="small">The party is <strong>${esc(sd.renown.label)}</strong>.</p>` : '') + (sd.sides || []).map((x) => `<p class="small">${esc(x.side_name)}: <strong>${esc(x.band)}</strong>${x.wanted ? ` · wanted (${esc(x.wanted)})` : ""}</p>`).join('');
   const cl = await call('GET', 'clocks').catch(() => ({ clocks: [] }));
   $('clock-box').hidden = !(cl.clocks || []).length;
   $('clocks').innerHTML = (cl.clocks || []).map((c) => `<p class="small">${esc(c.name)} <span style="letter-spacing:1px">${'■'.repeat(c.filled)}${'□'.repeat(c.segments - c.filled)}</span></p>`).join('');

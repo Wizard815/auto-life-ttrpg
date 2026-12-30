@@ -82,6 +82,12 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   hooks. Sidecar `magic`, `misfire`; tool `auto_life_magic`.
 - **Three clues** (the Alexandrian's Three Clue Rule): a plot with fewer than three leads left for the party to find is
   flagged on the Director page and in "since last session".
+- **Renown** (Bannerlord's clan renown): one score for the party across the world, 2/8/25 per deed by size, good or
+  bad. Tiers at 50/150/350/900 (known where they've been, in the region, famous, legendary), news for the GM; fades 2%
+  a month. On the GM's standing table and the players' board.
+- **News budget** (`?budget=N` on events, kit `LifeNewsBudget`): at most N lines a day, a quarter from any one region,
+  the same kind of news in a region on a day merged into one line ("and 3 more like it in Alane"). The players' board
+  reads 6 a day and the GM's Latest news 8; "all" still shows everything. Tool `auto_life_news` takes `budget`.
 - **Heat and Wanted** (Blades in the Dark's heat, Kenshi's bounties that run out): a deed marked "a crime" breaks the
   law of the side holding the town (or the target's side). Heat 1/2/4 by size; each 9 heat is a Wanted level (1 on
   notice, 2 bountied, 3 hunted by squads, 4 taken on sight), answered once a fortnight with an event (notices are

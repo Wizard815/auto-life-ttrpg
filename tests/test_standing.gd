@@ -86,5 +86,12 @@ func _init() -> void:
 	sv.handle("POST", "/w/s1/advance", {}, { "days": 50 })
 	check(m.heat_of("main", "crown").wanted == 0, "60 quiet days and the hunt cools")
 	check(sv.handle("POST", "/w/s1/standing/deed", {}, { "target": "crown", "size": "minor", "good": true, "why": "paid a fine" })[1].moved[0].heat.is_empty(), "a deed that is no crime makes no heat")
+	# Renown: every deed counts, good or bad; tiers are news.
+	var rv: Dictionary = sv.handle("GET", "/w/s1/standing", {}, {})[1].renown
+	check(int(rv.points) > 50 and int(rv.tier) >= 1 and rv.label != "unknown" and int(rv.next) > int(rv.points), "the party's renown: %s" % [rv])
+	check(w.s.events.any(func(e): return e.kind == "party_renown"), "a new tier is news for the GM")
+	var r0 := int(m.renown("main").points)
+	sv.handle("POST", "/w/s1/advance", {}, { "days": 60 })
+	check(int(m.renown("main").points) < r0, "renown fades a little when the party does nothing (%d -> %d)" % [r0, m.renown("main").points])
 	print("test_standing: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)

@@ -24,6 +24,10 @@ extends LifeModule
 ##   wanted    once a week a side with the party Wanted answers, at most every 14 days: 1 notices on its town gates (an
 ##             event anyone there sees), 2 a bounty (GM), 3 a squad hunts the party (GM), 4 orders to take them on sight
 ##             (GM). The GM decides what reaches the table.
+##   renown    (Mount & Blade: Bannerlord's clan renown) one score for the party across the world: 2 / 8 / 25 per deed
+##             by size, good or bad (infamy is fame too). Tiers at 50, 150, 350 and 900: unknown, known in the towns
+##             they've been, known in the region, famous, legendary (the GM may let a legendary party found a realm).
+##             It fades 2% a month. A new tier is news for the GM.
 ## The engine's own reputation (s.reputation, which contracts add to) gets every change too.
 ## data "standing": {} (on), or { parties: ["main"], rules: { hunt_chance, offer_chance, fade_every } }
 ## State s.standing: { <party>: { <side>: { points, log [ { day, delta, why, size, good, from } ] } }, answered: { key: day },
@@ -32,6 +36,8 @@ extends LifeModule
 const BANDS := [[30, "revered"], [15, "admired"], [5, "liked"], [-4, "ignored"], [-14, "disliked"], [-29, "hated"], [-50, "hunted"]]
 const SIZE := { "minor": 1, "major": 2, "huge": 5 }
 const CAP := { "minor": 14, "major": 29, "huge": 50 }
+const RENOWN := { "minor": 2, "major": 8, "huge": 25 }
+const TIERS := [[900, "legendary"], [350, "famous"], [150, "known in the region"], [50, "known where they've been"], [0, "unknown"]]
 const HEAT := { "minor": 1, "major": 2, "huge": 4 }
 const WANTED := ["not wanted", "on notice", "bountied", "hunted by squads", "taken on sight"]
 
@@ -105,6 +111,7 @@ func deed(party: String, target: String, size: String, good: bool, why: String) 
 		return {}
 	var n: int = SIZE[size] * (1 if good else -1)
 	var out := {}
+	_add_renown(party, size)
 	# A deed for or against a person: they remember it (10 opinion points a step), and their side counts it unless
 	# they belong to no real side (the unaffiliated "free" folk).
 	if not w.agents.agent(target).is_empty():
@@ -183,11 +190,31 @@ func _answer_wanted() -> void:
 		w.event(t[0], town, t[1], { "faction": ps[1], "party": ps[0], "vis": t[2], "salience": 0.5 + 0.1 * lv })
 
 
+func renown(party: String) -> Dictionary:
+	var p := float(s.standing.get("renown", {}).get(party, 0.0))
+	var tier := 0
+	for i in TIERS.size():
+		if p >= TIERS[i][0]:
+			tier = TIERS.size() - 1 - i
+			break
+	var next := -1 if tier == 4 else int(TIERS[TIERS.size() - 2 - tier][0])
+	return { "points": roundi(p), "tier": tier, "label": TIERS[TIERS.size() - 1 - tier][1], "next": next }
+
+
+func _add_renown(party: String, size: String) -> void:
+	var before: int = renown(party).tier
+	var rn: Dictionary = s.standing.get_or_add("renown", {})
+	rn[party] = float(rn.get(party, 0.0)) + float(RENOWN.get(size, 0))
+	var now := renown(party)
+	if int(now.tier) > before:
+		w.event("party_renown", "", "the party is now %s" % now.label, { "party": party, "vis": ["gm"], "salience": 0.5 + 0.05 * int(now.tier) })
+
+
 func _parties() -> Array:
 	var d = data.get("standing", {})
 	var out: Array = d.get("parties", []) if d is Dictionary and d.get("parties") is Array else []
 	for k: String in s.standing:
-		if k != "answered" and k != "heat" and not out.has(k):
+		if not k in ["answered", "heat", "renown"] and not out.has(k):
 			out.append(k)
 	return out
 
@@ -203,6 +230,9 @@ func daily() -> void:
 					r.points = p - signi(p)
 					w.add_reputation(party, side, float(-signi(p)))
 	_cool()
+	if w.day() % 30 == 29:
+		for party: String in s.standing.get("renown", {}):
+			s.standing.renown[party] = float(s.standing.renown[party]) * 0.98
 	if w.day() % 7 != 6:
 		return
 	_answer_wanted()

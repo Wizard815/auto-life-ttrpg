@@ -546,6 +546,7 @@ test('the party standing: the GM records deeds by names; players see bands only'
   assert.equal(cr.body.moved[2].heat.wanted, 1, JSON.stringify(cr.body.moved.map((m) => m.heat)));
   const seen = (await r.call('GET', '/standing', { world: 'ws', role: 'player' })).body.sides.find((x) => x.side_name === 'Crown');
   assert.equal(seen.wanted, 'on notice');
+  assert.ok((await r.call('GET', '/standing', { world: 'ws', role: 'player' })).body.renown.tier >= 1, 'players know how famous they are');
 });
 
 test('groups taking land: the causes view shows a group\'s strength against its town', async () => {

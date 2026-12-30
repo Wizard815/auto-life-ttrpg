@@ -480,7 +480,7 @@ function routes(d) {
     const out = await sidecar(d, 'GET', `/w/${row.life_id}/standing?party=${q(party)}`);
     // Players see how each side feels about them, not the GM's reasons.
     // Players see how sides feel, and a Wanted level only once notices are up (level 1 and over: they're public).
-    if (!isGM(res)) return { party, sides: out.sides.map((x) => ({ side_name: x.side_name, band: x.band, ...(x.wanted > 0 ? { wanted: x.label } : {}) })) };
+    if (!isGM(res)) return { party, renown: out.renown ? { tier: out.renown.tier, label: out.renown.label } : undefined, sides: out.sides.map((x) => ({ side_name: x.side_name, band: x.band, ...(x.wanted > 0 ? { wanted: x.label } : {}) })) };
     return out;
   }));
   r.post('/standing/deeds', handler(async (req, res) => {
@@ -741,7 +741,7 @@ function routes(d) {
     const limit = Math.max(1, Math.min(500, Number(req.query?.limit) || 30));
     const review = !isGM(res) && pluginOn(d, worldOf(res), 'review');
     // With "News you approve" on, players get only what the GM showed: ask for more, keep the shown ones.
-    const out = await sidecar(d, 'GET', `/w/${row.life_id}/events?who=${q(whoOf(d, res))}&limit=${q(review ? 500 : limit)}&since_day=${q(req.query?.since_day ?? 0)}&place=${q(here)}&min_salience=${q(Math.max(0, Math.min(1, Number(req.query?.min) || 0)))}`);
+    const out = await sidecar(d, 'GET', `/w/${row.life_id}/events?who=${q(whoOf(d, res))}&limit=${q(review ? 500 : limit)}&since_day=${q(req.query?.since_day ?? 0)}&place=${q(here)}&min_salience=${q(Math.max(0, Math.min(1, Number(req.query?.min) || 0)))}${!review && Number(req.query?.budget) > 0 ? `&budget=${q(Math.min(50, Number(req.query.budget)))}` : ''}`);
     if (review) {
       const shown = new Set(all(d, "SELECT event_id FROM auto_life_news_marks WHERE world_id = ? AND state = 'shown'", worldOf(res)).map((m) => m.event_id));
       out.events = (out.events ?? []).filter((e) => shown.has(e.id)).slice(0, limit);
@@ -902,8 +902,8 @@ export default {
   __arrived: arrived,
   mcpTools: [
     { name: 'auto_life_news', description: 'What has happened in the living world (Auto-Life) that the caller may know, newest first. For a player, only what reached them, as it is told.',
-      props: { limit: { type: 'integer', description: 'How many (default 30)' }, since_day: { type: 'integer', description: 'Only from this sim day on' }, min: { type: 'number', description: 'Leave out the small things below this weight, 0..1 (default 0.3; 0 for everything)' } },
-      call: (a) => ({ method: 'GET', path: path(`news?limit=${q(a.limit ?? 30)}&since_day=${q(a.since_day ?? 0)}&min=${q(a.min ?? 0.3)}`) }) },
+      props: { limit: { type: 'integer', description: 'How many (default 30)' }, since_day: { type: 'integer', description: 'Only from this sim day on' }, min: { type: 'number', description: 'Leave out the small things below this weight, 0..1 (default 0.3; 0 for everything)' }, budget: { type: 'integer', description: 'At most this many lines a day (the same news merged, a quarter from any one region): 6 is a good read for a busy world; leave out for everything' } },
+      call: (a) => ({ method: 'GET', path: path(`news?limit=${q(a.limit ?? 30)}&since_day=${q(a.since_day ?? 0)}&min=${q(a.min ?? 0.3)}${a.budget ? `&budget=${q(a.budget)}` : ''}`) }) },
     { name: 'auto_life_digest', description: 'Since you were last at a place: what happened there, the most important first (only what the caller may know).',
       props: { place: { type: 'string', description: "The sim's place id" }, since_day: { type: 'integer', description: 'The sim day they were last there' } }, required: ['place'],
       call: (a) => ({ method: 'GET', path: path(`digest?place=${q(a.place)}&since_day=${q(a.since_day ?? 0)}`) }) },

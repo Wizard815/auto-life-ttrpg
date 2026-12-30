@@ -9,7 +9,7 @@ extends RefCounted
 ##   POST /w/<id>/create   { world: "continent" | "vale", seed } or { data: {...world data...} }   (replaces any world)
 ##   GET  /w/<id>/status                          { day, date, report (the kit's features), arcs (GM view) }
 ##   POST /w/<id>/advance  { days }               { day, date, events (how many happened) }
-##   GET  /w/<id>/events   ?since_day&who&limit&place   newest first, only what "who" may know (a player: what reached place)
+##   GET  /w/<id>/events   ?since_day&who&limit&place&budget   newest first, only what "who" may know (a player: what reached place)
 ##   GET  /w/<id>/digest   ?place&since_day&who&count   the engine's "since you were here", by importance
 ##   POST /w/<id>/push     { arc, beat, deed, relevance, by, why, against }   (a players' deed bending a beat)
 ##   POST /w/<id>/complete { arc, beat, deed, by } (a quest the players did)
@@ -395,6 +395,8 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			if here != "" and here != "*" and not _has_place(w, here):
 				return [400, { "error": "no place '%s'" % here }]
 			var out := []
+			# ?budget=N: at most N lines a day, a quarter of them from one region, the same news merged (LifeNewsBudget).
+			var budget := clampi(int(query.get("budget", 0)), 0, 50)
 			for i in range(w.s.events.size() - 1, -1, -1):
 				var e: Dictionary = w.s.events[i]
 				if int(e.day) < since:
@@ -403,8 +405,13 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 					continue
 				if may_hear(w, e, who, here):
 					out.append(_public(e, w))
-					if out.size() >= limit:
+					if out.size() >= (limit if budget == 0 else 2000):
 						break
+			if budget > 0:
+				var nm := _names(w)
+				for e: Dictionary in out:
+					e.region_name = _name_of(nm, str(e.get("region", "")))
+				out = LifeNewsBudget.trim(out, budget).slice(0, limit)
 			return [200, { "events": out }]
 		["GET", "digest"]:
 			var who := _who(query.get("who", ""))
@@ -778,7 +785,7 @@ func _standing(w: LifeWorld, method: String, op: String, query: Dictionary, body
 				l.why = str(l.why)
 				l.from_name = _name_of(nm, str(l.from)) if str(l.from) != "" else ""
 			return x)
-		return [200, { "party": party, "day": w.day(), "sides": v, "bands": LifeStanding.BANDS.map(func(b): return { "from": b[0], "band": b[1] }) }]
+		return [200, { "party": party, "day": w.day(), "sides": v, "renown": m.renown(party), "bands": LifeStanding.BANDS.map(func(b): return { "from": b[0], "band": b[1] }) }]
 	if method == "POST" and (op == "deed" or op == "deeds"):
 		var list: Array = body.get("deeds", []) if op == "deeds" else [body]
 		if list.is_empty() or list.size() > 30:

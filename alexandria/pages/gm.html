@@ -181,7 +181,7 @@ async function standing() {
   if (!v) return show('stand-box', false);
   show('stand-box', true);
   const row = () => `<div class="row deed"><input class="d-target" placeholder="Side, person or town" size="18"> <select class="d-good"><option value="1">for them</option><option value="0">against them</option></select> <select class="d-size"><option>minor</option><option>major</option><option>huge</option></select> <input class="d-why" placeholder="What the party did" size="28"> <label class="small"><input type="checkbox" class="d-crime"> a crime</label></div>`;
-  el('stand').innerHTML = `${v.sides.length ? `<table class="small"><tr><th>Side</th><th>Standing</th><th>Last reason</th></tr>${v.sides.map((x) => `<tr><td>${esc(x.side_name)}</td><td><strong>${esc(x.band)}</strong> <span class="muted">${x.points > 0 ? '+' : ''}${x.points}</span>${x.wanted > 0 ? ` <span class="tag warn">wanted: ${esc(x.label)}</span>` : x.heat > 0 ? ` <span class="muted">heat ${x.heat}/9</span>` : ''}</td><td class="muted">${esc(x.log.length ? x.log[x.log.length - 1].why : '')}</td></tr>`).join('')}</table>` : '<p class="small muted">No side has an opinion of the party yet.</p>'}
+  el('stand').innerHTML = `${v.renown ? `<p class="small">Renown: <strong>${esc(v.renown.label)}</strong> <span class="muted">${v.renown.points}${v.renown.next > 0 ? ` of ${v.renown.next} for the next tier` : ''}</span></p>` : ''}${v.sides.length ? `<table class="small"><tr><th>Side</th><th>Standing</th><th>Last reason</th></tr>${v.sides.map((x) => `<tr><td>${esc(x.side_name)}</td><td><strong>${esc(x.band)}</strong> <span class="muted">${x.points > 0 ? '+' : ''}${x.points}</span>${x.wanted > 0 ? ` <span class="tag warn">wanted: ${esc(x.label)}</span>` : x.heat > 0 ? ` <span class="muted">heat ${x.heat}/9</span>` : ''}</td><td class="muted">${esc(x.log.length ? x.log[x.log.length - 1].why : '')}</td></tr>`).join('')}</table>` : '<p class="small muted">No side has an opinion of the party yet.</p>'}
     <details><summary class="small">What the party did (after a session)</summary><div id="deeds">${row()}${row()}${row()}</div><div class="row"><button id="deed-more">Another</button> <button id="deed-save">Record</button> <span id="deed-out" class="small muted"></span></div></details>`;
   el('deed-more').onclick = () => { el('deeds').insertAdjacentHTML('beforeend', row()); fit(); };
   el('deed-save').onclick = async () => {
@@ -324,7 +324,7 @@ let allNews = false;
 async function news() {
   show('news-box', true);
   // A big world makes hundreds of small things a month (a roof falls in, a birth): by default only what matters.
-  const n = (await call('GET', `news?limit=15${allNews ? '' : '&min=0.35'}`).catch(() => ({ events: [] }))).events || [];
+  const n = (await call('GET', `news?limit=15${allNews ? '' : '&min=0.35&budget=8'}`).catch(() => ({ events: [] }))).events || [];
   el('news').innerHTML = `<label class="small"><input id="all-news" type="checkbox"${allNews ? ' checked' : ''}> show the small things too</label>` + (n.length ? `<ul>${n.map((e) => `<li><span class="small muted">day ${e.day}</span> ${esc(e.text)}${typeof e.because === 'string' && e.because ? ` <span class="small muted">because ${esc(e.because)}</span>` : ''}</li>`).join('')}</ul>` : '<p class="small muted">Nothing yet.</p>');
   el('all-news').onchange = () => { allNews = el('all-news').checked; news().then(fit); };
 }
