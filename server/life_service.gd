@@ -376,8 +376,11 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			return [200, out]
 		["GET", "brief"]:
 			var nm := _names(w)
-			return [200, LifeMinds.brief(w, int(query.get("since_day", maxi(0, w.day() - 7))), func(x): return _name_of(nm, str(x)),
-				func(e): return _public(e, w), clampi(int(query.get("count", 15)), 1, 50))]
+			var br := LifeMinds.brief(w, int(query.get("since_day", maxi(0, w.day() - 7))), func(x): return _name_of(nm, str(x)),
+				func(e): return _public(e, w), clampi(int(query.get("count", 15)), 1, 50))
+			for c in br.get("clocks", []):
+				c.name = _named(nm, str(c.name))
+			return [200, br]
 		["GET", "weather"]:
 			var nm := _names(w)
 			return [200, LifeWorldView.weather(w, func(x): return _name_of(nm, str(x)))]

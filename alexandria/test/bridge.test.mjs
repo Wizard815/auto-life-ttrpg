@@ -327,11 +327,13 @@ test('the Architect looks every few days, nudges at once, and big moves wait for
   d.ai = {
     json: async (job, messages) => {
       asked.push({ job, user: messages[1].content });
+      const seen = (messages[1].content.match(/"id":"(e\d+)"/) ?? [])[1] ?? 'e1';
       return { summary: 'The vale is restless.', hooks: ['The reeve wants help'],
         moves: [
-          { op: 'act', kind: 'thought', args: { of: 'reeve', about: 'king', value: -40, why: 'taxes' }, why: 'stir the reeve' },
-          { op: 'act', kind: 'death', args: { agent: 'trader_2', force: true }, why: 'a shock', secret: true },
-          { op: 'act', kind: 'explode', args: {}, why: 'nope' },
+          { op: 'act', kind: 'thought', args: { of: 'reeve', about: 'king', value: -40, why: 'taxes' }, why: 'stir the reeve', because: [seen] },
+          { op: 'act', kind: 'death', args: { agent: 'trader_2', force: true }, why: 'a shock', secret: true, because: [seen] },
+          { op: 'act', kind: 'explode', args: {}, why: 'nope', because: [seen] },
+          { op: 'act', kind: 'death', args: { agent: 'reeve' }, why: 'made up', because: ['e999999'] },
         ] };
     },
   };
@@ -343,6 +345,8 @@ test('the Architect looks every few days, nudges at once, and big moves wait for
   assert.equal(asked[0].job, 'gm', "the GM's model by default");
   assert.match(asked[0].user, /reeve rising against the king/, "the GM's story notes go with every look");
   assert.match(asked[0].user, /reeve \(/, 'with the ids it may use');
+  assert.match(asked[0].user, /"plots":\[/, 'it reads the plots and groups the world runs');
+  assert.ok(d.notes.some((n) => /1 dropped: they answered nothing that happened/.test(n.data?.text ?? '')), 'a move citing nothing real is dropped');
   const v = (await r.call('GET', '/architect', { world: 'wa' })).body;
   assert.equal(v.runs.length, 2);
   assert.equal(v.runs[0].summary, 'The vale is restless.');
@@ -351,6 +355,7 @@ test('the Architect looks every few days, nudges at once, and big moves wait for
   assert.equal(v.waiting.filter((m) => m.body.kind === 'death').length, 2, 'the deaths wait for the GM');
   assert.ok(!v.waiting.concat(v.moves).some((m) => m.body.kind === 'explode'), 'a move it may not make is dropped');
   assert.ok(v.waiting.every((m) => m.body.args.force === undefined), 'the Architect can never force past protections');
+  assert.ok(v.moves.every((m) => /\[e\d+\]/.test(m.why)), 'each move keeps what it answers');
   // The GM says yes to one and no to the other.
   const [a, b] = v.waiting;
   const ok = await r.call('POST', `/architect/moves/${a.id}/approve`, { world: 'wa' });

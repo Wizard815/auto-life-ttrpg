@@ -68,12 +68,27 @@ export function sizeOf(m) {
   return BIG_ACTS.has(m.body.kind) ? 'big' : 'small';
 }
 
-/** The model's moves, checked: only Director steps the Architect may take, with their fields. Bad ones are dropped. */
-export function cleanMoves(raw, max) {
+/** Every id a move may cite: the brief's news (e123), plots (plot:p1), groups (group:group_2) and clocks. */
+export function knownIds(brief) {
+  const ids = new Set();
+  for (const k of ['news', 'plots', 'groups', 'clocks']) for (const x of brief?.[k] ?? []) if (x?.id) ids.add(String(x.id));
+  return ids;
+}
+
+/**
+ * The model's moves, checked: only Director steps the Architect may take, with their fields. Bad ones are dropped.
+ * known: the ids the brief gave (knownIds). When there are any, a move must cite at least one of them in "because"
+ * (what in the world it answers): a move that cites nothing real is the model making things up, and is dropped.
+ * Returns the moves; dropped.ungrounded counts the ones dropped for that.
+ */
+export function cleanMoves(raw, max, known = new Set()) {
   const out = [];
+  out.ungrounded = 0;
   for (const m of Array.isArray(raw) ? raw : []) {
     if (!m || typeof m !== 'object') continue;
-    const why = String(m.why ?? '').slice(0, 300);
+    const because = (Array.isArray(m.because) ? m.because : m.because ? [m.because] : []).map(String).filter((x) => known.has(x)).slice(0, 5);
+    if (known.size && !because.length) { out.ungrounded++; continue; }
+    const why = (String(m.why ?? '').slice(0, 280) + (because.length ? ` [${because.join(', ')}]` : '')).slice(0, 300);
     const secret = m.secret === true;
     if (m.op === 'act' && ACTS.has(m.kind) && m.args && typeof m.args === 'object') {
       const args = { ...m.args };
@@ -89,7 +104,9 @@ export function cleanMoves(raw, max) {
     }
     if (out.length >= max) break;
   }
-  return out.map((x) => ({ ...x, size: sizeOf(x) }));
+  const done = out.map((x) => ({ ...x, size: sizeOf(x) }));
+  done.ungrounded = out.ungrounded;
+  return done;
 }
 
 const SYSTEM = `You are the Architect of a living world for a tabletop role-playing game. A simulation runs the world day by day: people, towns, sides, markets, wars, plots. It is the only truth. You read what it did and steer it a little, so the world stays alive, surprising and useful to the Game Master's story.
@@ -103,13 +120,15 @@ Rules:
 - dm_goals in the brief are goals someone already works toward: never give the same person the same goal again.
 - Fewer good moves beat many. An empty list is fine when the world is already moving well.
 - Never invent events in the summary: only what the brief says happened.
+- Build on what the world already runs: its plots (a plot near striking, one being found out), its groups (what they want, against whom), its clocks near filling, how the sides feel about the party. Don't start a second plot or group for the same thing.
+- Every move says "because": the ids from the brief it answers (news "e123", "plot:...", "group:...", a clock id). A move that answers nothing in the brief is dropped.
 
 Answer with JSON only:
 { "summary": "3 to 6 plain sentences for the Game Master: what happened, what is brewing, what to watch",
   "hooks": ["up to 3 short adventure hooks the party could meet, from what happened"],
-  "moves": [ { "op": "act", "kind": "thought|memory|mood|move|money|trait|aggression|unrest|marry|join|war|peace|owner|set_lord|death|assassinate", "args": { ... }, "why": "...", "secret": false },
-             { "op": "goal", "agent": "<person id>", "kind": "go|meet|marry|join|kill", "target": "<place, person or side id>", "why": "...", "secret": false },
-             { "op": "beat", "text": "what will happen", "in_days": 14, "place": "<place id>", "roles": { "role": "<person id>" }, "why": "...", "secret": true } ] }
+  "moves": [ { "op": "act", "kind": "thought|memory|mood|move|money|trait|aggression|unrest|marry|join|war|peace|owner|set_lord|death|assassinate", "args": { ... }, "why": "...", "because": ["e123"], "secret": false },
+             { "op": "goal", "agent": "<person id>", "kind": "go|meet|marry|join|kill", "target": "<place, person or side id>", "why": "...", "because": ["plot:p1"], "secret": false },
+             { "op": "beat", "text": "what will happen", "in_days": 14, "place": "<place id>", "roles": { "role": "<person id>" }, "why": "...", "because": ["e123"], "secret": true } ] }
 Act args: thought { of, about, value -100..100, why } · memory { agent, text } · mood { agent, value -1..1, why } · move { agent, to } · money { agent, coins } · trait { agent, trait: greed|bravery|loyalty|honor|ambition, value 0..1 } · aggression { faction, value 0..1 } · unrest { place, value 0..1 } · marry { a, b } · join { agent, faction } · war/peace { a, b } · owner { place, faction } · set_lord { faction, agent } · death { agent } · assassinate { target, hired_by? }`;
 
 const JSON_SCHEMA = {
@@ -158,7 +177,7 @@ export function makeArchitect(h) {
     const waiting = all(d, "SELECT op, body FROM auto_life_moves WHERE world_id = ? AND state = 'waiting' ORDER BY id DESC LIMIT 10", worldId).map((m) => `${m.op} ${m.body}`);
     const user = [
       s.intent ? `The Game Master's story notes:\n${s.intent}` : 'The Game Master left no story notes: keep the world lively and plausible.',
-      `Brief (today is day ${brief.day}, ${brief.date}; ${brief.happened} things happened since day ${brief.since_day}):\n${JSON.stringify({ news: brief.news, wars: brief.wars, dm_goals: brief.dm_goals, arcs: brief.arcs, movers: brief.movers })}`,
+      `Brief (today is day ${brief.day}, ${brief.date}; ${brief.happened} things happened since day ${brief.since_day}):\n${JSON.stringify({ news: brief.news, wars: brief.wars, dm_goals: brief.dm_goals, arcs: brief.arcs, plots: brief.plots, groups: brief.groups, clocks: brief.clocks, party_standing: brief.standing, movers: brief.movers })}`,
       lists.people ? `Ids you may use:\npeople: ${lists.people.join('; ')}\nsides: ${lists.sides.join('; ')}\ntowns: ${lists.towns.join('; ')}` : 'This world has no Director: give a summary and hooks, and no moves.',
       waiting.length ? `Already waiting for the Game Master (don't repeat): ${waiting.join(' | ')}` : '',
       brief.moods === false ? 'This world has no moods: never use the mood act.' : '',
@@ -173,7 +192,7 @@ export function makeArchitect(h) {
     if (!ans && !error) error = 'The model gave no usable answer';
     const runId = Number(run(d, 'INSERT INTO auto_life_runs (world_id, day, date, since_day, summary, hooks, error, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       worldId, brief.day, brief.date ?? '', sinceDay, String(ans?.summary ?? '').slice(0, 2000), JSON.stringify((ans?.hooks ?? []).slice(0, 3).map((x) => String(x).slice(0, 300))), error, at).lastInsertRowid);
-    const moves = lists.people ? cleanMoves(ans?.moves, Math.max(0, s.max_moves)) : [];
+    const moves = lists.people ? cleanMoves(ans?.moves, Math.max(0, s.max_moves), knownIds(brief)) : [];
     let done = 0; let waitingNow = 0; let failed = 0;
     for (const m of moves) {
       const go = s.mode === 'auto' || (s.mode === 'half' && m.size === 'small');
@@ -182,9 +201,9 @@ export function makeArchitect(h) {
       run(d, 'INSERT INTO auto_life_moves (world_id, run_id, day, op, body, why, size, state, note, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         worldId, runId, brief.day, m.op, JSON.stringify(m.body), m.why, m.size, state, note.slice(0, 300), at);
     }
-    gmNote(d, worldId, error ? `Auto-Life Architect (day ${brief.day}): ${error}` : `Auto-Life Architect (${brief.date}): ${String(ans.summary ?? '').slice(0, 220)}${moves.length ? ` · ${done} move${done === 1 ? '' : 's'} made${waitingNow ? `, ${waitingNow} waiting for you` : ''}${failed ? `, ${failed} refused by the world` : ''}` : ''}`);
+    gmNote(d, worldId, error ? `Auto-Life Architect (day ${brief.day}): ${error}` : `Auto-Life Architect (${brief.date}): ${String(ans.summary ?? '').slice(0, 220)}${moves.length ? ` · ${done} move${done === 1 ? '' : 's'} made${waitingNow ? `, ${waitingNow} waiting for you` : ''}${failed ? `, ${failed} refused by the world` : ''}` : ''}${moves.ungrounded ? ` · ${moves.ungrounded} dropped: they answered nothing that happened` : ''}`);
     save(d, { ...s, last_day: brief.day });
-    return { run: runId, day: brief.day, summary: ans?.summary ?? '', moves: moves.length, done, waiting: waitingNow, failed, error };
+    return { run: runId, day: brief.day, summary: ans?.summary ?? '', moves: moves.length, done, waiting: waitingNow, failed, ungrounded: moves.ungrounded ?? 0, error };
   }
 
   /**
