@@ -42,6 +42,12 @@
 			"requires": [],
 			"uses": []
 		},
+		"standing": {
+			"label": "The party's standing with each side",
+			"script": "life_standing.gd",
+			"requires": [],
+			"uses": []
+		},
 		"director": {
 			"label": "The GM's hand (Director)",
 			"script": "life_director.gd",

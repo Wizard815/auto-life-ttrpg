@@ -136,6 +136,16 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 		if method == "POST" and pout[0] == 200:
 			_save(parts[1], pw)
 		return pout
+	if parts.size() >= 3 and parts.size() <= 4 and parts[0] == "w" and parts[2] == "standing":
+		if not _ok_id(parts[1]):
+			return [400, { "error": "a world id is letters, digits, - and _" }]
+		var stw := _world(parts[1])
+		if stw == null:
+			return [404, { "error": "no world '%s' yet: create it first" % parts[1] }]
+		var sout := _standing(stw, method, parts[3] if parts.size() == 4 else "", query, body)
+		if method == "POST" and sout[0] == 200:
+			_save(parts[1], stw)
+		return sout
 	if parts.size() != 3 or parts[0] != "w":
 		return [404, { "error": "no such request" }]
 	var id := parts[1]
@@ -628,6 +638,50 @@ static func may_know(e: Dictionary, who: Array) -> bool:
 	return false
 
 
+# --- The party's standing ----------------------------------------------------------------------------------------
+## GET  /w/<id>/standing?party=main        every side the party has a standing with: points, band, why (last 10)
+## POST /w/<id>/standing/deed              { party, target (a side, person or town), size minor|major|huge, good, why }
+## POST /w/<id>/standing/deeds             { party, deeds: [ { target, size, good, why } ] }   (the after-session form)
+
+func _standing(w: LifeWorld, method: String, op: String, query: Dictionary, body: Dictionary) -> Array:
+	var m := w.module("standing") as LifeStanding
+	if m == null:
+		return [409, { "error": "this world has no party standing (data 'standing')" }]
+	var nm := _names(w)
+	var party := str(body.get("party", query.get("party", "main")))
+	if not _ok_id(party):
+		return [400, { "error": "a party id is letters, digits, - and _" }]
+	if method == "GET" and op == "":
+		var v := m.view(party).map(func(x):
+			x.side_name = _name_of(nm, str(x.side))
+			for l in x.log:
+				l.why = str(l.why)
+				l.from_name = _name_of(nm, str(l.from)) if str(l.from) != "" else ""
+			return x)
+		return [200, { "party": party, "day": w.day(), "sides": v, "bands": LifeStanding.BANDS.map(func(b): return { "from": b[0], "band": b[1] }) }]
+	if method == "POST" and (op == "deed" or op == "deeds"):
+		var list: Array = body.get("deeds", []) if op == "deeds" else [body]
+		if list.is_empty() or list.size() > 30:
+			return [400, { "error": "give 1 to 30 deeds" }]
+		var moved := []
+		for dd in list:
+			if not dd is Dictionary:
+				return [400, { "error": "each deed is { target, size, good, why }" }]
+			var size := str(dd.get("size", "minor"))
+			if not LifeStanding.SIZE.has(size):
+				return [400, { "error": "size is minor, major or huge" }]
+			var target := str(dd.get("target", dd.get("side", "")))
+			var got := m.deed(party, target, size, dd.get("good", true) == true, str(dd.get("why", "")).substr(0, 200))
+			if got.is_empty() and m._side_of(target) == "":
+				return [400, { "error": "'%s' is no side, person or town of this world" % target }]
+			var named := {}
+			for side: String in got:
+				named[_name_of(nm, side)] = got[side]
+			moved.append({ "target": target, "moved": named })
+		return [200, { "party": party, "moved": moved }]
+	return [404, { "error": "no such standing request" }]
+
+
 # --- Worlds ---------------------------------------------------------------------------------------------------------
 
 func _create(id: String, body: Dictionary) -> Array:
@@ -656,6 +710,8 @@ func _create(id: String, body: Dictionary) -> Array:
 		d.causes = []
 	if not d.has("macros"):
 		d.macros = {}
+	if not d.has("standing"):
+		d.standing = {}
 	DirAccess.make_dir_recursive_absolute(_dir(id))
 	# world.bin is the exact copy the world is rebuilt from (Godot's JSON reader is off in the last digit for about a
 	# third of decimals, so a world rebuilt from JSON would drift); world.json is there for people to read.
@@ -683,6 +739,8 @@ func _make(d: Dictionary) -> LifeWorld:
 		d.causes = []
 	if d.has("arcs") and not d.has("macros"):
 		d.macros = {}
+	if d.has("arcs") and not d.has("standing"):
+		d.standing = {}
 	var w := LifeWorld.new(d)
 	w.set_meta("kit", LifeKit.attach(w))
 	return w

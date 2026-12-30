@@ -1,0 +1,73 @@
+extends SceneTree
+## The party's standing with each side (addons/auto_life_world_kit/life_standing.gd) through the sidecar, on the vale.
+## Run: bash test.sh tests/test_standing.gd
+
+var failed := 0
+var passed := 0
+
+
+func check(ok: bool, what: String) -> void:
+	if ok:
+		passed += 1
+	else:
+		failed += 1
+		print("FAIL: ", what)
+
+
+func _init() -> void:
+	var sv := LifeService.new(OS.get_user_data_dir().path_join("test-standing-%d" % Time.get_ticks_usec()))
+	check(sv.handle("POST", "/w/s1/create", {}, { "world": "vale", "seed": 3 })[0] == 200, "the vale is made")
+	var w: LifeWorld = sv.worlds["s1"]
+	var rep: Array = sv.handle("GET", "/w/s1/status", {}, {})[1].report
+	check(rep.any(func(r): return r.feature == "standing" and r.state == "on"), "the kit report has standing on")
+	check(sv.handle("GET", "/w/s1/standing", {}, {})[1].sides.is_empty(), "no standing with anyone at first")
+	check(LifeStanding.band(0) == "ignored" and LifeStanding.band(5) == "liked" and LifeStanding.band(-15) == "hated" and LifeStanding.band(-30) == "hunted" and LifeStanding.band(30) == "revered", "the bands")
+	# A deed against the goblins: the goblins' enemies at war with them are pleased (half).
+	var foes: Array = w.factions.enemies_of("goblins")
+	var r := sv.handle("POST", "/w/s1/standing/deed", {}, { "target": "goblins", "size": "huge", "good": false, "why": "burned the goblin warren" })
+	check(r[0] == 200 and r[1].moved[0].moved.size() >= 1, "a deed is recorded: %s" % [r[1]])
+	var m := w.module("standing") as LifeStanding
+	check(m.points("main", "goblins") == -5, "a huge deed against a side is -5 (%d)" % m.points("main", "goblins"))
+	check(foes.is_empty() or foes.all(func(f): return m.points("main", f) == 2), "its enemies at war with it like the party more, by half (%s)" % [foes.map(func(f): return m.points("main", f))])
+	# Small deeds only go so far.
+	for i in 20:
+		m.deed("main", "crown", "minor", true, "small kindness %d" % i)
+	check(m.points("main", "crown") == 14, "minor deeds stop at the top of liked (%d)" % m.points("main", "crown"))
+	m.deed("main", "crown", "major", true, "saved the reeve")
+	check(m.points("main", "crown") == 16, "a major deed goes on into admired (%d)" % m.points("main", "crown"))
+	m.deed("main", "crown", "minor", false, "a rude word")
+	check(m.points("main", "crown") == 15, "a minor deed against still counts down")
+	# A person or a town is their side.
+	var person := ""
+	for a: Dictionary in w.s.agents.values():
+		if str(a.get("faction", "")) == "crown" and a.get("state", "") != "dead":
+			person = a.id
+			break
+	sv.handle("POST", "/w/s1/standing/deed", {}, { "target": person, "size": "minor", "good": true, "why": "a small help" })
+	check(m.points("main", "crown") == 15, "a minor deed doesn't lift admired any higher")
+	sv.handle("POST", "/w/s1/standing/deed", {}, { "target": person, "size": "major", "good": true, "why": "helped them" })
+	check(m.points("main", "crown") == 17, "a deed for a person counts for their side (%d)" % m.points("main", "crown"))
+	# The after-session form: many deeds at once.
+	r = sv.handle("POST", "/w/s1/standing/deeds", {}, { "party": "main", "deeds": [{ "target": "rebels", "size": "major", "good": false, "why": "turned in a rebel" }, { "target": "goblins", "size": "major", "good": false, "why": "killed the chief" }] })
+	check(r[0] == 200 and r[1].moved.size() == 2, "the after-session form takes many deeds")
+	check(sv.handle("POST", "/w/s1/standing/deeds", {}, { "deeds": [{ "target": "dragons" }] })[0] == 400, "an unknown target is refused")
+	check(sv.handle("POST", "/w/s1/standing/deed", {}, { "target": "crown", "size": "enormous" })[0] == 400, "an unknown size is refused")
+	var v: Dictionary = sv.handle("GET", "/w/s1/standing", {}, {})[1]
+	var crown: Dictionary = v.sides.filter(func(x): return x.side == "crown")[0]
+	check(crown.band == "admired" and crown.side_name != "" and crown.log.size() <= 10 and crown.log.any(func(l): return l.why == "helped them"), "the view: band, name and the reasons: %s" % [crown.log])
+	# Hated: the world answers within some weeks; strong standing doesn't fade, weak does.
+	for i in 3:
+		m.deed("main", "goblins", "huge", false, "more burning")
+	check(LifeStanding.band(m.points("main", "goblins")) == "hated", "the goblins hate the party (%d)" % m.points("main", "goblins"))
+	var before := m.points("main", "rebels")
+	sv.handle("POST", "/w/s1/advance", {}, { "days": 70 })
+	var answers: Array = w.s.events.filter(func(e): return e.kind in ["party_hunted", "party_offer"])
+	check(not answers.is_empty(), "the world answers: %s" % [answers.map(func(e): return e.text)])
+	check(answers.all(func(e): return e.vis == ["gm"]), "answers are the GM's to use")
+	check(m.points("main", "crown") >= 17, "strong standing stays (%d)" % m.points("main", "crown"))
+	check(absi(m.points("main", "rebels")) < absi(before) or before == 0, "weak standing fades toward nothing (%d -> %d)" % [before, m.points("main", "rebels")])
+	check(w.reputation_of("main", "crown") == float(m.points("main", "crown")), "the engine's reputation follows")
+	var pl: Array = sv.handle("GET", "/w/s1/events", { "who": "main", "limit": "500" }, {})[1].events
+	check(not pl.any(func(e): return e.kind in ["standing", "party_hunted", "party_offer"]), "players don't hear the GM's standing news")
+	print("test_standing: %d passed, %d failed" % [passed, failed])
+	quit(1 if failed > 0 else 0)

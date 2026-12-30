@@ -28,6 +28,7 @@
 <section id="arch-box" hidden><h2>The Architect</h2><p class="small muted">A model looks at the world every few days and steers it with your story notes, only through the Director. Small nudges happen at once in Half mode; big moves wait for you here.</p><div id="arch"></div></section>
 <section id="feel-box" hidden><h2>Feel sliders</h2><p class="small muted">Each slider moves many of the world's rules at once. 1 is the world as it was built.</p><div id="feel"></div></section>
 <section id="realm-box" hidden><h2>The world at a glance</h2><div id="realms"></div></section>
+<section id="stand-box" hidden><h2>The party's standing</h2><p class="small muted">How each side feels about the party. After a session, record what the party did: the sim moves standing (and their enemies' too) and remembers why.</p><div id="stand"></div></section>
 <section id="clock-box" hidden><h2>Clocks</h2><p class="small muted">The world's threats as clocks, named for what happens when they fill. Locked ones are secret from the players.</p><div id="clocks"></div></section>
 <section id="hook-box" hidden><h2>Ready hooks</h2><p class="small muted">From what the world holds now: relics sides want, lost and plundered items, people with a claim on a seat.</p><div id="hooks"></div></section>
 <section id="feat-box" hidden><h2>What the world runs</h2><div id="features"></div></section>
@@ -89,7 +90,7 @@ async function load() {
   el('unlink').onclick = () => act(() => call('POST', 'unlink', {}));
   show('feat-box', true);
   el('features').innerHTML = `<ul>${(st.report || []).map((f) => `<li><span class="tag">${esc(f.state)}</span> <strong>${esc(f.label || f.feature)}</strong>${f.state === 'off' && f.missing?.length ? ` <span class="small muted">needs ${esc(f.missing.join(', '))}</span>` : ''}${f.state === 'partly on' && f.without?.length ? ` <span class="small muted">works without ${esc(f.without.join(', '))}</span>` : ''}</li>`).join('')}</ul>`;
-  await Promise.all([since(), feel(), realms(), clocks(), hooks(), architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), review(), news()]);
+  await Promise.all([since(), feel(), realms(), clocks(), standing(), hooks(), architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), review(), news()]);
   fit();
 }
 
@@ -133,6 +134,24 @@ async function clocks() {
   const order = { plot: 0, rising: 1, cause: 2, arc: 3, goal: 4 };
   const list = v.clocks.slice().sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9) || b.filled / b.segments - a.filled / a.segments);
   el('clocks').innerHTML = `<table class="small"><tr><th>Clock</th><th></th><th>When it fills</th></tr>${list.map((c) => `<tr><td>${esc(c.name)}${c.secret ? ' <span class="tag">secret</span>' : ''}</td><td>${bar(c)}</td><td class="muted">${esc(c.fills)}</td></tr>`).join('')}</table>`;
+  fit();
+}
+async function standing() {
+  if (plugins.standing === false) return show('stand-box', false);
+  const v = await call('GET', 'standing').catch(() => null);
+  if (!v) return show('stand-box', false);
+  show('stand-box', true);
+  const row = () => `<div class="row deed"><input class="d-target" placeholder="Side, person or town" size="18"> <select class="d-good"><option value="1">for them</option><option value="0">against them</option></select> <select class="d-size"><option>minor</option><option>major</option><option>huge</option></select> <input class="d-why" placeholder="What the party did" size="28"></div>`;
+  el('stand').innerHTML = `${v.sides.length ? `<table class="small"><tr><th>Side</th><th>Standing</th><th>Last reason</th></tr>${v.sides.map((x) => `<tr><td>${esc(x.side_name)}</td><td><strong>${esc(x.band)}</strong> <span class="muted">${x.points > 0 ? '+' : ''}${x.points}</span></td><td class="muted">${esc(x.log.length ? x.log[x.log.length - 1].why : '')}</td></tr>`).join('')}</table>` : '<p class="small muted">No side has an opinion of the party yet.</p>'}
+    <details><summary class="small">What the party did (after a session)</summary><div id="deeds">${row()}${row()}${row()}</div><div class="row"><button id="deed-more">Another</button> <button id="deed-save">Record</button> <span id="deed-out" class="small muted"></span></div></details>`;
+  el('deed-more').onclick = () => { el('deeds').insertAdjacentHTML('beforeend', row()); fit(); };
+  el('deed-save').onclick = async () => {
+    const deeds = [...el('deeds').querySelectorAll('.deed')].map((r) => ({ target: r.querySelector('.d-target').value.trim(), good: r.querySelector('.d-good').value === '1', size: r.querySelector('.d-size').value, why: r.querySelector('.d-why').value.trim() })).filter((x) => x.target);
+    if (!deeds.length) return;
+    const out = await call('POST', 'standing/deeds', { deeds }).catch(err);
+    if (out) { el('deed-out').textContent = 'Recorded.'; standing(); }
+  };
+  el('stand').querySelectorAll('details').forEach((x) => { x.ontoggle = fit; });
   fit();
 }
 async function hooks() {
