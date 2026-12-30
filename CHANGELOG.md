@@ -80,6 +80,12 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   own table) and grow when they stir often. At the table: the aura at or near a place and a spell's misfire chance
   there (a d20 of N or less), and a misfire roll on the kit's own table (the 5e SRD has none). Strong auras are ready
   hooks. Sidecar `magic`, `misfire`; tool `auto_life_magic`.
+- **Three clues** (the Alexandrian's Three Clue Rule): a plot with fewer than three leads left for the party to find is
+  flagged on the Director page and in "since last session".
+- **Fronts** (Dungeon World, Sly Flourish; kit `LifeFronts`): the top three threats the world runs (plots, risings,
+  groups set on a town or a person, wars), each with impulse, cast, next portents, doom and a stakes question; "A
+  portent comes true" moves one a step on (logged in the GM's hand). Sidecar `fronts`, `front`; tool
+  `auto_life_fronts`; on the Living world tab.
 - **The Architect cites what happened:** its brief gives each news line an id and adds the plots, groups, clocks past
   half and the party's standing; every move must cite an id from the brief, and a move that cites nothing real is
   dropped (the GM's note says how many).

@@ -25,6 +25,7 @@
 <div id="err" class="err" role="alert"></div>
 <section id="link-box"><h2>Living world</h2><div id="link">Loading…</div></section>
 <section id="since-box" hidden><h2>Since last session</h2><p class="small muted">Read this before the next session: what is coming for the party, the news that mattered, and what changed in each town. Mark the session when you sit down to play (or when you stop), and the next look starts there.</p><div id="since"></div></section>
+<section id="front-box" hidden><h2>Fronts</h2><p class="small muted">The three biggest threats the world is running, each with what it wants, who is in it, what comes next, and what happens if no one stops it. "A portent comes true" moves one a step on.</p><div id="fronts"></div></section>
 <section id="arch-box" hidden><h2>The Architect</h2><p class="small muted">A model looks at the world every few days and steers it with your story notes, only through the Director. Small nudges happen at once in Half mode; big moves wait for you here.</p><div id="arch"></div></section>
 <section id="feel-box" hidden><h2>Feel sliders</h2><p class="small muted">Each slider moves many of the world's rules at once. 1 is the world as it was built.</p><div id="feel"></div></section>
 <section id="realm-box" hidden><h2>The world at a glance</h2><div id="realms"></div></section>
@@ -90,7 +91,7 @@ async function load() {
   el('unlink').onclick = () => act(() => call('POST', 'unlink', {}));
   show('feat-box', true);
   el('features').innerHTML = `<ul>${(st.report || []).map((f) => `<li><span class="tag">${esc(f.state)}</span> <strong>${esc(f.label || f.feature)}</strong>${f.state === 'off' && f.missing?.length ? ` <span class="small muted">needs ${esc(f.missing.join(', '))}</span>` : ''}${f.state === 'partly on' && f.without?.length ? ` <span class="small muted">works without ${esc(f.without.join(', '))}</span>` : ''}</li>`).join('')}</ul>`;
-  await Promise.all([since(), feel(), realms(), clocks(), standing(), hooks(), architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), review(), news()]);
+  await Promise.all([since(), fronts(), feel(), realms(), clocks(), standing(), hooks(), architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), review(), news()]);
   fit();
 }
 
@@ -126,6 +127,17 @@ async function since() {
     ${v.places.length ? `<h3 class="small">Town by town</h3><ul class="small">${v.places.map((p) => `<li><strong>${esc(p.place_name)}</strong>: ${p.lines.map((l) => esc(l.text)).join('; ')}</li>`).join('')}</ul>` : ''}
     ${v.moved.length ? `<h3 class="small">Clocks that moved</h3><ul class="small">${v.moved.map((m) => `<li>${esc(m.name)}: ${m.from} → ${m.to} of ${m.segments}${lock(m)}</li>`).join('')}</ul>` : ''}`;
   el('since-mark').onclick = async () => { await call('POST', 'session', { note: el('since-note').value }).catch(err); since(); clocks(); };
+  fit();
+}
+async function fronts() {
+  const v = await call('GET', 'fronts').catch(() => null);
+  if (!v || !v.fronts.length) return show('front-box', false);
+  show('front-box', true);
+  el('fronts').innerHTML = v.fronts.map((f) => `<div style="margin:0 0 10px"><strong>${esc(f.name)}</strong>${f.secret ? ' <span class="tag">secret</span>' : ''} <span class="small muted">${esc(f.impulse)}</span>
+    <div class="small">${f.cast.length ? `Cast: ${esc(f.cast.join(', '))} · ` : ''}Doom: ${esc(f.doom)}</div>
+    <ol class="small">${f.portents.map((p) => `<li>${esc(p)}</li>`).join('')}</ol>
+    <div class="small"><em>${esc(f.stakes)}</em> ${f.kind === 'war' ? '' : `<button data-front="${esc(f.id)}">A portent comes true</button>`}</div></div>`).join('');
+  el('fronts').querySelectorAll('[data-front]').forEach((b) => { b.onclick = async () => { await call('POST', 'front', { id: b.dataset.front }).catch(err); fronts(); clocks(); }; });
   fit();
 }
 async function clocks() {

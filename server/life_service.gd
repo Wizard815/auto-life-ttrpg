@@ -29,6 +29,8 @@ extends RefCounted
 ##   GET  /w/<id>/brief    ?since_day&count       what an architect model reads to steer the world (LifeMinds.brief)
 ##   GET  /w/<id>/magic    ?place              every aura (GM), or the aura at a place and a spell's misfire chance there
 ##   POST /w/<id>/misfire  { place, who }      a spell cast there: did it misfire, and how (the kit's own table)
+##   GET  /w/<id>/fronts   ?count               the top threats (GM): impulse, cast, portents, doom, stakes
+##   POST /w/<id>/front    { id }              a portent comes true: that threat moves a step on (GM)
 ##   GET  /w/<id>/clocks   ?who                 the world as clocks: plots, arcs, risings, causes, GM goals (a party: not secret)
 ##   GET  /w/<id>/since    ?since_day&count     since last session (GM): coming, news, places, clocks moved
 ##   POST /w/<id>/session  { note }             the GM marks a session: "since last session" compares with it
@@ -236,6 +238,24 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			var out := mg.misfire(place, str(body.get("who", "")).substr(0, 60))
 			out.place_name = _name_of(_names(w), place)
 			return [200, out]
+		["GET", "fronts"]:
+			# Fronts (GM): the top threats the world runs, each with its impulse, cast, next portents, doom and stakes.
+			var nm := _names(w)
+			var fr := LifeFronts.fronts(w, clampi(int(query.get("count", 3)), 1, 10)).map(func(f):
+				for k in ["name", "impulse", "doom", "stakes"]:
+					f[k] = _named(nm, str(f[k]))
+				f.portents = f.portents.map(func(x): return _named(nm, str(x)))
+				f.cast = f.cast.map(func(x): return _name_of(nm, str(x)))
+				return f)
+			return [200, { "day": w.day(), "fronts": fr }]
+		["POST", "front"]:
+			# The GM's one click: a portent comes true, the threat moves a step on.
+			var fo := LifeFronts.advance(w, str(body.get("id", "")))
+			if not fo.ok:
+				return [400, { "error": fo.note }]
+			fo.note = _named(_names(w), str(fo.note))
+			_save(id, w)
+			return [200, fo]
 		["GET", "clocks"]:
 			# The world as clocks (plots, arcs, risings, causes, GM goals). A party sees only the ones that aren't secret.
 			var nm := _names(w)
