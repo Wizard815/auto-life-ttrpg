@@ -43,6 +43,7 @@ The tab shows a switch for each part, per world:
 | Fronts | The three biggest threats the world runs (plots, monster risings, groups set on a town or a person, wars), each with what it wants, who is in it, what comes next and what happens if no one stops it. "A portent comes true" moves one a step on. Minerva reads them with `auto_life_fronts`. |
 | Dry runs | On every Architect card, "What would happen?" shows the news and who dies or which towns change hands, without changing the world. Say why when you press "No": the Architect is told next time. |
 | Rewind | Every "Mark this session" keeps a save (the last 5). "Go back" takes the world back to one; the next catch-up lives those days again with the same dice, plus anything you changed first (a slider, a move you said no to). "Undo" puts it back. |
+| Rumour table | A d6 or d8 of what a town is saying, from what it has really heard: true, told wrong, or just talk. You see which; players (and their helpers) only hear the lines, for the party's town. Minerva rolls on it with `auto_life_rumours`. |
 | Since you were here | When the party arrives in a matched town, the GM gets what happened there since their last visit. |
 | Living markets | Shop prices in matched towns follow the sim's market there, on top of the GM's own town level. It is the town against the rest of the world (a siege or a bad harvest shows, the sim's overall drift does not), held to -30%..+60%. |
 | Job board | The jobs the sim's towns post, for the GM and players (`auto_life_jobs` for the assistants). |

@@ -82,6 +82,11 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   hooks. Sidecar `magic`, `misfire`; tool `auto_life_magic`.
 - **Three clues** (the Alexandrian's Three Clue Rule): a plot with fewer than three leads left for the party to find is
   flagged on the Director page and in "since last session".
+- **Rumour tables** (kit `LifeRumours`): a d6 or d8 for a town from what it has really heard. Each line is true,
+  told wrong (the doer lost, the place moved, the numbers grown: the engine's word-of-mouth drift where the world has
+  it, the kit's own keyed dice where not) or just talk (the kit's own table, filled with real names from around the
+  town). The GM sees which; players get the lines only, for the party's town. Sidecar `rumours`; tool
+  `auto_life_rumours`; "Rumour table" on the Living world tab.
 - **Snapshots and rewind:** each "Mark this session" keeps a save (the last 5). The GM can take the world back to a
   mark, say after an off-screen turn they don't want; the next catch-up lives the days again with the same dice plus
   whatever the GM changed first. "Undo" puts back the world from before the rewind. Sidecar `snapshots`, `rewind`;

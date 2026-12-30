@@ -25,6 +25,7 @@
 <div id="err" class="err" role="alert"></div>
 <section id="link-box"><h2>Living world</h2><div id="link">Loading…</div></section>
 <section id="since-box" hidden><h2>Since last session</h2><p class="small muted">Read this before the next session: what is coming for the party, the news that mattered, and what changed in each town. Mark the session when you sit down to play (or when you stop), and the next look starts there.</p><div id="since"></div></section>
+<section id="rum-box" hidden><h2>Rumour table</h2><p class="small muted">What a town is saying, from what it has really heard. Roll the die when the party asks around. Only you see which lines are true.</p><div class="row small"><select id="rum-place"></select> <select id="rum-die"><option>6</option><option>8</option></select> <button id="rum-go">Make the table</button></div><div id="rumours"></div></section>
 <section id="front-box" hidden><h2>Fronts</h2><p class="small muted">The three biggest threats the world is running, each with what it wants, who is in it, what comes next, and what happens if no one stops it. "A portent comes true" moves one a step on.</p><div id="fronts"></div></section>
 <section id="arch-box" hidden><h2>The Architect</h2><p class="small muted">A model looks at the world every few days and steers it with your story notes, only through the Director. Small nudges happen at once in Half mode; big moves wait for you here.</p><div id="arch"></div></section>
 <section id="feel-box" hidden><h2>Feel sliders</h2><p class="small muted">Each slider moves many of the world's rules at once. 1 is the world as it was built.</p><div id="feel"></div></section>
@@ -91,7 +92,7 @@ async function load() {
   el('unlink').onclick = () => act(() => call('POST', 'unlink', {}));
   show('feat-box', true);
   el('features').innerHTML = `<ul>${(st.report || []).map((f) => `<li><span class="tag">${esc(f.state)}</span> <strong>${esc(f.label || f.feature)}</strong>${f.state === 'off' && f.missing?.length ? ` <span class="small muted">needs ${esc(f.missing.join(', '))}</span>` : ''}${f.state === 'partly on' && f.without?.length ? ` <span class="small muted">works without ${esc(f.without.join(', '))}</span>` : ''}</li>`).join('')}</ul>`;
-  await Promise.all([since(), fronts(), feel(), realms(), clocks(), standing(), hooks(), architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), review(), news()]);
+  await Promise.all([since(), fronts(), rumours(), feel(), realms(), clocks(), standing(), hooks(), architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), review(), news()]);
   fit();
 }
 
@@ -140,6 +141,19 @@ async function since() {
     };
   }
   fit();
+}
+async function rumours() {
+  const t = await call('GET', 'places').catch(() => null);
+  if (!t || !t.places.length) return show('rum-box', false);
+  show('rum-box', true);
+  const sel = el('rum-place');
+  if (!sel.options.length) sel.innerHTML = `<option value="">(where the party is)</option>${t.places.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}`;
+  el('rum-go').onclick = async () => {
+    const v = await call('GET', `rumours?die=${el('rum-die').value}${sel.value ? `&place=${encodeURIComponent(sel.value)}` : ''}`).catch((e) => ({ error: String(e.message || e) }));
+    const mark = { true: 'true', partial: 'told wrong', false: 'false' };
+    el('rumours').innerHTML = v.error ? `<p class="err small">${esc(v.error)}</p>` : `<p class="small"><strong>${esc(v.place_name)}</strong>, d${v.die}</p><ol class="small">${v.lines.map((l) => `<li>"${esc(l.text)}" <span class="tag">${mark[l.truth]}</span> <span class="muted">${esc(l.note)}</span></li>`).join('')}</ol>`;
+    fit();
+  };
 }
 async function fronts() {
   const v = await call('GET', 'fronts').catch(() => null);

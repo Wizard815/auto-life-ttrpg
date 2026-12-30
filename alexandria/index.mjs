@@ -514,6 +514,17 @@ function routes(d) {
     return out;
   }));
 
+  // ---- a rumour table for a town (players get the lines only, for the party's town) ----
+  r.get('/rumours', handler(async (req, res) => {
+    const row = needLink(d, res);
+    const place = (await placeOf(d, worldOf(res), req.query?.place)) || (await partyPlaceNow(d, worldOf(res))) || '';
+    if (!place) throw fail(409, 'The party is not in a town the living world knows: match the town to a place first, or give ?place');
+    if (!isGM(res) && req.query?.place && place !== (await partyPlaceNow(d, worldOf(res)))) throw fail(403, 'Players hear the talk of the town the party is in');
+    const t = await sidecar(d, 'GET', `/w/${row.life_id}/rumours?place=${q(place)}&die=${q(Number(req.query?.die) === 8 ? 8 : 6)}`);
+    if (!isGM(res)) t.lines = t.lines.map((l) => ({ roll: l.roll, text: l.text }));
+    return t;
+  }));
+
   // ---- snapshots and rewind (GM): back to a session mark, then the days are lived again on the next catch-up ----
   r.get('/snapshots', handler(async (req, res) => {
     needGM(res);
@@ -942,6 +953,9 @@ export default {
     { name: 'auto_life_clocks', description: "The living world's threats as progress clocks (4, 6 or 8 parts, named for what happens when they fill): plots striking and being found out, story arcs, monster risings uniting, causes about to form a group in a town, GM goals' deadlines. The GM sees all; players only the ones that aren't secret. Use it to say how close something is without numbers.",
       props: {},
       call: () => ({ method: 'GET', path: path('clocks') }) },
+    { name: 'auto_life_rumours', description: "A rumour table (d6 or d8) for a town, from what that town has really heard: each line is true, partial (told wrong: the doer lost, the place moved, the numbers grown) or false (just talk), with a note for the GM on what is off. Roll for the party when they ask around. Players only ever get the lines, for the party's own town.",
+      props: { place: { type: 'string', description: 'a town (name or id); default the party\'s town' }, die: { type: 'integer', enum: [6, 8] } },
+      call: (a) => ({ method: 'GET', path: path(`rumours?${a.place ? `place=${q(a.place)}&` : ''}die=${q(a.die ?? 6)}`) }) },
     { name: 'auto_life_rewind', description: "Snapshots (GM): the living world keeps a save at each session mark (the last 5). op list. op rewind { day }: take the world back to that mark (only when the GM asks, for an off-screen turn they don't want); the next catch-up lives the days again with the same dice plus whatever the GM changed. op undo: put back the world from before the last rewind.", write: true, gmOnly: true,
       props: { op: { type: 'string', enum: ['list', 'rewind', 'undo'] }, day: { type: 'integer' } }, required: ['op'],
       call: (a) => (a.op === 'list' ? { method: 'GET', path: path('snapshots') } : { method: 'POST', path: path('rewind'), body: { day: a.op === 'undo' ? 'undo' : a.day } }) },

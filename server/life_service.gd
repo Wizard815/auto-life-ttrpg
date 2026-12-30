@@ -32,6 +32,7 @@ extends RefCounted
 ##   POST /w/<id>/preview/<act> {…}          a dry run of a Director move: what would happen, then put back (GM)
 ##   GET  /w/<id>/snapshots                  the saves kept at each session mark (GM)
 ##   POST /w/<id>/rewind   { day | "undo" }   back to a session mark, or undo the last rewind (GM)
+##   GET  /w/<id>/rumours  ?place&die (6|8)   a rumour table for a town: true, partial or false lines
 ##   GET  /w/<id>/fronts   ?count               the top threats (GM): impulse, cast, portents, doom, stakes
 ##   POST /w/<id>/front    { id }              a portent comes true: that threat moves a step on (GM)
 ##   GET  /w/<id>/clocks   ?who                 the world as clocks: plots, arcs, risings, causes, GM goals (a party: not secret)
@@ -270,6 +271,19 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			var out := mg.misfire(place, str(body.get("who", "")).substr(0, 60))
 			out.place_name = _name_of(_names(w), place)
 			return [200, out]
+		["GET", "rumours"]:
+			# A rumour table for a town (d6 or d8): what it has heard, true, told wrong, or just talk (marked for the GM).
+			var rp := str(query.get("place", ""))
+			if not w.map.places.has(rp):
+				return [400, { "error": "no place '%s'" % rp }]
+			var nm := _names(w)
+			var tb := LifeRumours.table(w, rp, int(query.get("die", 6)))
+			for l: Dictionary in tb.lines:
+				l.text = _named(nm, str(l.text))
+				l.text = str(l.text).left(1).to_upper() + str(l.text).substr(1)
+				l.note = _named(nm, str(l.note))
+			tb.place_name = _name_of(nm, rp)
+			return [200, tb]
 		["GET", "fronts"]:
 			# Fronts (GM): the top threats the world runs, each with its impulse, cast, next portents, doom and stakes.
 			var nm := _names(w)
