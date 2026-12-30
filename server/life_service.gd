@@ -817,6 +817,17 @@ static func may_know(e: Dictionary, who: Array) -> bool:
 ##                                          where (a town: its folk see it), folk (commoners|soldiers|merchants, or a list) }
 ## POST /w/<id>/standing/deeds             { party, deeds: [ { target, size, good, why } ] }   (the after-session form)
 
+func _rival_named(m: LifeStanding, party: String, nm: Dictionary) -> Dictionary:
+	var r := m.rival_of(party)
+	if r.is_empty():
+		return {}
+	r.name = _name_of(nm, str(r.agent))
+	r.at_name = _name_of(nm, str(r.at))
+	for j: Dictionary in r.jobs:
+		j.text = _named(nm, str(j.text))
+	return r
+
+
 func _standing(w: LifeWorld, method: String, op: String, query: Dictionary, body: Dictionary) -> Array:
 	var m := w.module("standing") as LifeStanding
 	if m == null:
@@ -832,7 +843,10 @@ func _standing(w: LifeWorld, method: String, op: String, query: Dictionary, body
 				l.why = str(l.why)
 				l.from_name = _name_of(nm, str(l.from)) if str(l.from) != "" else ""
 			return x)
-		return [200, { "party": party, "day": w.day(), "sides": v, "renown": m.renown(party), "towns": m.towns_view(party).map(func(t):
+		return [200, { "party": party, "day": w.day(), "sides": v, "renown": m.renown(party), "rival": _rival_named(m, party, nm), "followers": m.followers(party).map(func(f):
+			f.name = _name_of(nm, str(f.agent))
+			f.at_name = _name_of(nm, str(f.at))
+			return f), "towns": m.towns_view(party).map(func(t):
 			t.town_name = _name_of(nm, str(t.town))
 			return t), "bands": LifeStanding.BANDS.map(func(b): return { "from": b[0], "band": b[1] }) }]
 	if method == "POST" and (op == "deed" or op == "deeds"):

@@ -70,7 +70,7 @@ async function load() {
   $('leads').innerHTML = (pl.plots || []).map((p) => `<p><strong>${esc(p.label ?? p.name)}</strong>${p.exposed ? ' <span class="small muted">(exposed)</span>' : ''}</p><ul>${p.leads.map((l) => `<li>${esc(l.text)} <span class="small muted">(${esc(l.place)}, ${esc(l.how)})</span></li>`).join('')}</ul>`).join('');
   const sd = await call('GET', 'standing').catch(() => ({ sides: [] }));
   $('stand-box').hidden = !(sd.sides || []).length;
-  $('stand').innerHTML = (sd.renown && sd.renown.tier > 0 ? `<p class="small">The party is <strong>${esc(sd.renown.label)}</strong>.</p>` : '') + (sd.sides || []).map((x) => `<p class="small">${esc(x.side_name)}: <strong>${esc(x.band)}</strong>${x.wanted ? ` · wanted (${esc(x.wanted)})` : ""}</p>`).join('');
+  $('stand').innerHTML = (sd.renown && sd.renown.tier > 0 ? `<p class="small">The party is <strong>${esc(sd.renown.label)}</strong>.</p>` : '') + (sd.rival ? `<p class="small">A rival band: <strong>${esc(sd.rival.name)}</strong>.</p>` : '') + (sd.sides || []).map((x) => `<p class="small">${esc(x.side_name)}: <strong>${esc(x.band)}</strong>${x.wanted ? ` · wanted (${esc(x.wanted)})` : ""}</p>`).join('');
   const cl = await call('GET', 'clocks').catch(() => ({ clocks: [] }));
   $('clock-box').hidden = !(cl.clocks || []).length;
   $('clocks').innerHTML = (cl.clocks || []).map((c) => `<p class="small">${esc(c.name)} <span style="letter-spacing:1px">${'■'.repeat(c.filled)}${'□'.repeat(c.segments - c.filled)}</span></p>`).join('');

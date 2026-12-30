@@ -70,7 +70,7 @@ request. The six above can then be closed. The owner pushes version tags.
    taking land, merging, splitting and spreading; the world lighting its own causes; magic and the Magic slider;
    the Three Clue Rule; fronts; dry runs and deny reasons on the Architect's cards; session snapshots and rewind;
    rumour tables; a news budget; "Meanwhile..."; patron pacts. See CHANGELOG 0.7.0.
-   Next: the party as a group the world can join or rival; timing the Architect on a local model; a per-release
+   Next: timing the Architect on a local model; a per-release
    model judge over the sweep (the report's item 18, second half).
 6. When a change alters the world's state on purpose, refresh the golden fingerprint: `GOLDEN_UPDATE=1` on
    `tests/test_soak.gd`, then copy `tests/data/golden.json` back. A new kit feature must come after the features it

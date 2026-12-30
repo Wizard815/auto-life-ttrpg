@@ -32,6 +32,11 @@ extends LifeModule
 ##             commoners, soldiers or merchants (deed "folk"; commoners when not given) see the party, -10..10, and a
 ##             crime there sets its soldiers against them. Merchants' standing moves the town's prices for the party,
 ##             1% a point. Fades a point a month.
+##   rivals    once the party is known in the region (renown tier 2), the world's most famous living adventurer or
+##             sellsword who isn't a lord takes them for rivals (GM news). The jobs that rival takes and finishes show on
+##             the GM's standing view; players hear the rival's name.
+##   followers living people who think well of the party (an opinion of 30 or more) and hold no seat: they might
+##             join if asked (GM view).
 ## The engine's own reputation (s.reputation, which contracts add to) gets every change too.
 ## data "standing": {} (on), or { parties: ["main"], rules: { hunt_chance, offer_chance, fade_every } }
 ## State s.standing: { <party>: { <side>: { points, log [ { day, delta, why, size, good, from } ] } }, answered: { key: day },
@@ -211,6 +216,8 @@ func _add_renown(party: String, size: String) -> void:
 	var rn: Dictionary = s.standing.get_or_add("renown", {})
 	rn[party] = float(rn.get(party, 0.0)) + float(RENOWN.get(size, 0))
 	var now := renown(party)
+	if int(now.tier) >= 2:
+		_pick_rival(party)
 	if int(now.tier) > before:
 		w.event("party_renown", "", "the party is now %s" % now.label, { "party": party, "vis": ["gm"], "salience": 0.5 + 0.05 * int(now.tier) })
 
@@ -261,11 +268,58 @@ func towns_view(party: String) -> Array:
 	return out
 
 
+## The party's rival: chosen once the party is known in the region.
+func _pick_rival(party: String) -> void:
+	var rv: Dictionary = s.standing.get_or_add("rivals", {})
+	if rv.has(party) and w.agents.alive(str(rv[party])):
+		return
+	var best := ""
+	var top := -1.0
+	for id: String in w.s.agents:
+		var a: Dictionary = w.s.agents[id]
+		if not w.agents.alive(id) or not str(a.get("role", "")) in ["adventurer", "mercenary"] or str(a.get("name", "")) == "":
+			continue
+		var f := float(a.get("fame", 0.0)) + float(a.get("renown", 0.0))
+		if f > top:
+			top = f
+			best = id
+	if best == "":
+		return
+	rv[party] = best
+	w.event("party_rival", str(w.agents.agent(best).get("at", "")), "%s starts to see the party as rivals" % best, { "party": party, "agent": best, "vis": ["gm"], "salience": 0.55 })
+
+
+func rival_of(party: String) -> Dictionary:
+	var id := str(s.standing.get("rivals", {}).get(party, ""))
+	if id == "" or not w.agents.alive(id):
+		return {}
+	var jobs := []
+	for i in range(w.s.events.size() - 1, -1, -1):
+		var e: Dictionary = w.s.events[i]
+		if str(e.kind) in ["contract_taken", "contract_done"] and str(e.get("actor", "")) == id:
+			jobs.append({ "day": int(e.day), "text": str(e.text) })
+			if jobs.size() >= 5:
+				break
+	return { "agent": id, "at": str(w.agents.agent(id).get("at", "")), "jobs": jobs }
+
+
+func followers(party: String) -> Array:
+	var out := []
+	for id: String in w.s.agents:
+		if not w.agents.alive(id) or str(w.s.agents[id].get("role", "")) == "lord" or str(w.s.agents[id].get("name", "")) == "":
+			continue
+		var o := w.agents.opinion(id, "party:" + party)
+		if o >= 30.0:
+			out.append({ "agent": id, "opinion": roundi(o), "role": str(w.s.agents[id].get("role", "")), "at": str(w.s.agents[id].get("at", "")) })
+	out.sort_custom(func(a, b): return int(a.opinion) > int(b.opinion))
+	return out.slice(0, 10)
+
+
 func _parties() -> Array:
 	var d = data.get("standing", {})
 	var out: Array = d.get("parties", []) if d is Dictionary and d.get("parties") is Array else []
 	for k: String in s.standing:
-		if not k in ["answered", "heat", "renown", "towns"] and not out.has(k):
+		if not k in ["answered", "heat", "renown", "towns", "rivals"] and not out.has(k):
 			out.append(k)
 	return out
 

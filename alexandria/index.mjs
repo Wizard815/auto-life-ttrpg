@@ -481,7 +481,7 @@ function routes(d) {
     const out = await sidecar(d, 'GET', `/w/${row.life_id}/standing?party=${q(party)}`);
     // Players see how each side feels about them, not the GM's reasons.
     // Players see how sides feel, and a Wanted level only once notices are up (level 1 and over: they're public).
-    if (!isGM(res)) return { party, renown: out.renown ? { tier: out.renown.tier, label: out.renown.label } : undefined, sides: out.sides.map((x) => ({ side_name: x.side_name, band: x.band, ...(x.wanted > 0 ? { wanted: x.label } : {}) })) };
+    if (!isGM(res)) return { party, renown: out.renown ? { tier: out.renown.tier, label: out.renown.label } : undefined, rival: out.rival?.name ? { name: out.rival.name } : undefined, sides: out.sides.map((x) => ({ side_name: x.side_name, band: x.band, ...(x.wanted > 0 ? { wanted: x.label } : {}) })) };
     return out;
   }));
   r.post('/standing/deeds', handler(async (req, res) => {

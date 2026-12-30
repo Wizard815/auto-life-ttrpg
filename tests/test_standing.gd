@@ -104,5 +104,18 @@ func _init() -> void:
 	check(mb.size() == 1 and mb[0].town_name != "" and mb[0].folk.merchants.mood == "friendly" and mb[0].folk.soldiers.points < 0 and mb[0].price_pct == -4, "the town view: %s" % [mb])
 	var mk: Dictionary = sv.handle("GET", "/w/s1/market", { "place": "millbrook" }, {})[1]
 	check(int(mk.party_pct) == -4, "the market knows: %s" % [mk.get("party_pct")])
+	# Rivals and followers: known in the region, the world's best adventurer takes the party for rivals.
+	for k in 6:
+		m.deed("main", "crown", "huge", true, "great deed %d" % k)
+	var sw: Dictionary = sv.handle("GET", "/w/s1/standing", {}, {})[1]
+	check(int(sw.renown.tier) >= 2, "known in the region (%s)" % [sw.renown])
+	var adv: Array = w.s.agents.keys().filter(func(a): return w.agents.alive(a) and str(w.s.agents[a].get("role", "")) in ["adventurer", "mercenary"] and str(w.s.agents[a].get("name", "")) != "")
+	if not adv.is_empty():
+		check(sw.rival.has("agent") and sw.rival.agent in adv and sw.rival.name != "", "a rival: %s" % [sw.rival])
+		check(w.s.events.any(func(e): return e.kind == "party_rival" and e.vis == ["gm"]), "the GM hears of the rivalry")
+	var fan: String = w.s.agents.keys().filter(func(a): return w.agents.alive(a) and str(w.s.agents[a].get("role", "")) != "lord" and str(w.s.agents[a].get("name", "")) != "")[0]
+	w.agents.add_opinion(fan, "party:main", 45.0, "test: saved my life", 365)
+	var fl: Array = sv.handle("GET", "/w/s1/standing", {}, {})[1].followers
+	check(fl.any(func(f): return f.agent == fan and f.name != ""), "someone who thinks well of the party might join: %s" % [fl])
 	print("test_standing: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)

@@ -82,6 +82,10 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   hooks. Sidecar `magic`, `misfire`; tool `auto_life_magic`.
 - **Three clues** (the Alexandrian's Three Clue Rule): a plot with fewer than three leads left for the party to find is
   flagged on the Director page and in "since last session".
+- **Rivals and followers:** once the party is known in the region (renown tier 2), the world's most famous living
+  adventurer or sellsword becomes their rival (GM news; the jobs the rival takes and finishes show on the GM's
+  standing table; players hear the name). People who think well of the party (opinion 30+) and hold no seat are
+  listed as might-join for the GM.
 - **The world lights its own causes** (`causes_rules` `auto`, on in new worlds): a town taken lights "rebel against
   the new side" there, a monster or bandit raid "defend against the raiders", a levy or war tax "rebel against that
   side" at its seat. Plain causes that only name who is involved, so groups can rise in a world with no hand-made
