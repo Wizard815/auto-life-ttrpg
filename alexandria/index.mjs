@@ -514,6 +514,25 @@ function routes(d) {
     return out;
   }));
 
+  // ---- snapshots and rewind (GM): back to a session mark, then the days are lived again on the next catch-up ----
+  r.get('/snapshots', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    return sidecar(d, 'GET', `/w/${row.life_id}/snapshots`);
+  }));
+  r.post('/rewind', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const to = req.body?.day === 'undo' ? 'undo' : Number(req.body?.day);
+    if (to !== 'undo' && !Number.isInteger(to)) throw fail(400, 'day: a session mark\'s day, or "undo"');
+    const out = await sidecar(d, 'POST', `/w/${row.life_id}/rewind`, { day: to });
+    // The world is back_days younger: the next catch-up lives those days again (same dice, plus whatever the GM
+    // changed meanwhile: sliders, denied moves, the Architect's notes).
+    run(d, 'UPDATE auto_life_worlds SET synced_minutes = MAX(0, synced_minutes - ?) WHERE world_id = ?', Number(out.back_days || 0) * MINUTES_PER_DAY, worldOf(res));
+    gmNote(d, worldOf(res), `Auto-Life: ${to === 'undo' ? 'the rewind was undone' : `the world went back ${out.back_days} day${out.back_days === 1 ? '' : 's'} to ${out.date}`}. ${Number(out.back_days) > 0 ? 'The next catch-up lives those days again.' : ''}`.trim());
+    return out;
+  }));
+
   // ---- fronts (GM): the top threats, and one click to make a portent come true ----
   r.get('/fronts', handler(async (req, res) => {
     needGM(res);
@@ -923,6 +942,9 @@ export default {
     { name: 'auto_life_clocks', description: "The living world's threats as progress clocks (4, 6 or 8 parts, named for what happens when they fill): plots striking and being found out, story arcs, monster risings uniting, causes about to form a group in a town, GM goals' deadlines. The GM sees all; players only the ones that aren't secret. Use it to say how close something is without numbers.",
       props: {},
       call: () => ({ method: 'GET', path: path('clocks') }) },
+    { name: 'auto_life_rewind', description: "Snapshots (GM): the living world keeps a save at each session mark (the last 5). op list. op rewind { day }: take the world back to that mark (only when the GM asks, for an off-screen turn they don't want); the next catch-up lives the days again with the same dice plus whatever the GM changed. op undo: put back the world from before the last rewind.", write: true, gmOnly: true,
+      props: { op: { type: 'string', enum: ['list', 'rewind', 'undo'] }, day: { type: 'integer' } }, required: ['op'],
+      call: (a) => (a.op === 'list' ? { method: 'GET', path: path('snapshots') } : { method: 'POST', path: path('rewind'), body: { day: a.op === 'undo' ? 'undo' : a.day } }) },
     { name: 'auto_life_fronts', description: "Fronts (GM): the top threats the living world runs (plots, monster risings, groups set on a town or a person, wars), each with its impulse (what it wants), cast, next portents in order, doom (what happens if no one stops it) and a stakes question. Read before a session to pick what to put in the party's way. op view { count }. op advance { id }: a portent comes true, the threat moves a step on (only when the GM asks).", write: true, gmOnly: true,
       props: { op: { type: 'string', enum: ['view', 'advance'] }, id: { type: 'string' }, count: { type: 'integer' } }, required: ['op'],
       call: (a) => (a.op === 'advance' ? { method: 'POST', path: path('front'), body: { id: a.id ?? '' } } : { method: 'GET', path: path(`fronts?count=${q(a.count ?? 3)}`) }) },

@@ -30,6 +30,8 @@ extends RefCounted
 ##   GET  /w/<id>/magic    ?place              every aura (GM), or the aura at a place and a spell's misfire chance there
 ##   POST /w/<id>/misfire  { place, who }      a spell cast there: did it misfire, and how (the kit's own table)
 ##   POST /w/<id>/preview/<act> {…}          a dry run of a Director move: what would happen, then put back (GM)
+##   GET  /w/<id>/snapshots                  the saves kept at each session mark (GM)
+##   POST /w/<id>/rewind   { day | "undo" }   back to a session mark, or undo the last rewind (GM)
 ##   GET  /w/<id>/fronts   ?count               the top threats (GM): impulse, cast, portents, doom, stakes
 ##   POST /w/<id>/front    { id }              a portent comes true: that threat moves a step on (GM)
 ##   GET  /w/<id>/clocks   ?who                 the world as clocks: plots, arcs, risings, causes, GM goals (a party: not secret)
@@ -41,6 +43,7 @@ extends RefCounted
 ## "who": "gm" (everything), or a comma list of ids the asker is (a party id, an account id): an event is theirs when
 ## its vis has "all", "party:<id>" or "agent:<id>" for one of them. Empty: only what everyone may know.
 
+const SNAPS := 5  # session snapshots kept per world
 const BUILTIN := { "continent": "res://worlds/continent", "vale": "res://tests/data/fantasy_vale.json" }
 const MAX_DAYS := 3650
 
@@ -314,7 +317,25 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			# The GM marks a session (start or end): the next "since last session" compares with this.
 			var mk := LifeClocks.mark(w, str(body.get("note", "")).substr(0, 300))
 			_save(id, w)
+			_snap(id, w, "snap-%d" % w.day())
 			return [200, { "day": mk.day, "date": mk.date, "clocks": mk.clocks.size() }]
+		["GET", "snapshots"]:
+			# The saves kept at each session mark (the last few), and the one from before the last rewind.
+			return [200, { "day": w.day(), "snapshots": _snaps(id), "undo": FileAccess.file_exists(_dir(id).path_join("undo.bin")) }]
+		["POST", "rewind"]:
+			# The GM takes the world back to a session mark (an off-screen turn they don't want), or undoes the last
+			# rewind. The world as it stood is kept as "undo" first. The same dice: living the days again gives the same
+			# days, unless the GM changes something first.
+			var to := str(body.get("day", ""))
+			var sf := _dir(id).path_join("undo.bin" if to == "undo" else "snap-%d.bin" % int(to))
+			if not FileAccess.file_exists(sf):
+				return [404, { "error": "no snapshot for day %s" % to }]
+			var from := w.day()
+			var bytes := FileAccess.get_file_as_bytes(sf)
+			_snap(id, w, "undo")
+			w.from_bytes(bytes)
+			_save(id, w)
+			return [200, { "day": w.day(), "date": w.date_string(), "from_day": from, "back_days": from - w.day() }]
 		["GET", "hooks"]:
 			# Ready hooks for the GM from what the world keeps: relics sides want, lost and plundered items, claimants.
 			var nm := _names(w)
@@ -855,6 +876,25 @@ func _save(id: String, w: LifeWorld) -> void:
 	f.store_buffer(w.to_bytes())
 	f.close()
 	DirAccess.rename_absolute(tmp, _dir(id).path_join("save.bin"))
+
+
+## A copy of the world's save under a name (snap-<day> at a session mark, or undo). Keeps the last SNAPS marks.
+func _snap(id: String, w: LifeWorld, name: String) -> void:
+	var f := FileAccess.open(_dir(id).path_join(name + ".bin"), FileAccess.WRITE)
+	f.store_buffer(w.to_bytes())
+	f.close()
+	var all := _snaps(id)
+	while all.size() > SNAPS:
+		DirAccess.remove_absolute(_dir(id).path_join("snap-%d.bin" % int(all.pop_front().day)))
+
+
+func _snaps(id: String) -> Array:
+	var out := []
+	for f in DirAccess.get_files_at(_dir(id)):
+		if f.begins_with("snap-") and f.ends_with(".bin"):
+			out.append({ "day": int(f.trim_prefix("snap-").trim_suffix(".bin")) })
+	out.sort_custom(func(a, b): return a.day < b.day)
+	return out
 
 
 func _dir(id: String) -> String:

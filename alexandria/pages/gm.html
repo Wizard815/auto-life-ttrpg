@@ -121,12 +121,24 @@ async function since() {
   const lock = (x) => (x.secret ? ' <span class="tag" title="secret from the players">secret</span>' : '');
   el('since').innerHTML = `<p class="small muted">${v.marked ? `Since the session marked on day ${v.since_day}${v.note ? ` (${esc(v.note)})` : ''}` : 'No session marked yet: everything from the start'} · today is day ${v.day}</p>
     <div class="row"><input id="since-note" placeholder="Note (session 12...)" maxlength="300"> <button id="since-mark">Mark this session</button></div>
+    <div class="row small" id="rewind"></div>
     ${v.warnings?.length ? `<p class="small warn">${v.warnings.map((x) => esc(x.text)).join('<br>')}</p>` : ''}
     <h3 class="small">Coming for the party</h3>${v.coming.length ? `<ul class="small">${v.coming.map((c) => `<li><strong>${esc(c.name)}</strong> <span class="muted">(${esc(c.when)}; when it fills: ${esc(c.fills)})</span>${lock(c)}</li>`).join('')}</ul>` : '<p class="small muted">Nothing close yet.</p>'}
     <h3 class="small">News that mattered</h3>${v.news.length ? `<ul class="small">${v.news.map((n) => `<li>${esc(n.text)}${n.count > 1 ? ` <span class="muted">(×${n.count} at ${esc(n.place_name || 'large')})</span>` : ''}</li>`).join('')}</ul>${v.more_news ? `<p class="small muted">and ${v.more_news} smaller things (see Latest news)</p>` : ''}` : '<p class="small muted">Quiet.</p>'}
     ${v.places.length ? `<h3 class="small">Town by town</h3><ul class="small">${v.places.map((p) => `<li><strong>${esc(p.place_name)}</strong>: ${p.lines.map((l) => esc(l.text)).join('; ')}</li>`).join('')}</ul>` : ''}
     ${v.moved.length ? `<h3 class="small">Clocks that moved</h3><ul class="small">${v.moved.map((m) => `<li>${esc(m.name)}: ${m.from} → ${m.to} of ${m.segments}${lock(m)}</li>`).join('')}</ul>` : ''}`;
   el('since-mark').onclick = async () => { await call('POST', 'session', { note: el('since-note').value }).catch(err); since(); clocks(); };
+  const sn = await call('GET', 'snapshots').catch(() => null);
+  if (sn && (sn.snapshots.some((x) => x.day < sn.day) || sn.undo)) {
+    el('rewind').innerHTML = `Go back to <select id="rw-day">${sn.snapshots.filter((x) => x.day < sn.day).reverse().map((x) => `<option value="${x.day}">the mark on day ${x.day} (${sn.day - x.day} days back)</option>`).join('')}${sn.undo ? '<option value="undo">before the last rewind</option>' : ''}</select> <button id="rw-go">Go back</button> <span class="muted">The next catch-up lives the days again (same dice, plus anything you change first).</span>`;
+    el('rw-go').onclick = async () => {
+      const b = el('rw-go');
+      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Sure? Click again'; return; }
+      const v2 = el('rw-day').value;
+      await call('POST', 'rewind', { day: v2 === 'undo' ? 'undo' : Number(v2) }).catch(err);
+      since(); clocks(); fronts();
+    };
+  }
   fit();
 }
 async function fronts() {

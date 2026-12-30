@@ -178,7 +178,7 @@ test('a sidecar that is down is a clear 502, not a crash', async () => {
 
 test('the MCP tools call the mod routes', () => {
   const names = mod.mcpTools.map((t) => t.name);
-  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_realms', 'auto_life_standing', 'auto_life_since', 'auto_life_clocks', 'auto_life_fronts', 'auto_life_magic', 'auto_life_hooks', 'auto_life_town_history', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
+  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_realms', 'auto_life_standing', 'auto_life_since', 'auto_life_clocks', 'auto_life_rewind', 'auto_life_fronts', 'auto_life_magic', 'auto_life_hooks', 'auto_life_town_history', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
   const b = mod.mcpTools.find((t) => t.name === 'auto_life_builder');
   assert.ok(b.write && b.gmOnly);
   assert.deepEqual(b.call({ op: 'view' }), { method: 'GET', path: '/codemods/auto-life/builder' });
@@ -589,4 +589,27 @@ test('fronts: the GM reads the top threats and advances one', async () => {
   const a = await r.call('POST', '/front', { world: 'wfr', body: { id: f.id } });
   assert.equal(a.statusCode, 200, JSON.stringify(a.body));
   assert.ok(d.notes.some((n) => /Auto-Life front:/.test(n.data.text)));
+});
+
+test('rewind: the GM takes the world back to a session mark, and the days are lived again', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wrw');
+  assert.equal((await r.call('POST', '/link', { world: 'wrw', body: { world: 'vale', seed: 3 } })).statusCode, 200);
+  const at = (w) => d.db.prepare('SELECT synced_minutes FROM auto_life_worlds WHERE world_id = ?').get(w).synced_minutes;
+  const base = at('wrw');
+  assert.equal((await r.call('POST', '/session', { world: 'wrw', body: { note: 'one' } })).statusCode, 200);
+  const day0 = (await r.call('GET', '/snapshots', { world: 'wrw' })).body.day;
+  setClock(d, 'wrw', base + 10 * 1440);
+  await sync(d, 'wrw');
+  assert.equal(at('wrw'), base + 10 * 1440);
+  assert.equal((await r.call('GET', '/snapshots', { world: 'wrw', role: 'player' })).statusCode, 403);
+  const back = await r.call('POST', '/rewind', { world: 'wrw', body: { day: day0 } });
+  assert.equal(back.statusCode, 200, JSON.stringify(back.body));
+  assert.equal(back.body.back_days, 10);
+  assert.equal(at('wrw'), base, 'the catch-up will live the ten days again');
+  assert.ok(d.notes.some((n) => /went back 10 days/.test(n.data.text)));
+  await sync(d, 'wrw');
+  assert.equal((await r.call('GET', '/snapshots', { world: 'wrw' })).body.day, day0 + 10, 'and it does');
+  assert.equal((await r.call('POST', '/rewind', { world: 'wrw', body: { day: 'soon' } })).statusCode, 400);
 });

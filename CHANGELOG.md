@@ -82,6 +82,10 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   hooks. Sidecar `magic`, `misfire`; tool `auto_life_magic`.
 - **Three clues** (the Alexandrian's Three Clue Rule): a plot with fewer than three leads left for the party to find is
   flagged on the Director page and in "since last session".
+- **Snapshots and rewind:** each "Mark this session" keeps a save (the last 5). The GM can take the world back to a
+  mark, say after an off-screen turn they don't want; the next catch-up lives the days again with the same dice plus
+  whatever the GM changed first. "Undo" puts back the world from before the rewind. Sidecar `snapshots`, `rewind`;
+  tool `auto_life_rewind`; under "Since last session".
 - **Dry runs and reasons on the Architect's cards:** "What would happen?" makes the move on the world, reads out the
   news and who dies or which towns change hands, and puts the world back exactly (sidecar `preview/<act>`). "No" takes
   an optional reason, and the Architect's next looks are told what the GM said no to and why.
