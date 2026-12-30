@@ -26,6 +26,13 @@ extends LifeModule
 ##              discontent and ultimatums, EU4 separatists (research report "Auto Life for the Game Master").
 ##              data "causes_rules" { land: { per_member: 8, gate: 0.8, relief: 0.2, ultimatum_days: 14, wants: [rebel, conquer] } }
 ##              ({ land: false } turns it off)
+##   5b. Spread a group that takes a town lights its cause in the old side's towns within two days (half its spark:
+##              "contagion", Imperator/Qud's rebellions that spread).
+##   5c. Merge   two active groups of the same cause whose homes are within a day join: the bigger takes the smaller in
+##              (Pathfinder's kingdom rules average two groups into one; here the members simply add up, 16 at most).
+##   5d. Split   a group of six or more with a member who has come to dislike the leader (opinion under -20) may split:
+##              they leave with every member who likes them better than the leader (two at least), same cause, their
+##              own name. data "causes_rules" { merge: false } / { split: false } / { spread: 0 } turn each off.
 ##   6. End     won (who it is against is dead, or a side with no towns and no lairs left), lost (fewer members than
 ##              its line), or the leader dies and nobody steps up. Members go home with the memory.
 ##
@@ -36,7 +43,7 @@ extends LifeModule
 ##   weight }, roles [] }, forms (company, militia, warband, cult, guild, gang, crusade), min_members (3),
 ##   members_below (2), spark (heat it takes, 4), places [] (only there; default anywhere), name } ]
 ## State s.causes: { heat: { cause: { place: heat } }, groups: { id: { cause, name, kind, leader, members [ids], home,
-##   formed, state: active | won | lost | broken, note, ended, guards } }, seq, made: { cause id: data } }
+##   formed, state: active | won | lost | broken | merged, note, ended, guards } }, seq, made: { cause id: data } }
 
 const WANTS := ["defend", "protect", "revenge", "rebel", "conquer", "profit", "faith", "explore", "survive", "stop"]
 const KINDS := ["company", "militia", "warband", "cult", "guild", "gang", "crusade"]
@@ -200,6 +207,60 @@ func daily() -> void:
 	for gid: String in s.causes.groups.keys():
 		if s.causes.groups[gid].state == "active":
 			_act(gid)
+	if _rules().get("merge", true) != false:
+		_merge()
+	if _rules().get("split", true) != false:
+		_split()
+
+
+## 5c: groups of one cause close together join.
+func _merge() -> void:
+	var act: Array = s.causes.groups.keys().filter(func(g): return s.causes.groups[g].state == "active")
+	for i in act.size():
+		for j in range(i + 1, act.size()):
+			var a: Dictionary = s.causes.groups[act[i]]
+			var b: Dictionary = s.causes.groups[act[j]]
+			if a.state != "active" or b.state != "active" or a.cause != b.cause:
+				continue
+			if a.home != b.home and not w.map.within(a.home, 1.0).any(func(n): return n.id == b.home):
+				continue
+			var big: String = act[i] if a.members.size() >= b.members.size() else act[j]
+			var small: String = act[j] if big == act[i] else act[i]
+			var gb: Dictionary = s.causes.groups[big]
+			var gs: Dictionary = s.causes.groups[small]
+			for m: String in [gs.leader] + gs.members:
+				if gb.members.size() < 15 and m != gb.leader and not m in gb.members and w.agents.alive(m):
+					gb.members.append(m)
+			var gname := str(gs.name)
+			gs.members = []
+			_end(small, "merged", "joined %s" % gb.name)
+			_event("group_merges", gb.home, "%s joins %s, %d strong now" % [gname, gb.name, gb.members.size() + 1], { "group": big }, [])
+
+
+## 5d: a member who dislikes the leader leaves with those who like them better.
+func _split() -> void:
+	for gid: String in s.causes.groups.keys():
+		var g: Dictionary = s.causes.groups[gid]
+		if g.state != "active" or g.members.size() < 6:
+			continue
+		for m: String in g.members:
+			if not w.agents.alive(m) or w.agents.opinion(m, g.leader) >= -20.0:
+				continue
+			var with: Array = g.members.filter(func(x): return x != m and w.agents.alive(x) and w.agents.opinion(x, m) > w.agents.opinion(x, g.leader))
+			if with.size() < 2 or _roll(g.cause, g.home, "split:" + gid + m) > 0.5:
+				continue
+			s.causes.seq = int(s.causes.seq) + 1
+			var nid := "group_%d" % s.causes.seq
+			var at := str(w.agents.agent(m).get("at", g.home))
+			var home := at if w.s.settlements.has(at) else str(g.home)
+			var name := "%s's %s" % [m, g.kind]
+			s.causes.groups[nid] = { "cause": g.cause, "name": name, "kind": g.kind, "leader": m, "members": with.slice(0, 11), "home": home,
+				"formed": w.day(), "state": "active", "note": "split from %s" % g.name, "guards": 0.0 }
+			g.members = g.members.filter(func(x): return x != m and not x in with)
+			for x: String in [m] + with:
+				w.agents.add_opinion(x, g.leader, -10.0, "we left %s" % g.name, 365)
+			_event("group_splits", home, "%s breaks from %s with %d others: %s" % [m, g.name, with.size(), name], { "group": nid, "agent": m }, [])
+			break
 
 
 ## 2 and 3: who follows the cause in a town, and whether a group is born there.
@@ -481,6 +542,13 @@ func take_land(gid: String) -> String:
 		if lord != "":
 			w.agents.add_opinion(lord, g.leader, -100.0, "took %s from me" % town, 7300)
 	g.realm = id
+	# 5b: the news lights the cause in the old side's towns nearby.
+	var spread := float(_rules().get("spread", 0.5))
+	if spread > 0.0 and old != "":
+		var h: Dictionary = s.causes.heat.get_or_add(g.cause, {})
+		for n: Dictionary in w.map.within(town, 2.0):
+			if n.id != town and w.s.settlements.has(n.id) and w.factions.owner_of(n.id) == old:
+				h[n.id] = float(h.get(n.id, 0.0)) + float(c.get("spark", 4.0)) * spread
 	_event("group_takes_land", town, "%s takes %s from %s: it is %s now, with %s as its lord" % [g.name, town, old, id, g.leader],
 		{ "group": gid, "faction": id, "from": old, "major": true, "salience": 0.85 }, [])
 	_end(gid, "won", "took %s and founded %s" % [town, id])
@@ -521,7 +589,7 @@ func _end(gid: String, state: String, note: String) -> void:
 		g.guards = 0.0
 	for m in [g.leader] + g.members:
 		if w.agents.alive(m):
-			w.agents.remember(w.agents.agent(m), "%s %s" % [g.name, { "won": "won", "lost": "fell apart", "broken": "broke up" }.get(state, state)])
+			w.agents.remember(w.agents.agent(m), "%s %s" % [g.name, { "won": "won", "lost": "fell apart", "broken": "broke up", "merged": "joined another group" }.get(state, state)])
 	_event("group_" + state, g.home, "%s: %s" % [g.name, note], { "group": gid }, [])
 
 

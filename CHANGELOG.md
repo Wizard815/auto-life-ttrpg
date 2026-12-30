@@ -82,6 +82,10 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   hooks. Sidecar `magic`, `misfire`; tool `auto_life_magic`.
 - **Three clues** (the Alexandrian's Three Clue Rule): a plot with fewer than three leads left for the party to find is
   flagged on the Director page and in "since last session".
+- **Groups merge, split and spread** (causes steps 5b-5d; Pathfinder kingdoms, Imperator and Qud's spreading
+  rebellions): two groups of one cause within a day of each other join (16 at most); a member of a group of six or more
+  who has come to dislike the leader may split off with those who like them better; a group that takes a town lights
+  its cause in the old side's towns within two days. Each is news everyone hears; `causes_rules` turns each off.
 - **The Architect presses fronts:** its brief lists the fronts (id, impulse, next portent, doom), and it may make a
   "front" move (a portent comes true) for one of them instead of starting a new threat. Never for wars; always a big
   move (waits for the GM in half mode); the dry run shows it too.
