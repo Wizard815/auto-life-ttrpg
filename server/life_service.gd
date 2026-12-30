@@ -29,6 +29,7 @@ extends RefCounted
 ##   GET  /w/<id>/brief    ?since_day&count       what an architect model reads to steer the world (LifeMinds.brief)
 ##   GET  /w/<id>/magic    ?place              every aura (GM), or the aura at a place and a spell's misfire chance there
 ##   POST /w/<id>/misfire  { place, who }      a spell cast there: did it misfire, and how (the kit's own table)
+##   POST /w/<id>/preview/<act> {…}          a dry run of a Director move: what would happen, then put back (GM)
 ##   GET  /w/<id>/fronts   ?count               the top threats (GM): impulse, cast, portents, doom, stakes
 ##   POST /w/<id>/front    { id }              a portent comes true: that threat moves a step on (GM)
 ##   GET  /w/<id>/clocks   ?who                 the world as clocks: plots, arcs, risings, causes, GM goals (a party: not secret)
@@ -104,6 +105,34 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 		if method == "POST" and out[0] == 200:
 			_save(parts[1], dw)
 		return out
+	if parts.size() == 4 and parts[0] == "w" and parts[2] == "preview" and method == "POST":
+		# A dry run of a Director move (the Architect's approval cards): the move is made on the world, what it did is
+		# read out, and the world is put back exactly as it was (its own save). Nothing is saved; no one sees it.
+		if not _ok_id(parts[1]):
+			return [400, { "error": "a world id is letters, digits, - and _" }]
+		var pw := _world(parts[1])
+		if pw == null:
+			return [404, { "error": "no world '%s' yet: create it first" % parts[1] }]
+		var was := pw.to_bytes()
+		var first := int(pw.s.next_event)
+		var owners := {}
+		for t in pw.map.places:
+			owners[t] = pw.factions.owner_of(t)
+		var alive: Array = pw.s.agents.keys().filter(func(a): return pw.agents.alive(a))
+		var po := _director(pw, "POST", parts[3], query, body)
+		var nm := _names(pw)
+		var happens: Array = pw.s.events.filter(func(e): return int(e.id) >= first).map(func(e): return _named(nm, str(e.text)))
+		var changes := []
+		for t in owners:
+			if pw.factions.owner_of(t) != owners[t]:
+				changes.append("%s passes to %s" % [_name_of(nm, t), _name_of(nm, pw.factions.owner_of(t))])
+		for a in alive:
+			if not pw.agents.alive(a):
+				changes.append("%s dies" % _name_of(nm, a))
+		pw.from_bytes(was)
+		var res: Dictionary = po[1] if po[1] is Dictionary else {}
+		return [po[0], { "ok": po[0] == 200 and res.get("ok", true) != false, "note": _named(nm, str(res.get("note", res.get("error", "")))),
+			"happens": happens.slice(0, 12), "changes": changes, "dry_run": true }]
 	if parts.size() == 3 and parts[0] == "w" and parts[2] == "macros":
 		if not _ok_id(parts[1]):
 			return [400, { "error": "a world id is letters, digits, - and _" }]

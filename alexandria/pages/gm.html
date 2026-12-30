@@ -195,7 +195,7 @@ async function architect() {
   try { v = await call('GET', 'architect'); } catch (e) { show('arch-box', true); el('arch').innerHTML = `<p class="err small">${esc(e.message)}</p>`; return; }
   show('arch-box', true);
   const s = v.settings;
-  const waiting = v.waiting.length ? `<h3 style="font-size:14px;margin:10px 0 4px">Waiting for you</h3><ul>${v.waiting.map((m) => `<li><span class="tag">${esc(m.size)}</span>${m.body.secret ? ' <span class="tag">secret</span>' : ''} ${esc(moveText(m))}<div class="small muted">${esc(m.why)} · day ${m.day}</div><div class="row" style="margin:4px 0"><button data-ok="${m.id}">Make it happen</button><button data-no="${m.id}">No</button></div></li>`).join('')}</ul>` : '';
+  const waiting = v.waiting.length ? `<h3 style="font-size:14px;margin:10px 0 4px">Waiting for you</h3><ul>${v.waiting.map((m) => `<li><span class="tag">${esc(m.size)}</span>${m.body.secret ? ' <span class="tag">secret</span>' : ''} ${esc(moveText(m))}<div class="small muted">${esc(m.why)} · day ${m.day}</div><div class="row" style="margin:4px 0"><button data-ok="${m.id}">Make it happen</button><button data-try="${m.id}">What would happen?</button><input data-why="${m.id}" placeholder="why not (optional)" style="width:12em"><button data-no="${m.id}">No</button></div><div class="small" id="try-${m.id}"></div></li>`).join('')}</ul>` : '';
   const runs = v.runs.length ? `<h3 style="font-size:14px;margin:10px 0 4px">What it saw</h3>${v.runs.slice(0, 3).map((r) => `<div style="margin:0 0 8px"><strong>${esc(r.date || 'day ' + r.day)}</strong>${r.error ? ` <span class="err small">${esc(r.error)}</span>` : ''}<div>${esc(r.summary)}</div>${r.hooks.length ? `<div class="small muted">Hooks: ${r.hooks.map(esc).join(' · ')}</div>` : ''}</div>`).join('')}` : '<p class="small muted">It has not looked yet. It looks after the world lives a few days, or now with Look now.</p>';
   const log = v.moves.length ? `<details><summary class="small">Its last moves (${v.moves.length})</summary><ul>${v.moves.map((m) => `<li><span class="tag">${esc(m.state)}</span> ${esc(moveText(m))} <span class="small muted">${esc(m.why)}${m.note ? ' · ' + esc(m.note) : ''}</span></li>`).join('')}</ul></details>` : '';
   el('arch').innerHTML = `${v.model ? '' : '<p class="warn small">This Alexandria gives code mods no model calls yet: update Alexandria.</p>'}
@@ -211,7 +211,13 @@ async function architect() {
   el('a-save').onclick = () => act(() => call('PUT', 'architect', { mode: el('a-mode').value, every: Number(el('a-every').value), max_moves: Number(el('a-max').value), job: el('a-job').value, intent: el('a-intent').value }));
   el('a-look').onclick = () => { el('a-look').disabled = true; el('a-look').textContent = 'Looking…'; act(() => call('POST', 'architect/look', {})); };
   el('arch').querySelectorAll('[data-ok]').forEach((b) => { b.onclick = () => act(() => call('POST', `architect/moves/${b.dataset.ok}/approve`, {})); });
-  el('arch').querySelectorAll('[data-no]').forEach((b) => { b.onclick = () => act(() => call('POST', `architect/moves/${b.dataset.no}/deny`, {})); });
+  el('arch').querySelectorAll('[data-no]').forEach((b) => { b.onclick = () => act(() => call('POST', `architect/moves/${b.dataset.no}/deny`, { reason: el('arch').querySelector(`[data-why="${b.dataset.no}"]`)?.value || '' })); });
+  el('arch').querySelectorAll('[data-try]').forEach((b) => { b.onclick = async () => {
+    const t = await call('POST', `architect/moves/${b.dataset.try}/preview`, {}).catch((e) => ({ ok: false, note: String(e.message || e), happens: [], changes: [] }));
+    const lines = [...t.changes, ...t.happens];
+    el(`try-${b.dataset.try}`).innerHTML = `<em>Dry run${t.ok ? '' : ' (it would fail)'}:</em> ${esc(t.note || '')}${lines.length ? `<ul>${lines.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ' nothing anyone would see.'}`;
+    fit();
+  }; });
 }
 
 async function arcs() {

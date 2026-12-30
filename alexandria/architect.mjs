@@ -175,11 +175,13 @@ export function makeArchitect(h) {
       lists = { people: (v.people ?? []).slice(0, 80).map((p) => `${p.id} (${p.name}, ${p.role}${p.faction ? `, ${p.faction}` : ''}, at ${p.at_name ?? p.at})`), sides: (v.factions ?? []).map((f) => `${f.id} (${f.name})`), towns: (v.towns ?? []).map((t) => `${t.id} (${t.name}, held by ${t.owner || 'nobody'})`) };
     } catch { /* a world with no Director: the Architect only summarises */ }
     const waiting = all(d, "SELECT op, body FROM auto_life_moves WHERE world_id = ? AND state = 'waiting' ORDER BY id DESC LIMIT 10", worldId).map((m) => `${m.op} ${m.body}`);
+    const denied = all(d, "SELECT op, body, note FROM auto_life_moves WHERE world_id = ? AND state = 'denied' AND note != '' ORDER BY id DESC LIMIT 8", worldId).map((m) => `${m.op} ${m.body} (${m.note.replace(/^denied: /, '')})`);
     const user = [
       s.intent ? `The Game Master's story notes:\n${s.intent}` : 'The Game Master left no story notes: keep the world lively and plausible.',
       `Brief (today is day ${brief.day}, ${brief.date}; ${brief.happened} things happened since day ${brief.since_day}):\n${JSON.stringify({ news: brief.news, wars: brief.wars, dm_goals: brief.dm_goals, arcs: brief.arcs, plots: brief.plots, groups: brief.groups, clocks: brief.clocks, party_standing: brief.standing, movers: brief.movers })}`,
       lists.people ? `Ids you may use:\npeople: ${lists.people.join('; ')}\nsides: ${lists.sides.join('; ')}\ntowns: ${lists.towns.join('; ')}` : 'This world has no Director: give a summary and hooks, and no moves.',
       waiting.length ? `Already waiting for the Game Master (don't repeat): ${waiting.join(' | ')}` : '',
+      denied.length ? `The Game Master said no to these, and why (don't make moves like them): ${denied.join(' | ')}` : '',
       brief.moods === false ? 'This world has no moods: never use the mood act.' : '',
       `Make at most ${s.max_moves} moves.`,
     ].filter(Boolean).join('\n\n');
@@ -275,8 +277,17 @@ export function makeArchitect(h) {
       const m = one(d, 'SELECT * FROM auto_life_moves WHERE id = ? AND world_id = ?', Number(req.params.id), worldOf(res));
       if (!m) throw fail(404, 'No such move');
       if (m.state !== 'waiting') throw fail(409, `That move is already ${m.state}`);
-      if (req.params.what === 'deny') { run(d, "UPDATE auto_life_moves SET state = 'denied' WHERE id = ?", m.id); return outMove({ ...m, state: 'denied' }); }
-      if (req.params.what !== 'approve') throw fail(404, 'approve or deny');
+      if (req.params.what === 'preview') {
+        // A dry run: what the move would do, with the world put back after. Nothing changes.
+        try { return await sidecar(d, 'POST', `/w/${row.life_id}/preview/${m.op}`, JSON.parse(m.body)); } catch (e) { return { ok: false, note: String(e.message), happens: [], changes: [], dry_run: true }; }
+      }
+      if (req.params.what === 'deny') {
+        // The GM's reason goes into the Architect's next look, so it learns what this table won't have.
+        const reason = String(req.body?.reason ?? '').trim().slice(0, 200);
+        run(d, "UPDATE auto_life_moves SET state = 'denied', note = ? WHERE id = ?", reason ? `denied: ${reason}` : '', m.id);
+        return outMove({ ...m, state: 'denied', note: reason ? `denied: ${reason}` : '' });
+      }
+      if (req.params.what !== 'approve') throw fail(404, 'approve, deny or preview');
       const body = req.body?.body && typeof req.body.body === 'object' ? req.body.body : JSON.parse(m.body); // the GM may edit it first
       const r2 = await apply(d, row, { op: m.op, body });
       run(d, 'UPDATE auto_life_moves SET state = ?, note = ?, body = ? WHERE id = ?', r2.ok ? 'done' : 'failed', r2.note.slice(0, 300), JSON.stringify(body), m.id);

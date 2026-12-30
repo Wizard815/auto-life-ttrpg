@@ -358,9 +358,14 @@ test('the Architect looks every few days, nudges at once, and big moves wait for
   assert.ok(v.moves.every((m) => /\[e\d+\]/.test(m.why)), 'each move keeps what it answers');
   // The GM says yes to one and no to the other.
   const [a, b] = v.waiting;
+  const dry = (await r.call('POST', `/architect/moves/${a.id}/preview`, { world: 'wa' })).body;
+  assert.ok(dry.dry_run && dry.changes.some((c) => /dies$/.test(c)), `a dry run says what would happen: ${JSON.stringify(dry)}`);
+  assert.equal((await r.call('GET', '/architect', { world: 'wa' })).body.waiting.length, 2, 'and the move still waits');
   const ok = await r.call('POST', `/architect/moves/${a.id}/approve`, { world: 'wa' });
   assert.equal(ok.body.state, 'done', JSON.stringify(ok.body));
-  assert.equal((await r.call('POST', `/architect/moves/${b.id}/deny`, { world: 'wa' })).body.state, 'denied');
+  assert.equal((await r.call('POST', `/architect/moves/${b.id}/deny`, { world: 'wa', body: { reason: 'the reeve must live to the finale' } })).body.state, 'denied');
+  await r.call('POST', '/architect/look', { world: 'wa' });
+  assert.match(asked.at(-1).user, /said no to these, and why[^]*reeve must live to the finale/, "the GM's reason goes into the next look");
   assert.equal((await r.call('POST', `/architect/moves/${a.id}/approve`, { world: 'wa' })).statusCode, 409, 'a move is done once');
   assert.ok(d.notes.some((n) => /Architect/.test(n.data?.text ?? '') && /restless/.test(n.data.text)), 'the GM gets the summary as a note');
   assert.equal((await r.call('GET', '/architect', { world: 'wa', role: 'player' })).statusCode, 403, 'players never see it');
@@ -368,7 +373,7 @@ test('the Architect looks every few days, nudges at once, and big moves wait for
   await r.call('PUT', '/architect', { world: 'wa', body: { mode: 'off' } });
   setClock(d, 'wa', 28 * 1440);
   assert.equal((await sync(d, 'wa')).looks, 0);
-  assert.equal(asked.length, 2);
+  assert.equal(asked.length, 3);
 });
 
 test("minds: Minerva reads an NPC and records the party swaying them", async () => {
