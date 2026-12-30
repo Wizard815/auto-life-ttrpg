@@ -42,6 +42,14 @@
 			"requires": [],
 			"uses": []
 		},
+		"magic": {
+			"label": "Magic in the world (auras, surges, misfires)",
+			"script": "life_magic.gd",
+			"requires": [],
+			"uses": [
+				"macros"
+			]
+		},
 		"standing": {
 			"label": "The party's standing with each side",
 			"script": "life_standing.gd",

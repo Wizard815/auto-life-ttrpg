@@ -74,6 +74,12 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   goes over and the group becomes a realm there ("Free Millbrook"; its leader the lord, at war with the old side), or
   it is crushed. Only towns of who the cause is against; world rules (`found`, `war`) can forbid it;
   `causes_rules { land: false }` turns it off. The Director page shows a group's strength against its town.
+- **Magic in the world** (kit feature `magic`, `LifeMagic`, and a Magic feel slider): some wild places, caves, sites
+  and relic places hold old power (arcane, fey, holy, infernal; level 1..5, how many and how strong follow the
+  slider); a held relic makes its place holy (a light side) or infernal. Auras stir now and then (news from the kit's
+  own table) and grow when they stir often. At the table: the aura at or near a place and a spell's misfire chance
+  there (a d20 of N or less), and a misfire roll on the kit's own table (the 5e SRD has none). Strong auras are ready
+  hooks. Sidecar `magic`, `misfire`; tool `auto_life_magic`.
 - **The Architect cites what happened:** its brief gives each news line an id and adds the plots, groups, clocks past
   half and the party's standing; every move must cite an id from the brief, and a move that cites nothing real is
   dropped (the GM's note says how many).

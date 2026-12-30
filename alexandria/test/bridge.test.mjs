@@ -178,7 +178,7 @@ test('a sidecar that is down is a clear 502, not a crash', async () => {
 
 test('the MCP tools call the mod routes', () => {
   const names = mod.mcpTools.map((t) => t.name);
-  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_realms', 'auto_life_standing', 'auto_life_since', 'auto_life_clocks', 'auto_life_hooks', 'auto_life_town_history', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
+  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_realms', 'auto_life_standing', 'auto_life_since', 'auto_life_clocks', 'auto_life_magic', 'auto_life_hooks', 'auto_life_town_history', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
   const b = mod.mcpTools.find((t) => t.name === 'auto_life_builder');
   assert.ok(b.write && b.gmOnly);
   assert.deepEqual(b.call({ op: 'view' }), { method: 'GET', path: '/codemods/auto-life/builder' });
@@ -554,4 +554,19 @@ test('groups taking land: the causes view shows a group\'s strength against its 
   assert.ok(groups.length, 'a rebel group forms');
   const g = groups[0];
   assert.ok(g.state !== 'active' || (g.land && g.land.men > 0 && g.land.defence > 0), JSON.stringify(g));
+});
+
+test('magic: the GM reads auras and rolls a misfire; players are kept out', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wg');
+  assert.equal((await r.call('POST', '/link', { world: 'wg', body: { world: 'continent', seed: 7 } })).statusCode, 200);
+  assert.equal((await r.call('GET', '/magic', { world: 'wg', role: 'player' })).statusCode, 403);
+  const v = (await r.call('GET', '/magic', { world: 'wg' })).body;
+  assert.ok(v.auras.length >= 1 && v.auras[0].place_name, JSON.stringify(v).slice(0, 300));
+  const at = (await r.call('GET', '/magic', { world: 'wg', query: { place: v.auras[0].place_name } })).body;
+  assert.ok(at.level >= 1 && at.d20 >= 0, JSON.stringify(at));
+  const m = await r.call('POST', '/misfire', { world: 'wg', body: { place: v.auras[0].place_name, who: 'Lyra' } });
+  assert.equal(m.statusCode, 200, JSON.stringify(m.body));
+  assert.equal(typeof m.body.misfired, 'boolean');
 });

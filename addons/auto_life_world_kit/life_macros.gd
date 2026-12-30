@@ -31,6 +31,8 @@ const BUILT_IN := {
 		"scales": { "news_speed": [1.0, 1.0] } },
 	"groups": { "label": "Groups", "help": "How fast causes catch fire and plots draw people in", "min": 0.2, "max": 3.0, "default": 1.0,
 		"scales": {} },
+	"magic": { "label": "Magic", "help": "How many places hold old power, how strong, how often it stirs, how often spells misfire there", "min": 0.2, "max": 2.0, "default": 1.0,
+		"scales": {} },
 	"monsters": { "label": "Monsters", "help": "Rising and lair rules that name the \"monsters\" knob", "min": 0.2, "max": 2.0, "default": 1.0,
 		"scales": {} },
 }

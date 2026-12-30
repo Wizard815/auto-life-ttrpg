@@ -27,6 +27,8 @@ extends RefCounted
 ##   GET  /w/<id>/mind     ?agent&who&about       a person's mind (LifeMinds.mind): the GM sees traits, drives, opinions, memory
 ##   POST /w/<id>/sway     { of, about, approach, margin, coins, why, by, toward }   the table works on someone's mind
 ##   GET  /w/<id>/brief    ?since_day&count       what an architect model reads to steer the world (LifeMinds.brief)
+##   GET  /w/<id>/magic    ?place              every aura (GM), or the aura at a place and a spell's misfire chance there
+##   POST /w/<id>/misfire  { place, who }      a spell cast there: did it misfire, and how (the kit's own table)
 ##   GET  /w/<id>/clocks   ?who                 the world as clocks: plots, arcs, risings, causes, GM goals (a party: not secret)
 ##   GET  /w/<id>/since    ?since_day&count     since last session (GM): coming, news, places, clocks moved
 ##   POST /w/<id>/session  { note }             the GM marks a session: "since last session" compares with it
@@ -206,6 +208,34 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			return [200, { "day": w.day(), "date": w.date_string(), "sides": sides,
 				"chronicle": chron.slice(maxi(0, chron.size() - limit)).map(func(c): return { "date": c.date, "day": c.day, "text": _named(nm, str(c.text)), "place": _name_of(nm, str(c.get("place", ""))) }),
 				"stories": stories, "risings": risings }]
+		["GET", "magic"]:
+			# Magic in the world (GM): every aura, or the aura at a place and a spell's misfire chance there.
+			var mg := w.module("magic") as LifeMagic
+			if mg == null:
+				return [409, { "error": "this world has no magic (data 'magic')" }]
+			var nm := _names(w)
+			var place := str(query.get("place", ""))
+			if place != "":
+				if not _has_place(w, place):
+					return [400, { "error": "no place '%s'" % place }]
+				var at := mg.at(place)
+				at.place_name = _name_of(nm, place)
+				at.from_name = _name_of(nm, str(at.get("from", "")))
+				return [200, at]
+			return [200, { "magic": mg.magic(), "auras": mg.view().map(func(a):
+				a.place_name = _name_of(nm, str(a.place))
+				return a), "misfires": LifeMagic.MISFIRES }]
+		["POST", "misfire"]:
+			# A spell is cast at a place: does it misfire, and how (the kit's own table and dice).
+			var mg := w.module("magic") as LifeMagic
+			if mg == null:
+				return [409, { "error": "this world has no magic (data 'magic')" }]
+			var place := str(body.get("place", ""))
+			if not _has_place(w, place):
+				return [400, { "error": "no place '%s'" % place }]
+			var out := mg.misfire(place, str(body.get("who", "")).substr(0, 60))
+			out.place_name = _name_of(_names(w), place)
+			return [200, out]
 		["GET", "clocks"]:
 			# The world as clocks (plots, arcs, risings, causes, GM goals). A party sees only the ones that aren't secret.
 			var nm := _names(w)
@@ -715,6 +745,8 @@ func _create(id: String, body: Dictionary) -> Array:
 		d.macros = {}
 	if not d.has("standing"):
 		d.standing = {}
+	if not d.has("magic"):
+		d.magic = {}
 	DirAccess.make_dir_recursive_absolute(_dir(id))
 	# world.bin is the exact copy the world is rebuilt from (Godot's JSON reader is off in the last digit for about a
 	# third of decimals, so a world rebuilt from JSON would drift); world.json is there for people to read.
@@ -744,6 +776,8 @@ func _make(d: Dictionary) -> LifeWorld:
 		d.macros = {}
 	if d.has("arcs") and not d.has("standing"):
 		d.standing = {}
+	if d.has("arcs") and not d.has("magic"):
+		d.magic = {}
 	var w := LifeWorld.new(d)
 	w.set_meta("kit", LifeKit.attach(w))
 	return w

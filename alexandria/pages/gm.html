@@ -158,7 +158,7 @@ async function hooks() {
   const v = await call('GET', 'hooks').catch(() => null);
   if (!v || !v.hooks.length) return show('hook-box', false);
   show('hook-box', true);
-  const label = { relic: 'Relic', lost: 'Lost item', plunder: 'Plunder', claimant: 'Claimant' };
+  const label = { relic: 'Relic', lost: 'Lost item', plunder: 'Plunder', claimant: 'Claimant', aura: 'Old power' };
   el('hooks').innerHTML = `<table class="small"><tr><th>Kind</th><th>Hook</th><th>Where</th><th>Stakes</th></tr>${v.hooks.map((h) => `<tr><td>${esc(label[h.kind] || h.kind)}</td><td>${esc(h.text)}</td><td>${esc(h.place_name || '—')}</td><td class="muted">${esc(h.stakes)}</td></tr>`).join('')}</table>`;
   fit();
 }

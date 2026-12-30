@@ -8,6 +8,7 @@ extends RefCounted
 ##   lost       a notable item lying where its owner fell: anyone who goes there can pick it up
 ##   plunder    a notable item a side took from a beaten owner: the owner's kin (or the owner) want it back
 ##   claimant   a living person whose blood gives them a claim on a realm or town that someone else holds
+##   aura       a place where the old power runs strong (LifeMagic, level 3 and up)
 ##
 ## Texts keep ids; the sidecar turns them into names. Each hook: { kind, id, title, text, place, who [ids], stakes }.
 ## Town history (what locals say): the town's lore from data, every change of hands, and the big events there.
@@ -20,6 +21,22 @@ static func hooks(w: LifeWorld) -> Array:
 	out.append_array(_relics(w))
 	out.append_array(_items(w))
 	out.append_array(_claimants(w))
+	out.append_array(_auras(w))
+	return out
+
+
+## Places where the old power runs strong (level 3 and up): somewhere to send the curious, the greedy and the mad.
+static func _auras(w: LifeWorld) -> Array:
+	var out := []
+	var mg := w.module("magic")
+	if mg == null:
+		return out
+	for a: Dictionary in mg.view():
+		if int(a.level) < 3:
+			continue
+		var feel: String = { "arcane": "hums with raw magic", "fey": "is thin to the fey realm", "holy": "is hallowed", "infernal": "is cursed" }.get(a.aura, "hums with power")
+		out.append({ "kind": "aura", "id": "aura:" + str(a.place), "title": str(a.place), "text": "%s %s (aura %d)%s" % [a.place, feel, a.level, ", and it stirred lately" if int(a.last) >= w.day() - 30 and int(a.last) >= 0 else ""],
+			"place": str(a.place), "who": [], "stakes": "spells there misfire more often; what draws power there may want it" })
 	return out
 
 

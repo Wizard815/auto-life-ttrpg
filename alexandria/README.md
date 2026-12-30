@@ -4,7 +4,7 @@ This repo is an Alexandria code mod as well as the kit: `codemod.json` at its ro
 `alexandria/index.mjs`. Nothing needs to go into Alexandria's own repo.
 
 > **Work in progress.** Everything here is on main so it can be built on, but the mod is not ready for a live table
-> yet: leave it off (or unapproved) in Alexandria for real games. Still to build: the Magic feel slider. See HANDOFF.md.
+> yet: leave it off (or unapproved) in Alexandria for real games. See HANDOFF.md for what is next.
 
 ## Install
 
@@ -39,6 +39,7 @@ The tab shows a switch for each part, per world:
 | Causes and groups | Add a cause on the Director page (or ask Minerva, `auto_life_causes`): what it wants (defend, protect, revenge, rebel, faith, profit...) and whom it is against. What happens in the world heats it in a town (raids feed "defend", a death or a lost town feeds "revenge"); you can also light it yourself. Where it burns, the people it fits (traits, role, grudges) band together under an ambitious leader: a militia stands guard at home (the town's guards grow), a warband goes after its target, a gang stirs unrest. A rebel or conquer group strong enough against its home town (and the help the town's side can send) demands it; two weeks later, if still strong, the town goes over and the group becomes a realm of its own there, or it is crushed (an "uprising" clock shows it coming). Groups end when they win, fall below their line, or lose their leader with no one to step up. Players hear when a group forms. Optional: data `causes_rules { dominance: 0.4 }` sparks a league against any side that holds too much of the land. |
 | Feel sliders | On the Living world tab (or ask Minerva, `auto_life_feel`): Lives matter, War, Chaos, Gossip, Groups and Monsters. Each moves several of the world's rules at once (War 2 means armies march twice as often, with more defections and revolts); 1 is the world as built. A rule the world has its own setting slider for is left to that slider. |
 | The party's standing | How each side feels about the party, from hunted to revered (`auto_life_standing`). After a session, record what the party did on the Living world tab: who, for or against them, how big, and why. Small deeds only go so far, a side's enemies at war feel the opposite by half, weak feelings fade. Sides that hate the party send hunters or put a price on it; sides that admire it send offers: news for you to use or not. Players see each side's band, not the reasons. |
+| Magic | Places that hold old power (arcane, fey, holy, infernal), set by the Magic feel slider; they stir now and then (news) and grow. Ask Minerva (`auto_life_magic`) for the aura where a caster works a spell and the misfire chance there, or to roll a misfire on the mod's own table. Strong auras show in Ready hooks. |
 | Since you were here | When the party arrives in a matched town, the GM gets what happened there since their last visit. |
 | Living markets | Shop prices in matched towns follow the sim's market there, on top of the GM's own town level. It is the town against the rest of the world (a siege or a bad harvest shows, the sim's overall drift does not), held to -30%..+60%. |
 | Job board | The jobs the sim's towns post, for the GM and players (`auto_life_jobs` for the assistants). |

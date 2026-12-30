@@ -66,9 +66,9 @@ request. The six above can then be closed. The owner pushes version tags.
 
 5. Done (from the owner's research report "Auto Life for the Game Master", 2026-12-30): the soak test, golden seed and slider sweep;
    ready hooks and town history; clocks and since last session; the party's standing; the Architect citing what
-   happened. Next from that report: groups taking land and becoming realms (a CK3-style gate: a group about as
-   strong as the town's guards, an ultimatum, then the town goes over), then the Magic slider (place auras and
-   misfires; the kit needs its own misfire table, the 5e SRD has none).
+   happened; groups taking land and becoming realms; magic in the world (auras, surges, misfires, the Magic
+   slider). Next: merging and splitting realms (the Pathfinder kingdom split/merge rules are a good model), the
+   party as a group the world can join or rival, and timing the Architect on a local model.
 
 ## Known problems
 

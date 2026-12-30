@@ -514,6 +514,21 @@ function routes(d) {
     return out;
   }));
 
+  // ---- magic in the world (GM): auras, and whether a spell cast somewhere misfires ----
+  r.get('/magic', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const place = req.query?.place ? await placeOf(d, worldOf(res), req.query.place) : '';
+    return sidecar(d, 'GET', `/w/${row.life_id}/magic${place ? `?place=${q(place)}` : ''}`);
+  }));
+  r.post('/misfire', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const place = (await placeOf(d, worldOf(res), req.body?.place)) || (await partyPlaceNow(d, worldOf(res))) || '';
+    if (!place) throw fail(409, 'Give a place, or match the party\'s town to a place first');
+    return sidecar(d, 'POST', `/w/${row.life_id}/misfire`, { place, who: String(req.body?.who ?? '').slice(0, 60) });
+  }));
+
   // ---- ready hooks (GM): relics sides want, lost and plundered items, claimants; and what locals say about a town ----
   r.get('/hooks', handler(async (req, res) => {
     needGM(res);
@@ -894,6 +909,10 @@ export default {
     { name: 'auto_life_clocks', description: "The living world's threats as progress clocks (4, 6 or 8 parts, named for what happens when they fill): plots striking and being found out, story arcs, monster risings uniting, causes about to form a group in a town, GM goals' deadlines. The GM sees all; players only the ones that aren't secret. Use it to say how close something is without numbers.",
       props: {},
       call: () => ({ method: 'GET', path: path('clocks') }) },
+    { name: 'auto_life_magic', description: "Magic in the living world (GM): places that hold old power (auras: arcane, fey, holy, infernal, level 1 to 7; the Magic feel slider sets how many and how strong). op view: every aura. op at { place }: the aura at or near a place and the chance a spell cast there misfires (as a d20 of N or less). op misfire { place, who }: a spell was cast there at the table; the sim's dice say whether it misfired and how, from the kit's own table. Use it when a caster works magic somewhere strange.", write: true, gmOnly: true,
+      props: { op: { type: 'string', enum: ['view', 'at', 'misfire'] }, place: { type: 'string' }, who: { type: 'string' } }, required: ['op'],
+      call: (a) => (a.op === 'misfire' ? { method: 'POST', path: path('misfire'), body: { place: a.place ?? '', who: a.who ?? '' } }
+        : { method: 'GET', path: path(a.op === 'at' && a.place ? `magic?place=${q(a.place)}` : 'magic') }) },
     { name: 'auto_life_hooks', description: "Ready adventure hooks from the living world (GM), each with its place, who is in it and the stakes: relic (a relic sides want and don't hold: a race, a theft or a siege the party can join on any side), lost (a notable item lying where its owner fell), plunder (an item a side took from a beaten owner, whose kin want it back), claimant (a living person whose blood gives a claim on a realm or town someone else holds). All of it is what the sim already holds, not invented. kind narrows to one kind.", gmOnly: true,
       props: { kind: { type: 'string', enum: ['relic', 'lost', 'plunder', 'claimant'] } },
       call: (a) => ({ method: 'GET', path: path(a.kind ? `hooks?kind=${q(a.kind)}` : 'hooks') }) },
