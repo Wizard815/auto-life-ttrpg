@@ -313,8 +313,8 @@ func _pull(id: String, place: String) -> void:
 		return   # nothing left to stand against
 	for gid: String in s.causes.groups:
 		var g: Dictionary = s.causes.groups[gid]
-		if g.state == "active" and g.cause == id and g.home == place:
-			# A group here already: new followers join it.
+		if g.state == "active" and g.cause == id and (g.home == place or w.map.within(place, 1.0).any(func(n): return n.id == g.home)):
+			# A group here (or a day away) already: new followers join it rather than start their own.
 			for a: Dictionary in _followers(c, place, heat):
 				if g.members.size() < 12:
 					g.members.append(a.id)
@@ -397,8 +397,13 @@ func _tend(gid: String) -> void:
 		_event("group_leader", g.home, "%s now leads %s" % [best, g.name], { "group": gid, "agent": best }, [])
 	var against := str(c.get("against", ""))
 	if against != "" and _beaten(against, str(g.cause)):
-		_end(gid, "won", "%s is beaten" % against)
-		return
+		# A person dead is won at once; a side must stay beaten a week (monster sides come back: a new lair, a band).
+		if not w.s.factions.has(against) or w.day() - int(g.get("beaten_since", w.day())) >= 7:
+			_end(gid, "won", "%s is beaten" % against)
+			return
+		g.beaten_since = int(g.get("beaten_since", w.day()))
+	else:
+		g.erase("beaten_since")
 	if g.members.size() + 1 < int(c.get("members_below", 2)):
 		_end(gid, "lost", "too few are left")
 

@@ -82,6 +82,12 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   hooks. Sidecar `magic`, `misfire`; tool `auto_life_magic`.
 - **Three clues** (the Alexandrian's Three Clue Rule): a plot with fewer than three leads left for the party to find is
   flagged on the Director page and in "since last session".
+- **Soak with the GM at the table** (`SEED=n DAYS=n` on `tests/test_soak.gd`): every 10 days a deed (a crime every
+  other time), a portent and a session mark, and the text scan reads fronts, pacts, magic, standing, rumour tables,
+  "Meanwhile..." and the prep sheet too. 20 seeds x 60 days and 4 seeds x 365 days clean. The year-long runs found
+  groups "winning" within two days against monster sides that died out and came back: a side must now stay beaten a
+  week before a group against it has won, and new followers a day from a group of their cause join it instead of
+  starting another.
 - **A model judge for the sliders** (`tools/judge.mjs`, `tools/chronicle.gd`; report item 18): the continent as is and
   with the sliders in `VALUES` are told as chronicles, and a model says which reads more like a world a GM could run
   a campaign in, asked twice with the order swapped (only an answer that holds both ways counts). First run, free

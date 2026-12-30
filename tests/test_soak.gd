@@ -13,7 +13,7 @@ extends SceneTree
 
 var failed := 0
 var passed := 0
-const DAYS := 60
+var DAYS := int(OS.get_environment("DAYS")) if OS.get_environment("DAYS") != "" else 60
 const BAD_TEXT := ["PLACEHOLDER", "%s", "%d", "{", "}", "<null>", "Nil", "<Object"]
 
 
@@ -49,8 +49,16 @@ func _bad_texts(sv: LifeService, id: String, who: String) -> Array:
 	var answers := {}
 	answers["events"] = sv.handle("GET", "/w/%s/events" % id, { "who": who, "limit": "2000" }, {})[1]
 	if who == "gm":
-		for r in ["places", "realms", "plots", "causes", "director", "dungeons", "hooks", "clocks", "since"]:
+		for r in ["places", "realms", "plots", "causes", "director", "dungeons", "hooks", "clocks", "since", "fronts", "pacts", "magic", "standing", "snapshots"]:
 			answers[r] = sv.handle("GET", "/w/%s/%s" % [id, r], { "who": "gm" }, {})[1]
+		# The GM's tools for a town: its rumour table, "Meanwhile..." and the prep sheet.
+		var w: LifeWorld = sv.worlds[id]
+		var towns: Array = w.s.settlements.keys()
+		for t in towns.slice(0, 5):
+			answers["rumours_" + t] = sv.handle("GET", "/w/%s/rumours" % id, { "place": t, "die": "8" }, {})[1]
+		if not towns.is_empty():
+			answers["meanwhile"] = sv.handle("GET", "/w/%s/meanwhile" % id, { "who": "main", "place": towns[0] }, {})[1]
+			answers["prep"] = sv.handle("GET", "/w/%s/prep" % id, { "place": towns[0] }, {})[1]
 	var all := []
 	_strings(answers, who, all)
 	var bad := []
@@ -66,8 +74,12 @@ func _init() -> void:
 	var root := OS.get_user_data_dir().path_join("test-soak-%d" % Time.get_ticks_usec())
 	var sv := LifeService.new(root.path_join("a"))
 	var t0 := Time.get_ticks_msec()
-	check(sv.handle("POST", "/w/soak/create", {}, { "world": "continent", "seed": 7 })[0] == 200, "the continent is made")
+	# SEED=n soaks another seed (the golden check below is for seed 7 only); for a sweep of seeds:
+	#   for s in $(seq 1 20); do SEED=$s godot --headless --path . -s tests/test_soak.gd; done
+	var seed := int(OS.get_environment("SEED")) if OS.get_environment("SEED") != "" else 7
+	check(sv.handle("POST", "/w/soak/create", {}, { "world": "continent", "seed": seed })[0] == 200, "the continent is made (seed %d)" % seed)
 	var w: LifeWorld = sv.worlds["soak"]
+	sv.handle("POST", "/w/soak/session", {}, { "note": "soak" })
 	var kinds := {}
 	var per_day := {}
 	var headlines := {}
@@ -81,6 +93,15 @@ func _init() -> void:
 	var places: Dictionary = w.map.places
 	for day in DAYS:
 		w.advance_days(1)
+		if day % 10 == 9:
+			# The GM at the table: a deed (a crime every other time), a portent, a session mark.
+			var sides: Array = w.s.factions.keys().filter(func(f): return w.faction_alive(f) and w.factions.kind(f) == "kingdom")
+			if not sides.is_empty():
+				sv.handle("POST", "/w/soak/standing/deed", {}, { "target": sides[day % sides.size()], "size": "major", "good": day % 20 != 9, "why": "soak", "crime": day % 20 == 9 })
+			var fr: Array = sv.handle("GET", "/w/soak/fronts", {}, {})[1].get("fronts", [])
+			if not fr.is_empty() and fr[0].kind != "war":
+				sv.handle("POST", "/w/soak/front", {}, { "id": fr[0].id })
+			sv.handle("POST", "/w/soak/session", {}, { "note": "soak %d" % day })
 		for a: Dictionary in w.s.agents.values():
 			if a.get("state", "") == "dead":
 				dead[a.id] = true
@@ -111,7 +132,7 @@ func _init() -> void:
 	for p in problems.slice(0, 10):
 		print("  ", p)
 	check(problems.is_empty(), "the world holds together for %d days (%d problems)" % [DAYS, problems.size()])
-	check(ms < 60000, "%d days of the continent in %.1f s (budget 60 s)" % [DAYS, ms / 1000.0])
+	check(ms < DAYS * 1000, "%d days of the continent in %.1f s (budget %d s)" % [DAYS, ms / 1000.0, DAYS])
 
 	# Text checks, for the GM and for a party.
 	for who in ["gm", "main"]:
@@ -159,6 +180,10 @@ func _init() -> void:
 	common.sort_custom(func(a, b): return kinds[a] > kinds[b])
 	print("  %d kinds of happening; most common: %s" % [kinds.size(), ", ".join(common.slice(0, 6).map(func(k): return "%s %d" % [k, kinds[k]]))])
 
+	if seed != 7:
+		print("test_soak: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed > 0 else 0)
+		return
 	# Same seed, same world; and the golden fingerprint.
 	var sv2 := LifeService.new(root.path_join("b"))
 	sv2.handle("POST", "/w/soak/create", {}, { "world": "continent", "seed": 7 })
