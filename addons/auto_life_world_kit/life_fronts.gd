@@ -5,6 +5,8 @@ extends RefCounted
 ##   impulse   what it wants        cast      who is in it          portents  what happens next, in order
 ##   doom      what happens if no one stops it                      stakes    a question only play can answer
 ## Read from the sim's own plots, risings, groups and wars (nothing invented), ranked by how close and how bad.
+## can_advance: false for a war (armies move it), a united rising (its host marches by the sim's dice) and a plot about
+## to strike.
 ## advance(id): the GM's one-click "a portent comes true": the threat moves a step on (a plot an eighth nearer, a
 ## rising a step angrier, a group makes its demand). Logged in the GM's hand (LifeDirector) when there is one.
 
@@ -24,7 +26,7 @@ static func fronts(w: LifeWorld, count := MAX) -> Array:
 		all.append({ "id": "plot:" + pid, "kind": "plot", "name": "%s's plot" % p.leader, "impulse": "to %s %s" % [g.kind, g.target],
 			"cast": [p.leader] + p.members.map(func(m): return str(m.id)), "portents": steps.slice(at), "doom": "%s %s" % [g.target, { "kill": "dies", "take": "changes hands", "rebel": "rises in revolt", "turn": "turns coat", "steal": "is robbed" }.get(g.kind, "falls")],
 			"stakes": "Will the party find %s before it strikes?" % ("who is behind it" if float(p.exposure) < 0.5 else "the last proof"),
-			"score": float(p.progress) * 1.2 + (0.3 if g.kind in ["kill", "take"] else 0.1), "secret": true })
+			"score": float(p.progress) * 1.2 + (0.3 if g.kind in ["kill", "take"] else 0.1), "secret": true, "can_advance": float(p.progress) < 0.99 })
 	for r in w.data.get("risings", []):
 		if not r is Dictionary:
 			continue
@@ -36,7 +38,7 @@ static func fronts(w: LifeWorld, count := MAX) -> Array:
 		var steps := ["more %s bands wake in the wild" % f, "the bands gather at a rally", "a warlord rises among the %s" % f, "a host marches on the nearest town"]
 		all.append({ "id": "rising:" + r.id, "kind": "rising", "name": "the %s rising" % f, "impulse": "to unite and burn the towns", "cast": [str(st.get("warlord", ""))].filter(func(a): return a != ""),
 			"portents": steps.slice(2 if st.get("united", false) else clampi(int(x * 2.0), 0, 2)), "doom": "towns sacked and ruined", "stakes": "Who stands against the %s when the host comes?" % f,
-			"score": (1.0 if st.get("united", false) else x) + 0.2, "secret": false })
+			"score": (1.0 if st.get("united", false) else x) + 0.2, "secret": false, "can_advance": not st.get("united", false) })
 	for gid: String in w.s.get("causes", {}).get("groups", {}):
 		var g: Dictionary = w.s.causes.groups[gid]
 		if g.state != "active":
@@ -50,7 +52,7 @@ static func fronts(w: LifeWorld, count := MAX) -> Array:
 			steps = ["%s hunts %s" % [g.name, c.get("against", "")], "%s strikes at %s" % [g.name, c.get("against", "")]]
 		all.append({ "id": "group:" + gid, "kind": "group", "name": g.name, "impulse": "to %s against %s" % [want, c.get("against", "")], "cast": [g.leader] + g.members,
 			"portents": steps.slice(1 if g.has("ultimatum") else 0), "doom": ("%s becomes a realm of its own" % g.home) if want != "revenge" else ("%s dies" % c.get("against", "")),
-			"stakes": "Does the party side with %s, or with %s?" % [g.name, c.get("against", "")], "score": (0.9 if g.has("ultimatum") else 0.4) + 0.05 * g.members.size(), "secret": false })
+			"stakes": "Does the party side with %s, or with %s?" % [g.name, c.get("against", "")], "score": (0.9 if g.has("ultimatum") else 0.4) + 0.05 * g.members.size(), "secret": false, "can_advance": true })
 	for pair: Array in w.s.get("wars", []):
 		var a := str(pair[0])
 		var b := str(pair[1])
@@ -61,7 +63,7 @@ static func fronts(w: LifeWorld, count := MAX) -> Array:
 		all.append({ "id": "war:%s:%s" % [a, b], "kind": "war", "name": "the war of %s and %s" % [a, b], "impulse": "%s wants %s's towns" % [big, small],
 			"cast": [w.agents.lord_of(a), w.agents.lord_of(b)].filter(func(x): return x != ""), "portents": ["%s's army marches" % big, "a town of %s is besieged" % small, "%s sues for peace or breaks" % small],
 			"doom": "%s holds no more towns" % small, "stakes": "Can %s hold out, and what will it give for help?" % small,
-			"score": 0.5 + 0.1 * float(w.factions.settlements_of(small).size() <= 2), "secret": false })
+			"score": 0.5 + 0.1 * float(w.factions.settlements_of(small).size() <= 2), "secret": false, "can_advance": false })
 	all.sort_custom(func(x, y): return float(x.score) > float(y.score))
 	return all.slice(0, count)
 
@@ -81,6 +83,8 @@ static func advance(w: LifeWorld, id: String) -> Dictionary:
 			var st := w.risings.state(parts[1])
 			if st.is_empty():
 				return { "ok": false, "note": "no rising '%s'" % parts[1] }
+			if st.get("united", false):
+				return { "ok": false, "note": "that rising is already united under its warlord: its host moves by the sim's own dice now" }
 			var r: Dictionary = {}
 			for x in w.data.get("risings", []):
 				if x is Dictionary and str(x.get("id", "")) == parts[1]:

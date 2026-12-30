@@ -167,7 +167,7 @@ Rules:
 - Fewer good moves beat many. An empty list is fine when the world is already moving well.
 - Never invent events in the summary: only what the brief says happened.
 - Build on what the world already runs: its plots (a plot near striking, one being found out), its groups (what they want, against whom), its clocks near filling, how the sides feel about the party. Don't start a second plot or group for the same thing.
-- When a front (one of the world's top threats) should press on the party's story, move it a step with a "front" move instead of making a new threat. Never for wars.
+- When a front (one of the world's top threats) should press on the party's story, move it a step with a "front" move instead of making a new threat. Only fronts with can_press true.
 - Every move says "because": the ids from the brief it answers (news "e123", "plot:...", "group:...", a clock id). A move that answers nothing in the brief is dropped.
 
 Answer with JSON only:
@@ -217,7 +217,7 @@ export function makeArchitect(h) {
   async function look(d, worldId, row, sinceDay) {
     const s = settings(d, worldId);
     const brief = await sidecar(d, 'GET', `/w/${row.life_id}/brief?since_day=${sinceDay}&count=15`);
-    try { brief.fronts = (await sidecar(d, 'GET', `/w/${row.life_id}/fronts`)).fronts.map((f) => ({ id: f.id, name: f.name, impulse: f.impulse, next: f.portents[0] ?? '', doom: f.doom })); } catch { brief.fronts = []; }
+    try { brief.fronts = (await sidecar(d, 'GET', `/w/${row.life_id}/fronts`)).fronts.map((f) => ({ id: f.id, name: f.name, impulse: f.impulse, next: f.portents[0] ?? '', doom: f.doom, can_press: f.can_advance !== false })); } catch { brief.fronts = []; }
     let lists = {};
     try {
       const v = await sidecar(d, 'GET', `/w/${row.life_id}/director`);
@@ -249,7 +249,8 @@ export function makeArchitect(h) {
     const found = lists.people ? fixIds(cleanMoves(ans?.moves, Math.max(0, s.max_moves), knownIds(brief)), lists.ids) : [];
     // Never queue the same move twice: once waiting for the GM is enough.
     const queued = all(d, "SELECT op, body FROM auto_life_moves WHERE world_id = ? AND state = 'waiting'", worldId);
-    const moves = found.filter((m, i) => !queued.some((q) => sameMove(q, m)) && !found.slice(0, i).some((o) => sameMove(o, m)));
+    const stuck = new Set((brief.fronts ?? []).filter((f) => !f.can_press).map((f) => f.id));
+    const moves = found.filter((m, i) => !(m.op === 'front' && stuck.has(m.body.id)) && !queued.some((q) => sameMove(q, m)) && !found.slice(0, i).some((o) => sameMove(o, m)));
     moves.ungrounded = found.ungrounded;
     const repeats = found.length - moves.length;
     let done = 0; let waitingNow = 0; let failed = 0;

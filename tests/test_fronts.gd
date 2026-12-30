@@ -40,5 +40,6 @@ func _init() -> void:
 	var war := cf.filter(func(f): return f.kind == "war")
 	if not war.is_empty():
 		check(sv.handle("POST", "/w/c1/front", {}, { "id": war[0].id })[0] == 400, "a war can't be moved on by hand")
+	check(cf.all(func(f): return f.has("can_advance") and (f.kind != "war" or not f.can_advance)), "each front says if it can be pressed; a war never")
 	print("test_fronts: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)

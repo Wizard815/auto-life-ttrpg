@@ -194,7 +194,7 @@ async function fronts() {
   el('fronts').innerHTML = v.fronts.map((f) => `<div style="margin:0 0 10px"><strong>${esc(f.name)}</strong>${f.secret ? ' <span class="tag">secret</span>' : ''} <span class="small muted">${esc(f.impulse)}</span>
     <div class="small">${f.cast.length ? `Cast: ${esc(f.cast.join(', '))} · ` : ''}Doom: ${esc(f.doom)}</div>
     <ol class="small">${f.portents.map((p) => `<li>${esc(p)}</li>`).join('')}</ol>
-    <div class="small"><em>${esc(f.stakes)}</em> ${f.kind === 'war' ? '' : `<button data-front="${esc(f.id)}">A portent comes true</button>`}</div></div>`).join('');
+    <div class="small"><em>${esc(f.stakes)}</em> ${f.can_advance === false ? '' : `<button data-front="${esc(f.id)}">A portent comes true</button>`}</div></div>`).join('');
   el('fronts').querySelectorAll('[data-front]').forEach((b) => { b.onclick = async () => { await call('POST', 'front', { id: b.dataset.front }).catch(err); fronts(); clocks(); }; });
   fit();
 }
