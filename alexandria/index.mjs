@@ -614,14 +614,14 @@ function routes(d) {
   const lockTarget = async (row, b) => {
     const raw = String(b.who ?? b.place ?? b.id ?? '').trim();
     if (!raw) return {};
-    const v = await sidecar(d, 'GET', `/w/${row.life_id}/director`).catch(() => ({}));
+    const v = await sidecar(d, 'GET', `/w/${row.life_id}/director?all=1`).catch(() => ({}));
     const low = raw.toLowerCase();
     const find = (xs) => (xs ?? []).find((x) => x.id === raw) ?? (xs ?? []).find((x) => String(x.name ?? '').toLowerCase() === low);
     const p = b.place === undefined ? find(v.people) : null;
     if (p) return { who: p.id };
     const t = find(v.towns);
     if (t) return { place: t.id };
-    return b.place !== undefined ? { place: raw } : { who: raw };
+    return b.place !== undefined ? { place: raw, unknown: true } : { who: raw, unknown: true };
   };
   r.get('/locks', handler(async (_req, res) => {
     needGM(res);
@@ -632,7 +632,10 @@ function routes(d) {
     needGM(res);
     const row = needLink(d, res);
     const b = req.body ?? {};
-    const out = await sidecar(d, 'POST', `/w/${row.life_id}/lock`, { ...(await lockTarget(row, b)), mode: b.mode ?? 'law', ...(Array.isArray(b.against) ? { against: b.against } : {}), text: String(b.text ?? '').slice(0, 200) || 'the Game Master locked this' });
+    const t = await lockTarget(row, b);
+    if (t.unknown && !/^[a-z0-9_]+$/.test(t.who ?? t.place ?? '')) throw fail(400, `No one and no town called "${t.who ?? t.place}" is in the living world now: nothing was locked. Check the name (auto_life_director lists the living).`);
+    delete t.unknown;
+    const out = await sidecar(d, 'POST', `/w/${row.life_id}/lock`, { ...t, mode: b.mode ?? 'law', ...(Array.isArray(b.against) ? { against: b.against } : {}), text: String(b.text ?? '').slice(0, 200) || 'the Game Master locked this' });
     return out;
   }));
   r.post('/unlock', handler(async (req, res) => {
@@ -954,8 +957,12 @@ export default {
     assistant: {
       // Always: the world's people live in the sim, so every talk with an NPC may need it (minds, sway).
       always: true,
-      words: ['living world', 'auto-life', 'news', 'rumour', 'rumor', 'persuade', 'persuasion', 'intimidate', 'deceive', 'bribe', 'npc'],
-      gm: 'Auto-Life is on: the world lives on as the clock moves. Use auto_life_news, auto_life_digest and auto_life_arcs for what the simulation did; never invent world events it did not report. Before you voice a living-world NPC, read auto_life_mind and play them as they really feel. When the party persuades, threatens, lies to, inspires, bribes or gifts an NPC and a check was rolled, record it with auto_life_sway (the total and the DC); the world remembers. auto_life_architect shows what the Architect saw and wants to do.',
+      words: ['living world', 'auto-life', 'news', 'rumour', 'rumor', 'persuade', 'persuasion', 'intimidate', 'deceive', 'bribe', 'npc',
+        'prep', 'next session', 'threat', 'front', 'doom', 'wanted', 'bounty', 'protect', 'alive', "can't die", 'plot armo', 'lock'],
+      // Offered whenever one of those words comes up (the toolbox is big; these are the GM's everyday living-world tools).
+      // Alexandria takes at most 24 words and 12 tools here (features/mods/format.ts), or the whole rule is refused.
+      tools: ['auto_life_prep', 'auto_life_fronts', 'auto_life_lock', 'auto_life_dooms', 'auto_life_standing'],
+      gm: 'Auto-Life is on: the world lives on as the clock moves. To keep an NPC alive (or a town standing) for the story, lock them with auto_life_lock, not a house rule; to prep a session, read auto_life_prep. Use auto_life_news, auto_life_digest and auto_life_arcs for what the simulation did; never invent world events it did not report. Before you voice a living-world NPC, read auto_life_mind and play them as they really feel. When the party persuades, threatens, lies to, inspires, bribes or gifts an NPC and a check was rolled, record it with auto_life_sway (the total and the DC); the world remembers. auto_life_architect shows what the Architect saw and wants to do.',
       player: 'At this table the world lives on between sessions. auto_life_news says what you have heard; it can be wrong, as rumours are.',
     },
   }],
@@ -1063,7 +1070,7 @@ export default {
       props: { op: { type: 'string', enum: ['view', 'hold', 'go', 'stop'] }, on: { type: 'boolean' }, id: { type: 'string' } }, required: ['op'],
       call: (a) => (a.op === 'view' ? { method: 'GET', path: path('dooms') } : a.op === 'hold' ? { method: 'POST', path: path('dooms'), body: { hold: a.on === true } }
         : { method: 'POST', path: path('doom'), body: { id: a.id ?? '', go: a.op === 'go' } }) },
-    { name: 'auto_life_lock', description: "Locks (GM): keep a person or a town safe from the living world until the GM lifts it. A locked person can't die or be killed by the world (or the Architect); a locked town can't be ruined (it can still change hands). Mode law (default): no one, players included; players_only: only the players' own hands can; fate_bound: holds in 99 of 100 worlds. op list: every protection, the world's own and the GM's. op lock { who | place, mode, text }: who and place take a name or an id. op unlock { who | place }. The GM's own Director can still force a death past a lock.", write: true, gmOnly: true,
+    { name: 'auto_life_lock', description: "Locks (GM): keep a person or a town safe from the living world until the GM lifts it: plot armour for an NPC the story needs alive (to face the party at the finale, to survive until a scene), so they can't die or be killed off-screen. A locked person can't die or be killed by the world (or the Architect); a locked town can't be ruined (it can still change hands). Mode law (default): no one, players included; players_only: only the players' own hands can; fate_bound: holds in 99 of 100 worlds. op list: every protection, the world's own and the GM's. op lock { who | place, mode, text }: who and place take a name or an id. op unlock { who | place }. The GM's own Director can still force a death past a lock.", write: true, gmOnly: true,
       props: { op: { type: 'string', enum: ['list', 'lock', 'unlock'] }, who: { type: 'string', description: 'a person (name or id)' }, place: { type: 'string', description: 'a town (name or id)' }, mode: { type: 'string', enum: ['law', 'players_only', 'fate_bound'] }, text: { type: 'string', description: 'why, for the GM' } }, required: ['op'],
       call: (a) => (a.op === 'list' ? { method: 'GET', path: path('locks') }
         : { method: 'POST', path: path(a.op === 'unlock' ? 'unlock' : 'lock'), body: { ...(a.who ? { who: a.who } : { place: a.place ?? '' }), mode: a.mode, text: a.text } }) },

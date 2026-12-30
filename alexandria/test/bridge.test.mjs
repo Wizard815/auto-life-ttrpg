@@ -81,6 +81,16 @@ before(async () => {
 });
 after(() => server?.kill());
 
+test("the house rule fits Alexandria's limits (24 words, 12 tools that exist), or Alexandria refuses it", () => {
+  const a = mod.houseRules[0].assistant;
+  assert.ok(a.words.length <= 24, `${a.words.length} words`);
+  assert.ok(a.words.every((w) => w.trim().length >= 3 && w.length <= 40), 'each word 3 to 40 letters');
+  assert.ok(a.tools.length <= 12 && a.tools.every((t) => /^[a-z][a-z0-9_]{1,60}$/.test(t)));
+  const names = new Set(mod.mcpTools.map((t) => t.name));
+  assert.deepEqual(a.tools.filter((t) => !names.has(t)), [], 'every tool it offers is one of the mod\'s');
+  assert.ok(a.gm.length <= 1200 && a.player.length <= 1200);
+});
+
 test('the house rule gates everything; the GM links a world', async () => {
   const d = deps();
   const r = mod.worldRoutes(d);
@@ -663,7 +673,9 @@ test('locks: the GM locks a person and a town by name, and lifts one', async () 
   const b = await r.call('POST', '/lock', { world: 'wlk', body: { place: 'Millbrook', mode: 'players_only' } });
   assert.equal(b.statusCode, 200, JSON.stringify(b.body));
   assert.equal(b.body.locks.filter((l) => l.gm).length, 2);
-  assert.equal((await r.call('POST', '/lock', { world: 'wlk', body: { who: 'Nobody Atall' } })).statusCode, 400);
+  const no = await r.call('POST', '/lock', { world: 'wlk', body: { who: 'Nobody Atall' } });
+  assert.equal(no.statusCode, 400);
+  assert.match(no.body.error, /nothing was locked/, 'a name no one has says plainly that nothing happened');
   const u = await r.call('POST', '/unlock', { world: 'wlk', body: { who: 'Reeve' } });
   assert.equal(u.statusCode, 200, JSON.stringify(u.body));
   assert.deepEqual((await r.call('GET', '/locks', { world: 'wlk' })).body.locks.filter((l) => l.gm).map((l) => l.name), ['Millbrook']);

@@ -102,6 +102,13 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   way: a Director death with `force: true` on a protected person said it worked but the engine's own check stopped it;
   a forced death now goes past the rules, and a death that still doesn't happen says so. A world saved before world
   rules were on no longer breaks when they are. Golden fingerprint refreshed (the state now holds the canon section).
+- **Minerva finds the living-world tools from plain words.** Asked "make sure X can't die before the finale" with the
+  free model, Minerva wrote a house rule instead of a lock: Alexandria offers about 16 of its 300 tools per message and
+  the lock wasn't among them. The house rule now names the words (prep, threat, doom, wanted, protect, alive, "can't
+  die", plot armour, lock...) that bring in auto_life_prep, fronts, lock, dooms and standing, and tells Minerva to lock
+  rather than write a rule. The next ask made a lock card, and approving it locked the person. A name no one in the
+  living world has is refused with "nothing was locked". A bridge test keeps the rule inside Alexandria's limits
+  (24 words, 12 tools), past which Alexandria refuses the whole house rule.
 - **A few cards at a time.** At most 5 Architect cards wait for the GM; past that the model is told to make only small
   moves, and a big move that would wait is left out (the GM's note says how many).
 - **Old Architect cards expire.** A card waiting for the GM expires when its front can no longer be pressed, when it is
