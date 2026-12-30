@@ -1087,7 +1087,7 @@ func _names(w: LifeWorld) -> Dictionary:
 
 
 ## Things that read as proper names even with no "name" given (a goods id like "iron" stays a plain word).
-const NAMED_KINDS := ["places", "settlements", "factions", "agents", "sites", "lairs", "dungeons", "people", "houses", "realms"]
+const NAMED_KINDS := ["places", "settlements", "factions", "agents", "sites", "lairs", "dungeons", "people", "houses", "realms", "draws"]
 
 static func _add_name(out: Dictionary, id: String, name, proper: bool) -> void:
 	if id == "" or id.begins_with("@"):
