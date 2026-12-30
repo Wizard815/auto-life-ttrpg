@@ -45,6 +45,8 @@
 // Plugins (codemod.json "plugins", switched per world by the GM on the Mods page, Alexandria's codemod_plugins table):
 //   news      players hear the living world's news and "since you were here" (off: the GM still sees everything)
 //   arrivals  when the party arrives in a matched town, the GM gets what happened there since their last visit
+//   srd5e     5e table tools (alexandria/table5e.mjs, routes 5e/...): stat blocks, encounter tables, travel, prices,
+//             downtime, standing, dungeons by CR, the session recap
 //   market    shop prices in matched towns follow the sim's market there (Alexandria's townPrices hook)
 //   jobs      the town's job board (contracts the sim posts) for the GM and players, and the auto_life_jobs tool
 //   arcs      the GM's levers on arcs: arcs, push, complete, learn
@@ -54,6 +56,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ARCHITECT_SCHEMA, makeArchitect } from './architect.mjs';
+import { TABLE5E_SCHEMA, table5eRoutes, table5eTools } from './table5e.mjs';
 
 const ID = 'auto-life';
 const MINUTES_PER_DAY = 1440;
@@ -89,7 +92,7 @@ const SCHEMA = `
     state TEXT NOT NULL,
     at TEXT NOT NULL,
     PRIMARY KEY (world_id, event_id)
-  );` + ARCHITECT_SCHEMA;
+  );` + ARCHITECT_SCHEMA + TABLE5E_SCHEMA;
 
 const one = (d, sql, ...p) => d.db.prepare(sql).get(...p);
 const run = (d, sql, ...p) => d.db.prepare(sql).run(...p);
@@ -723,6 +726,9 @@ function routes(d) {
     if (!place) throw fail(400, 'place is needed');
     return (await marketAt(d, worldOf(res), place)) ?? { place, index: null };
   }));
+
+  // ---- 5e table tools (plugin srd5e): stat blocks, encounters, travel, shops, downtime, standing, dungeons, recap ----
+  table5eRoutes(d, r, { one, run, all, handler, fail, needGM, needLink, needPlugin, sidecar, q, placeOf, partyPlaceNow, marketAt, personId, worldOf });
   return r;
 }
 
@@ -840,5 +846,6 @@ export default {
       props: { arc: { type: 'string' }, beat: { type: 'string' }, deed: { type: 'number' }, relevance: { type: 'string', enum: ['beat', 'main', 'side'] }, by: { type: 'string', description: 'Who did it (a party or character id)' }, why: { type: 'string' }, against: { type: 'boolean', description: 'true (default): against the beat; false: making it surer' } },
       required: ['arc', 'beat'],
       call: (a) => ({ method: 'POST', path: path('push'), body: a }) },
+    ...table5eTools(path, q),
   ],
 };

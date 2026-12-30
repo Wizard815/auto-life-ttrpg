@@ -2,6 +2,22 @@
 
 Versions are this repo's tags (`v0.6.0`); Alexandria's Admin → Code mods checks them for updates.
 
+## 0.8.0 (unreleased, work in progress)
+
+The living world at a 5e table (plugin `srd5e`, GM page **5e table**, ten `auto_life_5e_*` tools for Minerva). Kit
+side only: no game system in the engine or the sidecar's sim.
+
+- **Sidecar table view** (`server/life_table_view.gd`, `/w/<id>/table/...`): threats (lairs, bands on the move,
+  risings) by region or around a place, a route leg by leg with who is on it, a dungeon's floors with the kinds and
+  heads on each, people with power and class, each side's feeling about a party, and `take` (the party's purchases come
+  out of a market's stock). `market` also gives each good against the same good in every market (`goods_relative`).
+- **5e rules** (`alexandria/srd5e.mjs`): stat blocks for named people by power, class and role; monster sides by plain
+  name or the GM's link (never guessed otherwise); d100 encounter tables from who is out there, with XP and difficulty
+  for the party (SRD 5.2.1 budget); travel pace and forced march; SRD gear at a town's prices; downtime; standing on
+  -3..+3; dungeons stocked by CR band; the session recap with XP.
+- **SRD data** (`alexandria/data/`, CC BY 4.0, credited): the numbers, and a name/CR/price index of the SRD 5.1's 334
+  monsters and 237 priced items, built from Alexandria's own SRD module by `tools/make_srd_index.mjs`. No rules text.
+
 ## 0.7.0 (unreleased, work in progress)
 
 On main to build on; not ready for a live table yet.

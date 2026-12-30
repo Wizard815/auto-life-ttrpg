@@ -4,6 +4,7 @@
 addons/auto_life_world/
 worlds/continent/
 tests/data/fantasy_vale.json
+tests/data/eco_vale.json
 # The owner's notes, campaign lore and lore exports stay out (lore, DM-only facts, local paths).
 CLAUDE.md
 plans.md

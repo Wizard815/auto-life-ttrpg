@@ -131,6 +131,16 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 		if method == "POST" and pout[0] == 200:
 			_save(parts[1], pw)
 		return pout
+	if parts.size() == 4 and parts[0] == "w" and parts[2] == "table":
+		if not _ok_id(parts[1]):
+			return [400, { "error": "a world id is letters, digits, - and _" }]
+		var tw := _world(parts[1])
+		if tw == null:
+			return [404, { "error": "no world '%s' yet: create it first" % parts[1] }]
+		var tout := _table(tw, method, parts[3], query, body)
+		if method == "POST" and tout[0] == 200:
+			_save(parts[1], tw)
+		return tout
 	if parts.size() != 3 or parts[0] != "w":
 		return [404, { "error": "no such request" }]
 	var id := parts[1]
@@ -247,6 +257,7 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			# the world right now, so a sim that runs dear everywhere doesn't make every shop dear; only where it is
 			# dearer or cheaper than elsewhere. Both are geometric means, so one scarce good can't pull the whole level.
 			var goods := {}
+			var goods_relative := {}   # each good here against the same good in every market now (1 = as dear as elsewhere)
 			var logs := 0.0
 			var rel_logs := 0.0
 			var n := 0
@@ -263,11 +274,12 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 						all += log(v)
 						m += 1
 				goods[g] = snappedf(here / base, 0.001)
+				goods_relative[g] = snappedf(exp(log(here) - (all / m if m > 0 else log(here))), 0.001)
 				logs += log(here / base)
 				rel_logs += log(here) - (all / m if m > 0 else log(here))
 				n += 1
 			return [200, { "place": place, "index": snappedf(exp(logs / n), 0.001) if n > 0 else 1.0,
-				"relative": snappedf(exp(rel_logs / n), 0.001) if n > 0 else 1.0, "goods": goods }]
+				"relative": snappedf(exp(rel_logs / n), 0.001) if n > 0 else 1.0, "goods": goods, "goods_relative": goods_relative }]
 		["GET", "jobs"]:
 			var place := str(query.get("place", ""))
 			if not w.s.settlements.has(place):
@@ -756,3 +768,33 @@ func _kit_version() -> String:
 
 func _engine() -> String:
 	return str(LifeWorld.load_json("res://engine.json").get("commit", "")).substr(0, 7)
+
+
+## The table's view for a rules layer (LifeTableView): GM requests, the sim's own numbers.
+func _table(w: LifeWorld, method: String, op: String, query: Dictionary, body: Dictionary) -> Array:
+	var nm := _names(w)
+	var name_of := func(x): return _name_of(nm, str(x))
+	match [method, op]:
+		["GET", "threats"]:
+			var place := str(query.get("place", ""))
+			if place != "" and not _has_place(w, place):
+				return [400, { "error": "no place '%s'" % place }]
+			return [200, LifeTableView.threats(w, str(query.get("region", "")), place, name_of)]
+		["GET", "route"]:
+			var from := str(query.get("from", ""))
+			var to := str(query.get("to", ""))
+			if not _has_place(w, from) or not _has_place(w, to):
+				return [400, { "error": "from and to must be places" }]
+			var r := LifeTableView.route(w, from, to, name_of)
+			return [404, { "error": "no way from '%s' to '%s'" % [from, to] }] if r.is_empty() else [200, r]
+		["GET", "dungeon"]:
+			var d := LifeTableView.dungeon(w, str(query.get("id", "")), name_of)
+			return [404, { "error": "no dungeon '%s'" % query.get("id", "") }] if d.is_empty() else [200, d]
+		["GET", "people"]:
+			return [200, { "people": LifeTableView.people(w, str(query.get("place", "")), str(query.get("side", "")), name_of) }]
+		["GET", "standing"]:
+			return [200, { "about": str(query.get("about", "party:main")), "sides": LifeTableView.standing(w, str(query.get("about", "party:main")), name_of) }]
+		["POST", "take"]:
+			var t := LifeTableView.take(w, str(body.get("place", "")), str(body.get("good", "")), float(body.get("qty", 0)))
+			return [400, { "error": "a market place and one of its goods are needed" }] if t.is_empty() else [200, t]
+	return [404, { "error": "no such request" }]
