@@ -479,7 +479,8 @@ function routes(d) {
     const party = d.env.ALX_AUTO_LIFE_PARTY || 'main';
     const out = await sidecar(d, 'GET', `/w/${row.life_id}/standing?party=${q(party)}`);
     // Players see how each side feels about them, not the GM's reasons.
-    if (!isGM(res)) return { party, sides: out.sides.map((x) => ({ side_name: x.side_name, band: x.band })) };
+    // Players see how sides feel, and a Wanted level only once notices are up (level 1 and over: they're public).
+    if (!isGM(res)) return { party, sides: out.sides.map((x) => ({ side_name: x.side_name, band: x.band, ...(x.wanted > 0 ? { wanted: x.label } : {}) })) };
     return out;
   }));
   r.post('/standing/deeds', handler(async (req, res) => {
@@ -489,7 +490,10 @@ function routes(d) {
     const list = Array.isArray(req.body?.deeds) ? req.body.deeds : [req.body ?? {}];
     if (!list.length || list.length > 30) throw fail(400, 'Give 1 to 30 deeds');
     const deeds = [];
-    for (const x of list) deeds.push({ target: await sideOrPerson(row, x.target ?? x.side), size: x.size ?? 'minor', good: x.good !== false, why: String(x.why ?? '').slice(0, 200) });
+    for (const x of list) {
+      const where = x.crime && x.where ? (await placeOf(d, worldOf(res), x.where)) || '' : '';
+      deeds.push({ target: await sideOrPerson(row, x.target ?? x.side), size: x.size ?? 'minor', good: x.good !== false, why: String(x.why ?? '').slice(0, 200), crime: x.crime === true, ...(where ? { where } : {}) });
+    }
     const out = await sidecar(d, 'POST', `/w/${row.life_id}/standing/deeds`, { party: d.env.ALX_AUTO_LIFE_PARTY || 'main', deeds });
     gmNote(d, worldOf(res), `Auto-Life standing: ${out.moved.map((m) => Object.entries(m.moved).map(([k, v]) => `${k} ${v > 0 ? '+' : ''}${v}`).join(', ')).filter(Boolean).join('; ') || 'no change'}`);
     return out;
@@ -943,7 +947,7 @@ export default {
     { name: 'auto_life_realms', description: "The living world at a glance (GM): every side with its lord, towns, lairs, people, wars, laws and relics; the chronicle of big events (wars, towns taken, lords dying); the stories people tell (the rise of a nobody, a turncoat, a fallen hero); and any monster risings. Read this before planning a session or answering 'what is going on in the world'.", gmOnly: true,
       props: { limit: { type: 'integer', description: 'How many chronicle lines (default 30)' } },
       call: (a) => ({ method: 'GET', path: path(`realms?limit=${q(a.limit ?? 30)}`) }) },
-    { name: 'auto_life_standing', description: "The party's standing with each side of the living world, from -50 to 50 in bands (hunted, hated, disliked, ignored, liked, admired, revered), with the reason for every change. op view. op record { deeds: [ { target (a side, person or town), size minor|major|huge, good (true: for them), why } ] }: what the party did at the table, after a session or as it happens; small deeds only go so far, enemies at war with a side feel the opposite by half. Sides that hate the party send hunters, sides that admire it send offers (news for the GM). Record only what really happened at the table.", write: true, gmOnly: true,
+    { name: 'auto_life_standing', description: "The party's standing with each side of the living world, from -50 to 50 in bands (hunted, hated, disliked, ignored, liked, admired, revered), with the reason for every change. op view. op record { deeds: [ { target (a side, person or town), size minor|major|huge, good (true: for them), why, crime (true when it broke a side's law: heat, and each 9 heat is a Wanted level 1-4: notices, bounty, squads, taken on sight), where (the town it happened in: whose law) } ] }: what the party did at the table, after a session or as it happens; small deeds only go so far, enemies at war with a side feel the opposite by half. Sides that hate the party send hunters, sides that admire it send offers (news for the GM). Record only what really happened at the table.", write: true, gmOnly: true,
       props: { op: { type: 'string', enum: ['view', 'record'] }, deeds: { type: 'array', items: { type: 'object' } } }, required: ['op'],
       call: (a) => (a.op === 'record' ? { method: 'POST', path: path('standing/deeds'), body: { deeds: a.deeds ?? [] } } : { method: 'GET', path: path('standing') }) },
     { name: 'auto_life_since', description: "Since last session (GM): what to read before the next session. coming: bangs that will come looking for the party (clocks at 3/4 or more, story beats due within two weeks, plots near striking); news: the few things that mattered most since the last session mark, the same kind at the same place merged, with a count; places: per town, changes of hands and big events; moved: clocks that moved since the mark. op view (default) or mark { note } to mark a session (start or end) so the next view starts there. since_day looks from a day instead of the mark.", write: true, gmOnly: true,

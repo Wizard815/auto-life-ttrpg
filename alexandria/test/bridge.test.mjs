@@ -541,6 +541,11 @@ test('the party standing: the GM records deeds by names; players see bands only'
   const pl = (await r.call('GET', '/standing', { world: 'ws', role: 'player' })).body;
   assert.ok(pl.sides.length && pl.sides.every((x) => !('log' in x) && !('points' in x)), JSON.stringify(pl));
   assert.equal((await r.call('POST', '/standing/deeds', { world: 'ws', body: { deeds: [{ target: 'Nobody At All' }] } })).statusCode >= 400, true);
+  // Crimes: three big ones against the crown is Wanted, and players see it once notices are up.
+  const cr = await r.call('POST', '/standing/deeds', { world: 'ws', body: { deeds: [1, 2, 3].map((i) => ({ target: 'Crown', size: 'huge', good: false, why: `crime ${i}`, crime: true })) } });
+  assert.equal(cr.body.moved[2].heat.wanted, 1, JSON.stringify(cr.body.moved.map((m) => m.heat)));
+  const seen = (await r.call('GET', '/standing', { world: 'ws', role: 'player' })).body.sides.find((x) => x.side_name === 'Crown');
+  assert.equal(seen.wanted, 'on notice');
 });
 
 test('groups taking land: the causes view shows a group\'s strength against its town', async () => {

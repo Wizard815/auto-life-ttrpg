@@ -70,5 +70,21 @@ func _init() -> void:
 	check(w.reputation_of("main", "crown") == float(m.points("main", "crown")), "the engine's reputation follows")
 	var pl: Array = sv.handle("GET", "/w/s1/events", { "who": "main", "limit": "500" }, {})[1].events
 	check(not pl.any(func(e): return e.kind in ["standing", "party_hunted", "party_offer"]), "players don't hear the GM's standing news")
+	# Heat and Wanted: crimes against the crown's law, in a town it holds now.
+	var ct: Array = w.factions.settlements_of("crown")
+	var ctown := str(ct[0]) if not ct.is_empty() else ""
+	var hr := sv.handle("POST", "/w/s1/standing/deeds", {}, { "party": "main", "deeds": [
+		{ "target": "crown", "size": "huge", "good": false, "why": "robbed the tax cart", "crime": true, "where": ctown },
+		{ "target": "crown", "size": "huge", "good": false, "why": "broke a man out of the gaol", "crime": true },
+		{ "target": "crown", "size": "minor", "good": false, "why": "struck a guard", "crime": true }] })
+	check(hr[0] == 200 and int(hr[1].moved[2].heat.wanted) == 1 and int(hr[1].moved[2].heat.heat) == 0, "9 heat is one Wanted level: %s" % [hr[1].moved.map(func(x): return x.heat)])
+	check(w.s.events.any(func(e): return e.kind == "party_wanted" and e.vis == ["gm"]), "the GM hears the party is wanted")
+	var cv: Dictionary = sv.handle("GET", "/w/s1/standing", {}, {})[1].sides.filter(func(x): return x.side == "crown")[0]
+	check(int(cv.wanted) == 1 and cv.label == "on notice", "the view shows it: %s" % [cv])
+	sv.handle("POST", "/w/s1/advance", {}, { "days": 15 })
+	check(w.s.events.any(func(e): return e.kind == "wanted_notice" and e.vis == ["all"]), "notices go up at the crown's gates, where anyone sees them")
+	sv.handle("POST", "/w/s1/advance", {}, { "days": 50 })
+	check(m.heat_of("main", "crown").wanted == 0, "60 quiet days and the hunt cools")
+	check(sv.handle("POST", "/w/s1/standing/deed", {}, { "target": "crown", "size": "minor", "good": true, "why": "paid a fine" })[1].moved[0].heat.is_empty(), "a deed that is no crime makes no heat")
 	print("test_standing: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)

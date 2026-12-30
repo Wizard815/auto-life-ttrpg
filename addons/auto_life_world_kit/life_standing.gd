@@ -18,13 +18,22 @@ extends LifeModule
 ##   answers   once a week the sim rolls the kit's own dice for each side that hates or hunts the party: hunters set out
 ##             (an event the GM sees, a hook) or a price goes on the party's heads; a side that admires or reveres
 ##             the party may send an offer. Both through events only: the GM decides what reaches the table.
+##   heat      (Blades in the Dark's heat and wanted level; Kenshi's bounties that run out) a deed marked "crime" breaks
+##             a side's law: heat 1 / 2 / 4 by size. Each 9 heat is one Wanted level (0..4) and heat starts again.
+##             Heat cools 1 a week with no new crime; a Wanted level drops after 60 days with none.
+##   wanted    once a week a side with the party Wanted answers, at most every 14 days: 1 notices on its town gates (an
+##             event anyone there sees), 2 a bounty (GM), 3 a squad hunts the party (GM), 4 orders to take them on sight
+##             (GM). The GM decides what reaches the table.
 ## The engine's own reputation (s.reputation, which contracts add to) gets every change too.
 ## data "standing": {} (on), or { parties: ["main"], rules: { hunt_chance, offer_chance, fade_every } }
-## State s.standing: { <party>: { <side>: { points, log [ { day, delta, why, size, good, from } ] } }, answered: { key: day } }
+## State s.standing: { <party>: { <side>: { points, log [ { day, delta, why, size, good, from } ] } }, answered: { key: day },
+##   heat: { "<party>|<side>": { heat, wanted, last_crime, answered } } }
 
 const BANDS := [[30, "revered"], [15, "admired"], [5, "liked"], [-4, "ignored"], [-14, "disliked"], [-29, "hated"], [-50, "hunted"]]
 const SIZE := { "minor": 1, "major": 2, "huge": 5 }
 const CAP := { "minor": 14, "major": 29, "huge": 50 }
+const HEAT := { "minor": 1, "major": 2, "huge": 4 }
+const WANTED := ["not wanted", "on notice", "bountied", "hunted by squads", "taken on sight"]
 
 var _rng := LifeRng.new()
 
@@ -115,11 +124,70 @@ func deed(party: String, target: String, size: String, good: bool, why: String) 
 	return out
 
 
+## A crime against a side's law (a deed marked crime): heat, and Wanted levels each 9. Returns { heat, wanted, up }.
+func crime(party: String, side: String, size: String, why: String) -> Dictionary:
+	if side == "" or w.factions.kind(side) == "free":
+		return {}
+	var hs: Dictionary = s.standing.get_or_add("heat", {})
+	var h: Dictionary = hs.get_or_add("%s|%s" % [party, side], { "heat": 0, "wanted": 0, "last_crime": w.day(), "answered": -999 })
+	h.heat = int(h.heat) + int(HEAT.get(size, 1))
+	h.last_crime = w.day()
+	var up := 0
+	while int(h.heat) >= 9 and int(h.wanted) < 4:
+		h.heat = int(h.heat) - 9
+		h.wanted = int(h.wanted) + 1
+		up += 1
+	if int(h.wanted) >= 4:
+		h.heat = mini(int(h.heat), 8)
+	if up > 0:
+		w.event("party_wanted", "", "%s now has the party %s (%s)" % [side, WANTED[int(h.wanted)], why if why != "" else "their crimes"],
+			{ "faction": side, "party": party, "vis": ["gm"], "salience": 0.65 })
+	return { "heat": int(h.heat), "wanted": int(h.wanted), "up": up }
+
+
+func heat_of(party: String, side: String) -> Dictionary:
+	var h: Dictionary = s.standing.get("heat", {}).get("%s|%s" % [party, side], {})
+	return { "heat": int(h.get("heat", 0)), "wanted": int(h.get("wanted", 0)), "label": WANTED[int(h.get("wanted", 0))] }
+
+
+func _cool() -> void:
+	var hs: Dictionary = s.standing.get("heat", {})
+	for key: String in hs:
+		var h: Dictionary = hs[key]
+		var quiet := w.day() - int(h.last_crime)
+		if quiet > 0 and quiet % 7 == 0 and int(h.heat) > 0:
+			h.heat = int(h.heat) - 1
+		if quiet > 0 and quiet % 60 == 0 and int(h.wanted) > 0:
+			h.wanted = int(h.wanted) - 1
+			var ps := key.split("|")
+			w.event("party_wanted", "", "%s's hunt for the party cools: %s" % [ps[1], WANTED[int(h.wanted)]], { "faction": ps[1], "party": ps[0], "vis": ["gm"], "salience": 0.4 })
+
+
+func _answer_wanted() -> void:
+	var hs: Dictionary = s.standing.get("heat", {})
+	for key: String in hs:
+		var h: Dictionary = hs[key]
+		var lv := int(h.wanted)
+		var ps := key.split("|")
+		if lv == 0 or not w.faction_alive(ps[1]) or w.day() - int(h.answered) < 14:
+			continue
+		h.answered = w.day()
+		var towns: Array = w.factions.settlements_of(ps[1])
+		var town := str(towns[0]) if not towns.is_empty() else ""
+		var t: Array = [
+			["wanted_notice", "notices at the gates of %s's towns ask after the party" % ps[1], ["all"]],
+			["wanted_bounty", "%s posts a bounty on the party" % ps[1], ["gm"]],
+			["wanted_squad", "%s sends a squad to hunt the party down" % ps[1], ["gm"]],
+			["wanted_orders", "%s's soldiers have orders to take the party on sight" % ps[1], ["gm"]],
+		][lv - 1]
+		w.event(t[0], town, t[1], { "faction": ps[1], "party": ps[0], "vis": t[2], "salience": 0.5 + 0.1 * lv })
+
+
 func _parties() -> Array:
 	var d = data.get("standing", {})
 	var out: Array = d.get("parties", []) if d is Dictionary and d.get("parties") is Array else []
 	for k: String in s.standing:
-		if k != "answered" and not out.has(k):
+		if k != "answered" and k != "heat" and not out.has(k):
 			out.append(k)
 	return out
 
@@ -134,8 +202,10 @@ func daily() -> void:
 				if p != 0 and absi(p) < 15:
 					r.points = p - signi(p)
 					w.add_reputation(party, side, float(-signi(p)))
+	_cool()
 	if w.day() % 7 != 6:
 		return
+	_answer_wanted()
 	for party: String in _parties():
 		for side: String in s.standing.get(party, {}):
 			if not w.faction_alive(side):
@@ -164,6 +234,10 @@ func view(party: String) -> Array:
 	var out := []
 	for side: String in s.standing.get(party, {}):
 		var r: Dictionary = s.standing[party][side]
-		out.append({ "side": side, "points": int(r.points), "band": band(int(r.points)), "log": r.log.slice(maxi(0, r.log.size() - 10)) })
+		out.append({ "side": side, "points": int(r.points), "band": band(int(r.points)), "log": r.log.slice(maxi(0, r.log.size() - 10)) }.merged(heat_of(party, side)))
+	for key: String in s.standing.get("heat", {}):
+		var ps := key.split("|")
+		if ps[0] == party and not s.standing.get(party, {}).has(ps[1]):
+			out.append({ "side": ps[1], "points": 0, "band": band(0), "log": [] }.merged(heat_of(party, ps[1])))
 	out.sort_custom(func(a, b): return absi(a.points) > absi(b.points))
 	return out

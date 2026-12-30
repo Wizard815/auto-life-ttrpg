@@ -82,6 +82,11 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   hooks. Sidecar `magic`, `misfire`; tool `auto_life_magic`.
 - **Three clues** (the Alexandrian's Three Clue Rule): a plot with fewer than three leads left for the party to find is
   flagged on the Director page and in "since last session".
+- **Heat and Wanted** (Blades in the Dark's heat, Kenshi's bounties that run out): a deed marked "a crime" breaks the
+  law of the side holding the town (or the target's side). Heat 1/2/4 by size; each 9 heat is a Wanted level (1 on
+  notice, 2 bountied, 3 hunted by squads, 4 taken on sight), answered once a fortnight with an event (notices are
+  public, the rest the GM's). Heat cools a point a week, a level drops after 60 quiet days. Players see a Wanted
+  level once notices are up.
 - **Rumour tables** (kit `LifeRumours`): a d6 or d8 for a town from what it has really heard. Each line is true,
   told wrong (the doer lost, the place moved, the numbers grown: the engine's word-of-mouth drift where the world has
   it, the kit's own keyed dice where not) or just talk (the kit's own table, filled with real names from around the

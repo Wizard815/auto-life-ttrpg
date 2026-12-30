@@ -759,7 +759,8 @@ static func may_know(e: Dictionary, who: Array) -> bool:
 
 # --- The party's standing ----------------------------------------------------------------------------------------
 ## GET  /w/<id>/standing?party=main        every side the party has a standing with: points, band, why (last 10)
-## POST /w/<id>/standing/deed              { party, target (a side, person or town), size minor|major|huge, good, why }
+## POST /w/<id>/standing/deed              { party, target (a side, person or town), size minor|major|huge, good, why,
+##                                          crime (breaks the law of the side holding "where", else the target's side) }
 ## POST /w/<id>/standing/deeds             { party, deeds: [ { target, size, good, why } ] }   (the after-session form)
 
 func _standing(w: LifeWorld, method: String, op: String, query: Dictionary, body: Dictionary) -> Array:
@@ -793,10 +794,18 @@ func _standing(w: LifeWorld, method: String, op: String, query: Dictionary, body
 			var got := m.deed(party, target, size, dd.get("good", true) == true, str(dd.get("why", "")).substr(0, 200))
 			if got.is_empty() and m._side_of(target) == "":
 				return [400, { "error": "'%s' is no side, person or town of this world" % target }]
+			var heat := {}
+			if dd.get("crime", false) == true:
+				# A crime: against the law of the side that holds the place (where), else the target's side.
+				var law := w.place_owner(str(dd.where)) if str(dd.get("where", "")) != "" and w.map.places.has(str(dd.where)) else m._side_of(target)
+				heat = m.crime(party, law, size, str(dd.get("why", "")).substr(0, 200))
+				if not heat.is_empty():
+					heat.side_name = _name_of(nm, law)
+					heat.label = LifeStanding.WANTED[int(heat.wanted)]
 			var named := {}
 			for side: String in got:
 				named[_name_of(nm, side)] = got[side]
-			moved.append({ "target": target, "moved": named })
+			moved.append({ "target": target, "moved": named, "heat": heat })
 		return [200, { "party": party, "moved": moved }]
 	return [404, { "error": "no such standing request" }]
 
