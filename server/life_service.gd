@@ -27,6 +27,9 @@ extends RefCounted
 ##   GET  /w/<id>/mind     ?agent&who&about       a person's mind (LifeMinds.mind): the GM sees traits, drives, opinions, memory
 ##   POST /w/<id>/sway     { of, about, approach, margin, coins, why, by, toward }   the table works on someone's mind
 ##   GET  /w/<id>/brief    ?since_day&count       what an architect model reads to steer the world (LifeMinds.brief)
+##   GET  /w/<id>/clocks   ?who                 the world as clocks: plots, arcs, risings, causes, GM goals (a party: not secret)
+##   GET  /w/<id>/since    ?since_day&count     since last session (GM): coming, news, places, clocks moved
+##   POST /w/<id>/session  { note }             the GM marks a session: "since last session" compares with it
 ##   GET  /w/<id>/hooks    ?kind                ready hooks (GM): relics sides want, lost and plundered items, claimants
 ##   GET  /w/<id>/history  ?place&limit         what locals say about a town (GM): lore, changes of hands, big events
 ##   POST /w/<id>/delete
@@ -193,6 +196,34 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			return [200, { "day": w.day(), "date": w.date_string(), "sides": sides,
 				"chronicle": chron.slice(maxi(0, chron.size() - limit)).map(func(c): return { "date": c.date, "day": c.day, "text": _named(nm, str(c.text)), "place": _name_of(nm, str(c.get("place", ""))) }),
 				"stories": stories, "risings": risings }]
+		["GET", "clocks"]:
+			# The world as clocks (plots, arcs, risings, causes, GM goals). A party sees only the ones that aren't secret.
+			var nm := _names(w)
+			var gm_view := str(query.get("who", "gm")) == "gm"
+			var cl := LifeClocks.clocks(w).filter(func(c): return gm_view or not c.secret).map(func(c):
+				c.name = _named(nm, str(c.name))
+				return c)
+			return [200, { "day": w.day(), "clocks": cl }]
+		["GET", "since"]:
+			# Since last session (GM): bangs coming, news that mattered, what changed per town, clocks that moved.
+			var nm := _names(w)
+			var sn := LifeClocks.since(w, int(query.get("since_day", -1)), clampi(int(query.get("count", 7)), 1, 50))
+			for lane in ["coming", "moved"]:
+				for c in sn[lane]:
+					c.name = _named(nm, str(c.name))
+			for n in sn.news:
+				n.text = _named(nm, str(n.text))
+				n.place_name = _name_of(nm, str(n.place))
+			var per := []
+			for place: String in sn.places:
+				per.append({ "place": place, "place_name": _name_of(nm, place), "lines": sn.places[place].map(func(x): return { "date": x.date, "text": _named(nm, str(x.text)) }) })
+			sn.places = per
+			return [200, sn]
+		["POST", "session"]:
+			# The GM marks a session (start or end): the next "since last session" compares with this.
+			var mk := LifeClocks.mark(w, str(body.get("note", "")).substr(0, 300))
+			_save(id, w)
+			return [200, { "day": mk.day, "date": mk.date, "clocks": mk.clocks.size() }]
 		["GET", "hooks"]:
 			# Ready hooks for the GM from what the world keeps: relics sides want, lost and plundered items, claimants.
 			var nm := _names(w)

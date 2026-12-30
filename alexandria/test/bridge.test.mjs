@@ -178,7 +178,7 @@ test('a sidecar that is down is a clear 502, not a crash', async () => {
 
 test('the MCP tools call the mod routes', () => {
   const names = mod.mcpTools.map((t) => t.name);
-  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_realms', 'auto_life_hooks', 'auto_life_town_history', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
+  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_realms', 'auto_life_since', 'auto_life_clocks', 'auto_life_hooks', 'auto_life_town_history', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
   const b = mod.mcpTools.find((t) => t.name === 'auto_life_builder');
   assert.ok(b.write && b.gmOnly);
   assert.deepEqual(b.call({ op: 'view' }), { method: 'GET', path: '/codemods/auto-life/builder' });
@@ -493,4 +493,26 @@ test('ready hooks and town history: GM only, names not ids', async () => {
   assert.ok(Array.isArray(hs.body.lore) && Array.isArray(hs.body.changes_of_hands) && hs.body.place_name === town.name, JSON.stringify(hs.body).slice(0, 300));
   assert.equal((await r.call('GET', '/history', { world: 'wh', role: 'player', query: { place: town.name } })).statusCode, 403);
   assert.deepEqual(mod.mcpTools.find((t) => t.name === 'auto_life_hooks').call({ kind: 'lost' }), { method: 'GET', path: '/codemods/auto-life/hooks?kind=lost' });
+});
+
+test('clocks and since last session: players see open clocks only; the GM marks a session', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wk');
+  assert.equal((await r.call('POST', '/link', { world: 'wk', body: { world: 'vale', seed: 4 } })).statusCode, 200);
+  await r.call('POST', '/plots/add', { world: 'wk', body: { leader: 'Reeve', goal: { kind: 'kill', target: 'King' }, days: 30 } });
+  const gm = (await r.call('GET', '/clocks', { world: 'wk' })).body.clocks;
+  assert.ok(gm.some((c) => c.kind === 'plot' && c.secret), JSON.stringify(gm));
+  const pl = (await r.call('GET', '/clocks', { world: 'wk', role: 'player' })).body.clocks;
+  assert.ok(pl.every((c) => !c.secret));
+  assert.equal((await r.call('POST', '/session', { world: 'wk', role: 'player', body: {} })).statusCode, 403);
+  const mk = await r.call('POST', '/session', { world: 'wk', body: { note: 'session 1' } });
+  assert.equal(mk.statusCode, 200, JSON.stringify(mk.body));
+  assert.ok(d.notes.some((n) => /session marked/.test(n.data.text)));
+  await r.call('POST', '/advance', { world: 'wk', body: { days: 10 } });
+  const sn = (await r.call('GET', '/since', { world: 'wk' })).body;
+  assert.ok(sn.marked && sn.note === 'session 1' && Array.isArray(sn.news) && sn.news.length <= 7, JSON.stringify(sn).slice(0, 300));
+  assert.ok(sn.moved.some((m) => m.id.startsWith('plot:')), JSON.stringify(sn.moved));
+  assert.equal((await r.call('GET', '/since', { world: 'wk', role: 'player' })).statusCode, 403);
+  assert.deepEqual(mod.mcpTools.find((t) => t.name === 'auto_life_since').call({ op: 'mark', note: 'x' }), { method: 'POST', path: '/codemods/auto-life/session', body: { note: 'x' } });
 });

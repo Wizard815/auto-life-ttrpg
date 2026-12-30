@@ -49,7 +49,7 @@ func _bad_texts(sv: LifeService, id: String, who: String) -> Array:
 	var answers := {}
 	answers["events"] = sv.handle("GET", "/w/%s/events" % id, { "who": who, "limit": "2000" }, {})[1]
 	if who == "gm":
-		for r in ["places", "realms", "plots", "causes", "director", "dungeons", "hooks"]:
+		for r in ["places", "realms", "plots", "causes", "director", "dungeons", "hooks", "clocks", "since"]:
 			answers[r] = sv.handle("GET", "/w/%s/%s" % [id, r], { "who": "gm" }, {})[1]
 	var all := []
 	_strings(answers, who, all)

@@ -24,9 +24,11 @@
 <body>
 <div id="err" class="err" role="alert"></div>
 <section id="link-box"><h2>Living world</h2><div id="link">Loading…</div></section>
+<section id="since-box" hidden><h2>Since last session</h2><p class="small muted">Read this before the next session: what is coming for the party, the news that mattered, and what changed in each town. Mark the session when you sit down to play (or when you stop), and the next look starts there.</p><div id="since"></div></section>
 <section id="arch-box" hidden><h2>The Architect</h2><p class="small muted">A model looks at the world every few days and steers it with your story notes, only through the Director. Small nudges happen at once in Half mode; big moves wait for you here.</p><div id="arch"></div></section>
 <section id="feel-box" hidden><h2>Feel sliders</h2><p class="small muted">Each slider moves many of the world's rules at once. 1 is the world as it was built.</p><div id="feel"></div></section>
 <section id="realm-box" hidden><h2>The world at a glance</h2><div id="realms"></div></section>
+<section id="clock-box" hidden><h2>Clocks</h2><p class="small muted">The world's threats as clocks, named for what happens when they fill. Locked ones are secret from the players.</p><div id="clocks"></div></section>
 <section id="hook-box" hidden><h2>Ready hooks</h2><p class="small muted">From what the world holds now: relics sides want, lost and plundered items, people with a claim on a seat.</p><div id="hooks"></div></section>
 <section id="feat-box" hidden><h2>What the world runs</h2><div id="features"></div></section>
 <section id="arcs-box" hidden><h2>Arcs, plots and quests</h2><div id="arcs"></div></section>
@@ -87,7 +89,7 @@ async function load() {
   el('unlink').onclick = () => act(() => call('POST', 'unlink', {}));
   show('feat-box', true);
   el('features').innerHTML = `<ul>${(st.report || []).map((f) => `<li><span class="tag">${esc(f.state)}</span> <strong>${esc(f.label || f.feature)}</strong>${f.state === 'off' && f.missing?.length ? ` <span class="small muted">needs ${esc(f.missing.join(', '))}</span>` : ''}${f.state === 'partly on' && f.without?.length ? ` <span class="small muted">works without ${esc(f.without.join(', '))}</span>` : ''}</li>`).join('')}</ul>`;
-  await Promise.all([feel(), realms(), hooks(), architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), review(), news()]);
+  await Promise.all([since(), feel(), realms(), clocks(), hooks(), architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), review(), news()]);
   fit();
 }
 
@@ -108,6 +110,30 @@ async function realms() {
     <details><summary class="small">Chronicle (big events)</summary>${v.chronicle.length ? `<ul class="small">${v.chronicle.slice().reverse().map((c) => `<li><span class="muted">${esc(c.date)}</span> ${esc(c.text)}</li>`).join('')}</ul>` : '<p class="small muted">Nothing big yet.</p>'}</details>
     <details><summary class="small">Stories people tell</summary>${v.stories.length ? `<ul class="small">${v.stories.map((x) => `<li><strong>${esc(x.about || x.name)}</strong> <span class="muted">(${esc(x.kind.replace(/_/g, ' '))})</span>${x.lines?.length ? `: ${esc(x.lines.slice(-1)[0])}` : ''}</li>`).join('')}</ul>` : '<p class="small muted">No stories yet.</p>'}</details>`;
   el('realms').querySelectorAll('details').forEach((x) => { x.ontoggle = fit; });
+}
+const bar = (c) => `<span title="${c.filled} of ${c.segments}" style="letter-spacing:1px">${'■'.repeat(c.filled)}${'□'.repeat(c.segments - c.filled)}</span>`;
+async function since() {
+  const v = await call('GET', 'since').catch(() => null);
+  if (!v) return show('since-box', false);
+  show('since-box', true);
+  const lock = (x) => (x.secret ? ' <span class="tag" title="secret from the players">secret</span>' : '');
+  el('since').innerHTML = `<p class="small muted">${v.marked ? `Since the session marked on day ${v.since_day}${v.note ? ` (${esc(v.note)})` : ''}` : 'No session marked yet: everything from the start'} · today is day ${v.day}</p>
+    <div class="row"><input id="since-note" placeholder="Note (session 12...)" maxlength="300"> <button id="since-mark">Mark this session</button></div>
+    <h3 class="small">Coming for the party</h3>${v.coming.length ? `<ul class="small">${v.coming.map((c) => `<li><strong>${esc(c.name)}</strong> <span class="muted">(${esc(c.when)}; when it fills: ${esc(c.fills)})</span>${lock(c)}</li>`).join('')}</ul>` : '<p class="small muted">Nothing close yet.</p>'}
+    <h3 class="small">News that mattered</h3>${v.news.length ? `<ul class="small">${v.news.map((n) => `<li>${esc(n.text)}${n.count > 1 ? ` <span class="muted">(×${n.count} at ${esc(n.place_name || 'large')})</span>` : ''}</li>`).join('')}</ul>${v.more_news ? `<p class="small muted">and ${v.more_news} smaller things (see Latest news)</p>` : ''}` : '<p class="small muted">Quiet.</p>'}
+    ${v.places.length ? `<h3 class="small">Town by town</h3><ul class="small">${v.places.map((p) => `<li><strong>${esc(p.place_name)}</strong>: ${p.lines.map((l) => esc(l.text)).join('; ')}</li>`).join('')}</ul>` : ''}
+    ${v.moved.length ? `<h3 class="small">Clocks that moved</h3><ul class="small">${v.moved.map((m) => `<li>${esc(m.name)}: ${m.from} → ${m.to} of ${m.segments}${lock(m)}</li>`).join('')}</ul>` : ''}`;
+  el('since-mark').onclick = async () => { await call('POST', 'session', { note: el('since-note').value }).catch(err); since(); clocks(); };
+  fit();
+}
+async function clocks() {
+  const v = await call('GET', 'clocks').catch(() => null);
+  if (!v || !v.clocks.length) return show('clock-box', false);
+  show('clock-box', true);
+  const order = { plot: 0, rising: 1, cause: 2, arc: 3, goal: 4 };
+  const list = v.clocks.slice().sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9) || b.filled / b.segments - a.filled / a.segments);
+  el('clocks').innerHTML = `<table class="small"><tr><th>Clock</th><th></th><th>When it fills</th></tr>${list.map((c) => `<tr><td>${esc(c.name)}${c.secret ? ' <span class="tag">secret</span>' : ''}</td><td>${bar(c)}</td><td class="muted">${esc(c.fills)}</td></tr>`).join('')}</table>`;
+  fit();
 }
 async function hooks() {
   const v = await call('GET', 'hooks').catch(() => null);

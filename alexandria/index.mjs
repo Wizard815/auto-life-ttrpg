@@ -463,6 +463,25 @@ function routes(d) {
     return sidecar(d, 'GET', `/w/${row.life_id}/realms?limit=${q(Math.max(1, Math.min(300, Number(req.query?.limit) || 30)))}`);
   }));
 
+  // ---- clocks (the world's threats as Blades-style clocks) and "since last session" (GM) ----
+  r.get('/clocks', handler(async (_req, res) => {
+    const row = needLink(d, res);
+    return sidecar(d, 'GET', `/w/${row.life_id}/clocks?who=${q(whoOf(d, res))}`);
+  }));
+  r.get('/since', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const sd = req.query?.since_day;
+    return sidecar(d, 'GET', `/w/${row.life_id}/since?count=${q(Math.max(1, Math.min(50, Number(req.query?.count) || 7)))}${sd !== undefined && sd !== '' ? `&since_day=${q(Number(sd))}` : ''}`);
+  }));
+  r.post('/session', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const out = await sidecar(d, 'POST', `/w/${row.life_id}/session`, { note: String(req.body?.note ?? '').slice(0, 300) });
+    gmNote(d, worldOf(res), `Auto-Life: session marked on ${out.date}${req.body?.note ? ` (${String(req.body.note).slice(0, 80)})` : ''}; "since last session" starts here`);
+    return out;
+  }));
+
   // ---- ready hooks (GM): relics sides want, lost and plundered items, claimants; and what locals say about a town ----
   r.get('/hooks', handler(async (req, res) => {
     needGM(res);
@@ -833,6 +852,13 @@ export default {
     { name: 'auto_life_realms', description: "The living world at a glance (GM): every side with its lord, towns, lairs, people, wars, laws and relics; the chronicle of big events (wars, towns taken, lords dying); the stories people tell (the rise of a nobody, a turncoat, a fallen hero); and any monster risings. Read this before planning a session or answering 'what is going on in the world'.", gmOnly: true,
       props: { limit: { type: 'integer', description: 'How many chronicle lines (default 30)' } },
       call: (a) => ({ method: 'GET', path: path(`realms?limit=${q(a.limit ?? 30)}`) }) },
+    { name: 'auto_life_since', description: "Since last session (GM): what to read before the next session. coming: bangs that will come looking for the party (clocks at 3/4 or more, story beats due within two weeks, plots near striking); news: the few things that mattered most since the last session mark, the same kind at the same place merged, with a count; places: per town, changes of hands and big events; moved: clocks that moved since the mark. op view (default) or mark { note } to mark a session (start or end) so the next view starts there. since_day looks from a day instead of the mark.", write: true, gmOnly: true,
+      props: { op: { type: 'string', enum: ['view', 'mark'] }, note: { type: 'string' }, since_day: { type: 'integer' }, count: { type: 'integer' } },
+      call: (a) => (a.op === 'mark' ? { method: 'POST', path: path('session'), body: { note: a.note ?? '' } }
+        : { method: 'GET', path: path(`since?count=${q(a.count ?? 7)}${a.since_day !== undefined ? `&since_day=${q(a.since_day)}` : ''}`) }) },
+    { name: 'auto_life_clocks', description: "The living world's threats as progress clocks (4, 6 or 8 parts, named for what happens when they fill): plots striking and being found out, story arcs, monster risings uniting, causes about to form a group in a town, GM goals' deadlines. The GM sees all; players only the ones that aren't secret. Use it to say how close something is without numbers.",
+      props: {},
+      call: () => ({ method: 'GET', path: path('clocks') }) },
     { name: 'auto_life_hooks', description: "Ready adventure hooks from the living world (GM), each with its place, who is in it and the stakes: relic (a relic sides want and don't hold: a race, a theft or a siege the party can join on any side), lost (a notable item lying where its owner fell), plunder (an item a side took from a beaten owner, whose kin want it back), claimant (a living person whose blood gives a claim on a realm or town someone else holds). All of it is what the sim already holds, not invented. kind narrows to one kind.", gmOnly: true,
       props: { kind: { type: 'string', enum: ['relic', 'lost', 'plunder', 'claimant'] } },
       call: (a) => ({ method: 'GET', path: path(a.kind ? `hooks?kind=${q(a.kind)}` : 'hooks') }) },
