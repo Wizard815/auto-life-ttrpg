@@ -4,8 +4,9 @@ extends RefCounted
 ## numbers are the sim's own: no game system lives here. The Alexandria mod turns them into 5e (alexandria/srd5e.mjs);
 ## another system could read the same.
 ##
-##   threats(w, region, place)   who is out there: lairs (side, heads, home range), bands on the move (raiders,
-##                               prowlers, armies, caravans, travellers), risings; in one region, around one place, or all
+##   threats(w, region, place, reach)   who is out there: lairs (side, heads, home range), bands on the move (raiders,
+##                               prowlers, armies, caravans, travellers), risings; in one region, within reach days of
+##                               a place (and lairs whose range covers it), or all
 ##   route(w, from, to)          the road a party would take, leg by leg: days, by, terrain, closed, and on each leg the
 ##                               lairs whose range covers it and the bands on it now
 ##   dungeon(w, id)              one dungeon for stocking: rank and where it sits among the world's ranks, floors with
@@ -17,11 +18,11 @@ extends RefCounted
 const MOVERS := ["raid", "prowl", "attack", "clear", "settle", "trade", "travel", "return"]
 
 
-static func threats(w: LifeWorld, region: String, place: String, name_of: Callable) -> Dictionary:
+static func threats(w: LifeWorld, region: String, place: String, name_of: Callable, reach := 2.0) -> Dictionary:
 	var near := {}
 	if place != "":
 		near[place] = 0.0
-		for p in w.map.within(place, 2.0):
+		for p in w.map.within(place, reach):
 			near[str(p)] = w.map.days(place, str(p))
 	var wanted := func(p: String) -> bool:
 		if place != "":
@@ -54,7 +55,7 @@ static func threats(w: LifeWorld, region: String, place: String, name_of: Callab
 			if not rs.is_empty():
 				risings.append({ "id": r.id, "side": str(r.get("faction", "")), "side_name": name_of.call(str(r.get("faction", ""))),
 					"fury": snappedf(float(rs.get("fury", 0)), 0.1), "warlord": name_of.call(str(rs.get("warlord", ""))) if str(rs.get("warlord", "")) != "" else "" })
-	return { "day": w.day(), "region": region, "place": place, "lairs": lairs, "bands": bands, "risings": risings }
+	return { "day": w.day(), "region": region, "place": place, "reach_days": reach if place != "" else -1.0, "lairs": lairs, "bands": bands, "risings": risings }
 
 
 ## A group on the move as the table sees it. heads: about how many there are (strength over the side's might).

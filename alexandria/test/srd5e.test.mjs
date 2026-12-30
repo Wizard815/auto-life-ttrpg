@@ -180,3 +180,16 @@ test('shop prices against the same good elsewhere, when the sidecar says', () =>
   const s = t.shopList({ relative: 1, goods: { iron: 5 }, goods_relative: { iron: 1.1 } });
   assert.equal(s.items.find((i) => i.name === 'Longsword').gp, 16.5);
 });
+
+test('a category\'s price is the mean of its goods there, not the dearest one', () => {
+  const s = t.shopList({ relative: 1, goods_relative: { cloth: 0.5, salt: 2, timber: 4 } });
+  assert.equal(s.categories['Adventuring Gear'].factor, 1.59);
+  assert.equal(s.categories.Weapon.by, 'the town\'s price level', 'weapons need iron, not timber');
+});
+
+test('a band named for its side reads plainly', () => {
+  const tb = t.regionTable({ day: 1, lairs: [], bands: [{ id: 'x', side: 'deep_things', side_name: 'Deep Things', side_kind: 'monster', kind: 'deep_things', job: 'roam', at_name: 'Mine', heads: 5, hostile_to_travellers: true },
+    { id: 'y', side: 'trolls', side_name: 'Trolls', side_kind: 'monster', kind: 'raiders', job: 'raid', at_name: 'Ford', heads: 2, hostile_to_travellers: true }] });
+  assert.equal(tb.rows[0].what, 'a band of Deep Things (roaming) near Mine');
+  assert.equal(tb.rows[1].what, 'Trolls raiders (raiding) near Ford');
+});

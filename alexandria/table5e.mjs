@@ -8,7 +8,8 @@
 //                                       band:<kind of band on the road, like patrol>;
 //                                       monster a Compendium id like monster-goblin, or null to unlink)
 //   GET  5e/npc ?agent | ?place         a person's 5e stat block, or everyone's at a place (default: where the party is)
-//   GET  5e/encounters ?region | ?place &roll=1   an encounter table from who is out there; roll=1 rolls d100 on it
+//   GET  5e/encounters ?region | ?place&days &roll=1   an encounter table from who is out there (region "*": the whole
+//                                       world; a place: within days of it, default the party and 2); roll=1 rolls d100
 //   GET  5e/travel ?from&to&pace        the road at a 5e pace, leg by leg, with who is on it
 //   GET  5e/shop ?place&category        the SRD's priced gear at that town's prices
 //   POST 5e/buy { place, good, qty }    the party bought (or sold, qty < 0) a good there: the sim's stock moves
@@ -115,15 +116,19 @@ export function table5eRoutes(d, r, h) {
   r.get('/5e/encounters', handler(async (req, res) => {
     const row = gate(res);
     const w = worldOf(res);
+    // region "*": the whole world; a region: only it; else around a place (default: the party) within ?days (2).
     const region = String(req.query?.region ?? '');
     const at = region ? '' : await place(w, req.query?.place);
-    const threats = await sidecar(d, 'GET', `/w/${row.life_id}/table/threats?region=${q(region)}&place=${q(at)}`);
+    const days = Math.max(0.1, Math.min(30, Number(req.query?.days) || 2));
+    const threats = await sidecar(d, 'GET', `/w/${row.life_id}/table/threats?region=${q(region === '*' ? '' : region)}&place=${q(at)}&days=${q(days)}`);
     const table = T.regionTable(threats, settings(w), links(w));
     if (req.query?.roll && table.rows.length) {
       const roll = randomInt(1, 101);
       return { ...table, roll, result: T.pick(table, roll) };
     }
-    return table.rows.length ? table : { ...table, note: 'Nothing is out there right now: no lairs, and no bands on the move.' };
+    if (table.rows.length) return table;
+    return { ...table, note: at ? `Nobody within ${days} days of ${at} right now (and no lair's range covers it). Ask with more days, a region, or region "*" for the whole world.`
+      : 'Nothing is out there right now: no lairs, and no bands on the move.' };
   }));
 
   r.get('/5e/travel', handler(async (req, res) => {
@@ -238,8 +243,8 @@ export function table5eRoutes(d, r, h) {
 export const table5eTools = (p, q) => [
   { name: 'auto_life_5e_npc', description: "A living-world person as a 5e stat block: the SRD 5.1 block (Compendium id) that fits their power, role and class, with CR, AC, HP and why. agent: a person's id or name; or place: everyone named there (default: where the party is). Voice them with auto_life_mind; fight them with this.", gmOnly: true,
     props: { agent: { type: 'string' }, place: { type: 'string' } }, call: (a) => ({ method: 'GET', path: p(`5e/npc?agent=${q(a.agent ?? '')}&place=${q(a.place ?? '')}`) }) },
-  { name: 'auto_life_5e_encounters', description: "A random encounter table from who is really out there in the living world (lairs, raiders, prowlers, caravans, armies), on d100, each with its SRD stat block, how many, its XP and how hard it is for the party. region, or place (default: around the party). roll: true rolls d100 on it. A row with no stat block needs the GM to link one (auto_life_5e_link); never make one up.", gmOnly: true,
-    props: { region: { type: 'string' }, place: { type: 'string' }, roll: { type: 'boolean' } }, call: (a) => ({ method: 'GET', path: p(`5e/encounters?region=${q(a.region ?? '')}&place=${q(a.place ?? '')}${a.roll ? '&roll=1' : ''}`) }) },
+  { name: 'auto_life_5e_encounters', description: "A random encounter table from who is really out there in the living world (lairs, raiders, prowlers, caravans, armies), on d100, each with its SRD stat block, how many, its XP and how hard it is for the party. region (\"*\" for the whole world), or place and days (default: within 2 days of the party). roll: true rolls d100 on it. A row with no stat block needs the GM to link one (auto_life_5e_link); never make one up.", gmOnly: true,
+    props: { region: { type: 'string' }, place: { type: 'string' }, days: { type: 'number' }, roll: { type: 'boolean' } }, call: (a) => ({ method: 'GET', path: p(`5e/encounters?region=${q(a.region ?? '')}&place=${q(a.place ?? '')}&days=${q(a.days ?? '')}${a.roll ? '&roll=1' : ''}`) }) },
   { name: 'auto_life_5e_travel', description: "A trip over the living world's roads at a 5e travel pace (fast, normal, slow): miles, days and hours per leg, roads closed, who is on each road now, and the chance a day of a hostile meeting. from (default: where the party is), to.", gmOnly: true,
     props: { from: { type: 'string' }, to: { type: 'string' }, pace: { type: 'string', enum: ['fast', 'normal', 'slow'] } }, required: ['to'], call: (a) => ({ method: 'GET', path: p(`5e/travel?from=${q(a.from ?? '')}&to=${q(a.to)}&pace=${q(a.pace ?? '')}`) }) },
   { name: 'auto_life_5e_shop', description: "The SRD's priced gear at a living-world town's prices (scarce or cheap there, from its market). place (default: where the party is), category (Weapon, Armor, Adventuring Gear, Tools, Mounts and Vehicles).", gmOnly: true,

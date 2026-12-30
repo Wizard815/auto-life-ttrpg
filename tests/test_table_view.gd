@@ -35,6 +35,8 @@ func _init() -> void:
 		check(tr.lairs.all(func(x): return x.region == reg) and tr.lairs.size() >= 1, "a region's threats are only that region's")
 		var tp: Dictionary = sv.handle("GET", "/w/c1/table/threats", { "place": l.place }, {})[1]
 		check(tp.lairs.any(func(x): return x.place == l.place and x.days_away == 0.0), "around a place: its own lair, 0 days away")
+		var wide: Dictionary = sv.handle("GET", "/w/c1/table/threats", { "place": l.place, "days": "10" }, {})[1]
+		check(wide.lairs.size() >= tp.lairs.size() and wide.reach_days == 10.0, "a wider reach finds at least as many lairs")
 	check(t.bands.size() == w.s.groups.size(), "all bands on the move: %d" % t.bands.size())
 	if t.bands.size() > 0:
 		var b: Dictionary = t.bands[0]

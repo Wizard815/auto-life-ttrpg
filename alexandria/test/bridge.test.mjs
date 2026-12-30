@@ -493,12 +493,14 @@ test('5e table tools: stat blocks, encounters, travel, shops, downtime, standing
   assert.equal((await call('POST', '/5e/settings', { body: { party: [30] } })).statusCode, 400);
   assert.equal((await call('POST', '/5e/settings', { body: { wizardry: 1 } })).statusCode, 400);
 
-  const enc = (await call('GET', '/5e/encounters', { query: { region: '' } })).body;
+  const enc = (await call('GET', '/5e/encounters', { query: { region: '*' } })).body;
   assert.ok(enc.rows.length > 0, 'the continent has someone out there');
   assert.equal(enc.rows.at(-1).d100[1], 100);
   const gob = enc.rows.find((x) => x.side === 'Goblins' || /goblin/i.test(x.side));
   if (gob) assert.equal(gob.stat.stat_block, 'Goblin', 'goblins are the SRD goblin by name');
-  const rolled = (await call('GET', '/5e/encounters', { query: { region: '', roll: '1' } })).body;
+  const rolled = (await call('GET', '/5e/encounters', { query: { region: '*', roll: '1' } })).body;
+  const near = (await call('GET', '/5e/encounters', { query: { place: enc.rows[0].where || '', days: '0.1' } }));
+  assert.ok(near.statusCode === 200 || near.statusCode === 400, 'around a place with a small reach answers');
   assert.ok(rolled.roll >= 1 && rolled.roll <= 100 && rolled.result);
 
   const unknown = enc.rows.find((x) => x.hostile && !x.stat);

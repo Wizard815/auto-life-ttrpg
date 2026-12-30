@@ -779,7 +779,7 @@ func _table(w: LifeWorld, method: String, op: String, query: Dictionary, body: D
 			var place := str(query.get("place", ""))
 			if place != "" and not _has_place(w, place):
 				return [400, { "error": "no place '%s'" % place }]
-			return [200, LifeTableView.threats(w, str(query.get("region", "")), place, name_of)]
+			return [200, LifeTableView.threats(w, str(query.get("region", "")), place, name_of, clampf(float(query.get("days", 2)), 0.1, 30.0))]
 		["GET", "route"]:
 			var from := str(query.get("from", ""))
 			var to := str(query.get("to", ""))

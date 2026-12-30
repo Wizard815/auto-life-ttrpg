@@ -33,7 +33,7 @@
 </section>
 <section id="enc-box" hidden>
   <h2>Encounter table</h2>
-  <div class="row"><input id="enc-place" list="places" placeholder="around a place (default: the party)" style="width:16em"><span class="small muted">or region</span><input id="enc-region" style="width:9em">
+  <div class="row"><input id="enc-place" list="places" placeholder="around a place (default: the party)" style="width:16em"><label class="small">within <input id="enc-days" type="number" min="0.5" step="0.5" value="2" style="width:4em"> days</label><span class="small muted">or region</span><input id="enc-region" placeholder="* = everywhere" style="width:9em">
     <button id="enc-go">Show</button><button id="enc-roll">Roll d100</button></div>
   <div id="enc" class="scroll"></div>
 </section>
@@ -93,7 +93,7 @@ function encTable(t) {
     ${t.roll ? `<p>Rolled <b>${t.roll}</b>: ${esc(t.result?.what ?? '')}</p>` : ''}<p class="small muted">${esc(t.from)}</p>`;
 }
 async function encounters(roll) {
-  const t = await call('GET', `5e/encounters?${qs({ place: el('enc-place').value, region: el('enc-region').value, roll: roll ? 1 : '' })}`);
+  const t = await call('GET', `5e/encounters?${qs({ place: el('enc-place').value, days: el('enc-days').value, region: el('enc-region').value, roll: roll ? 1 : '' })}`);
   el('enc').innerHTML = encTable(t);
 }
 async function travel() {

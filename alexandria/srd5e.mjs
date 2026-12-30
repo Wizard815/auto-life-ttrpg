@@ -75,9 +75,10 @@ export const FAMILIES = {
 };
 
 /** Which of a market's goods an item category is made from (a word in a good's id is enough: "iron_ore" counts as
- *  iron). The dearest of the goods present sets the item's price there. */
+ *  iron). The goods present set the category's price there (their geometric mean, so one scarce good can't make the
+ *  whole category dear). */
 export const GOODS = {
-  Weapon: ['iron', 'steel', 'weapon', 'blade', 'arms', 'timber'],
+  Weapon: ['iron', 'steel', 'weapon', 'blade', 'arms'],
   Armor: ['iron', 'steel', 'leather', 'hide', 'armor', 'armour'],
   'Adventuring Gear': ['cloth', 'rope', 'leather', 'oil', 'wax', 'timber', 'glass', 'paper', 'salt'],
   Tools: ['iron', 'steel', 'timber', 'tools'],
@@ -154,6 +155,9 @@ export function kindBlock(key, id, name, links = {}, kind = '') {
 
 /** Stat blocks for the engine's kinds of side ("bandit") and of band on the road ("band:patrol"). Monster sides have
  *  none: what a monster is belongs to the world, so the GM links it (or its name says it plainly). */
+/** How a band's job reads in a table row. */
+const JOB_WORD = { raid: 'raiding', prowl: 'prowling', roam: 'roaming', attack: 'marching to attack', clear: 'hunting a lair', settle: 'looking for a new home', return: 'going home' };
+
 export const BY_KIND = { bandit: 'monster-bandit', 'band:patrol': 'monster-guard', 'band:caravan': 'monster-guard', 'band:army': 'monster-guard',
   'band:guards': 'monster-guard', 'band:hunters': 'monster-scout', 'band:travellers': 'monster-commoner', 'band:pilgrims': 'monster-commoner' };
 const short = (m) => ({ stat_block: m.name, compendium: m.id, cr: m.cr, cr_text: crText(m.cr), xp: m.xp, ac: m.ac, hp: m.hp, size: m.size, type: m.type });
@@ -205,7 +209,8 @@ export function regionTable(threats, settings = settingsOf(), links = {}) {
       continue;
     }
     const stat = kindBlock(`side:${b.side}`, b.side, b.side_name, links, b.side_kind);
-    rows.push({ what: `${b.side_name} ${b.kind || b.job} (${b.job}) near ${b.at_name}`, side: b.side_name, kind: b.kind, job: b.job, where: b.at_name, heads: b.heads, weight: 3, hostile,
+    const what = norm(b.kind) && norm(b.kind) !== norm(b.side_name) && norm(b.kind) !== norm(b.side) ? `${b.side_name} ${b.kind}` : `a band of ${b.side_name}`;
+    rows.push({ what: `${what} (${JOB_WORD[b.job] ?? b.job}) near ${b.at_name}`, side: b.side_name, kind: b.kind, job: b.job, where: b.at_name, heads: b.heads, weight: 3, hostile,
       leader: b.leader_name, stat, fight: encounter(stat, b.heads, settings.party), from: 'on the road now' });
   }
   for (const row of peaceful.values()) rows.push({ ...row, where: row.where.slice(0, 6).join(', ') });
@@ -256,8 +261,8 @@ export function travel(route, settings = settingsOf(), pace = settings.pace) {
 }
 
 // ---- shops ---------------------------------------------------------------------------------------------------------
-/** The SRD's priced gear at a town's prices: an item costs its SRD price times how dear its goods are there (the
- *  market's price against the same good elsewhere in the world; clamped to 0.5..3). A category whose goods the town has none of falls
+/** The SRD's priced gear at a town's prices: an item costs its SRD price times how dear its category's goods are there
+ *  (each against the same good elsewhere in the world, their geometric mean; clamped to 0.5..3). A category whose goods the town has none of falls
  *  back to the town's own level. */
 export function shopList(market, settings = settingsOf(), { category = '', limit = 300 } = {}) {
   // Against the same good in the world's other markets when the sidecar says (a sim that runs dear everywhere does not
@@ -266,10 +271,10 @@ export function shopList(market, settings = settingsOf(), { category = '', limit
   const level = Number(market?.relative ?? market?.index ?? 1) || 1;
   const factor = (cat) => {
     const words = settings.goods[cat] ?? [];
-    let best = null;
-    let by = '';
-    for (const [g, ratio] of Object.entries(goods)) if (words.some((w) => g.includes(w)) && (best === null || ratio > best)) { best = ratio; by = g; }
-    return best === null ? { f: level, by: 'the town\'s price level' } : { f: best, by };
+    const hit = Object.entries(goods).filter(([g, ratio]) => ratio > 0 && words.some((w) => g.includes(w)));
+    if (!hit.length) return { f: level, by: 'the town\'s price level' };
+    const f = Math.exp(hit.reduce((s, [, r]) => s + Math.log(r), 0) / hit.length);
+    return { f, by: hit.map(([g]) => g).join(', ') };
   };
   const cats = {};
   const items = [];
