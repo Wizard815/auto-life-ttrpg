@@ -105,6 +105,20 @@ func _init() -> void:
 	var a := _run(7)
 	var b := _run(7)
 	check(a == b and a != "", "the same world and plot tell the same story (%s)" % a)
+	# The Three Clue Rule: a fresh plot with no leads warns the GM; three leads quiet it.
+	var rk3 := sv.handle("POST", "/w/p1/plots/add", {}, { "leader": "captain", "goal": { "kind": "rebel", "target": "millbrook" }, "days": 200, "recruit": false })
+	var pidk3 := str(rk3[1].plot)
+	var wk: LifeWorld = sv.worlds["p1"]
+	var czk := wk.module("conspiracies") as LifeConspiracies
+	var n0 := czk.clues_left(pidk3)
+	check(n0 < 3, "a fresh plot has fewer than 3 clues to find (%d)" % n0)
+	var sincek: Dictionary = sv.handle("GET", "/w/p1/since", {}, {})[1]
+	check(sincek.warnings.any(func(x): return str(x.id) == "clues:" + pidk3), "since last session warns of it: %s" % [sincek.warnings])
+	for i in 3:
+		sv.handle("POST", "/w/p1/plots/lead", {}, { "plot": pidk3, "text": "a letter %d" % i, "points_to": "millbrook", "place": "millbrook", "how": "document" })
+	check(czk.clues_left(pidk3) == n0 + 3, "three more leads: three more clues (%d)" % czk.clues_left(pidk3))
+	var gmvk: Array = sv.handle("GET", "/w/p1/plots", { "who": "gm" }, {})[1].plots
+	check(gmvk.any(func(x): return x.id == pidk3 and not x.few_clues and x.clues_left >= 3), "and the warning goes away")
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
 

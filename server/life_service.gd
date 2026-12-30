@@ -251,6 +251,8 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			for lane in ["coming", "moved"]:
 				for c in sn[lane]:
 					c.name = _named(nm, str(c.name))
+			for x in sn.warnings:
+				x.text = _named(nm, str(x.text))
 			for n in sn.news:
 				n.text = _named(nm, str(n.text))
 				n.place_name = _name_of(nm, str(n.place))

@@ -138,6 +138,15 @@ static func since(w: LifeWorld, since_day := -1, count := 7) -> Dictionary:
 			moved.append({ "id": c.id, "name": c.name, "from": was, "to": c.filled, "segments": c.segments, "secret": c.secret })
 		if float(c.filled) / c.segments >= NEAR:
 			coming.append({ "id": c.id, "name": c.name, "when": "%d of %d" % [c.filled, c.segments], "fills": c.fills, "secret": c.secret })
+	# The Three Clue Rule: a plot the party could no longer piece together (fewer than 3 leads left to find).
+	var cz := w.module("conspiracies")
+	var warnings := []
+	if cz != null:
+		for pid: String in w.s.conspiracies.plots:
+			var p: Dictionary = w.s.conspiracies.plots[pid]
+			var left: int = cz.clues_left(pid)
+			if p.state == "plotting" and left < 3:
+				warnings.append({ "id": "clues:" + pid, "text": "%s's plot has only %d lead%s left for the party to find: plant more (Director page, or auto_life_plots lead)" % [p.leader, left, "" if left == 1 else "s"] })
 	var arcs := w.module("arcs")
 	if arcs != null:
 		for a: Dictionary in arcs.arcs():
@@ -171,4 +180,4 @@ static func since(w: LifeWorld, since_day := -1, count := 7) -> Dictionary:
 		if int(c.get("day", -1)) >= from and str(c.get("place", "")) != "":
 			places.get_or_add(str(c.place), []).append({ "date": c.date, "text": str(c.text) })
 	return { "since_day": from, "day": w.day(), "marked": not m.is_empty() and since_day < 0, "note": str(m.get("note", "")),
-		"coming": coming, "news": news.slice(0, count), "more_news": maxi(0, news.size() - count), "places": places, "moved": moved }
+		"coming": coming, "warnings": warnings, "news": news.slice(0, count), "more_news": maxi(0, news.size() - count), "places": places, "moved": moved }
