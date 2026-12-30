@@ -91,6 +91,8 @@ func _side_of(target: String) -> String:
 
 
 func _move(party: String, side: String, delta: int, cap: int, why: String, size: String, good: bool, from := "") -> int:
+	if w.factions.kind(side) == "free":
+		return 0  # the unaffiliated folk are no side to stand well or badly with
 	var p: Dictionary = s.standing.get_or_add(party, {})
 	var r: Dictionary = p.get_or_add(side, { "points": 0, "log": [] })
 	var was := int(r.points)
@@ -372,6 +374,8 @@ func daily() -> void:
 func view(party: String) -> Array:
 	var out := []
 	for side: String in s.standing.get(party, {}):
+		if w.factions.kind(side) == "free":
+			continue
 		var r: Dictionary = s.standing[party][side]
 		out.append({ "side": side, "points": int(r.points), "band": band(int(r.points)), "log": r.log.slice(maxi(0, r.log.size() - 10)) }.merged(heat_of(party, side)))
 	for key: String in s.standing.get("heat", {}):
