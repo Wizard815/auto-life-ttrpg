@@ -21,6 +21,7 @@ const BIG_ACTS = new Set(['death', 'assassinate', 'war', 'peace', 'owner', 'set_
 const GOALS = new Set(['go', 'meet', 'marry', 'join', 'kill']);
 const BIG_GOALS = new Set(['kill', 'marry', 'join']);
 const MAX_CALLS = 12;
+const STALE_DAYS = 28;
 const JOBS = ['gm', 'alt', 'chat'];
 
 export const ARCHITECT_SCHEMA = `
@@ -213,6 +214,22 @@ export function makeArchitect(h) {
     } catch (e) { return { ok: false, note: String(e.message) }; }
   }
 
+  /** Waiting moves the world has moved past: a front that can't move now, a copy of an older card, or a card
+   *  left for more than STALE_DAYS world days. They become 'expired' with a note, so the GM's list stays short. */
+  function expire(d, worldId, today, stuck = new Set()) {
+    const seen = [];
+    let n = 0;
+    for (const m of all(d, "SELECT * FROM auto_life_moves WHERE world_id = ? AND state = 'waiting' ORDER BY id", worldId)) {
+      const body = JSON.parse(m.body || '{}');
+      const why = m.op === 'front' && stuck.has(body.id) ? 'expired: that front can no longer be pressed'
+        : seen.some((o) => sameMove(o, m)) ? 'expired: the same move was already waiting'
+          : Number.isFinite(today) && today - m.day > STALE_DAYS ? `expired: waited more than ${STALE_DAYS} days`
+            : '';
+      if (why) { run(d, "UPDATE auto_life_moves SET state = 'expired', note = ? WHERE id = ?", why, m.id); n++; } else seen.push(m);
+    }
+    return n;
+  }
+
   /** One look at the world: brief → model → moves (done, queued or dropped by mode). */
   async function look(d, worldId, row, sinceDay) {
     const s = settings(d, worldId);
@@ -226,6 +243,7 @@ export function makeArchitect(h) {
       // Every place too (caves, ruins, wild places), so a goal to go somewhere can be mended.
       try { for (const p of (await sidecar(d, 'GET', `/w/${row.life_id}/places`)).places ?? []) if (!lists.ids.has(p.id)) lists.ids.set(p.id, p.name); } catch { /* towns only */ }
     } catch { /* a world with no Director: the Architect only summarises */ }
+    expire(d, worldId, brief.day, new Set((brief.fronts ?? []).filter((f) => !f.can_press).map((f) => f.id)));
     const waiting = all(d, "SELECT op, body FROM auto_life_moves WHERE world_id = ? AND state = 'waiting' ORDER BY id DESC LIMIT 10", worldId).map((m) => `${m.op} ${m.body}`);
     const denied = all(d, "SELECT op, body, note FROM auto_life_moves WHERE world_id = ? AND state = 'denied' AND note != '' ORDER BY id DESC LIMIT 8", worldId).map((m) => `${m.op} ${m.body} (${m.note.replace(/^denied: /, '')})`);
     const user = [
@@ -301,6 +319,7 @@ export function makeArchitect(h) {
     r.get('/architect', handler(async (_req, res) => {
       needGM(res);
       const w = worldOf(res);
+      expire(d, w, settings(d, w).last_day ?? NaN);
       return {
         on: pluginOn(d, w, 'architect'), model: !!d.ai?.json, settings: settings(d, w), modes: MODES, jobs: JOBS,
         waiting: all(d, "SELECT * FROM auto_life_moves WHERE world_id = ? AND state = 'waiting' ORDER BY id", w).map(outMove),

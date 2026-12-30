@@ -369,6 +369,13 @@ test('the Architect looks every few days, nudges at once, and big moves wait for
   await r.call('POST', '/architect/look', { world: 'wa' });
   assert.match(asked.at(-1).user, /said no to these, and why[^]*reeve must live to the finale/, "the GM's reason goes into the next look");
   assert.equal((await r.call('POST', `/architect/moves/${a.id}/approve`, { world: 'wa' })).statusCode, 409, 'a move is done once');
+  // Cards the world moved past expire: one left too long, and a copy of a card already waiting.
+  const put = (day, who) => Number(d.db.prepare("INSERT INTO auto_life_moves (world_id, day, op, body, why, size, state, at) VALUES ('wa', ?, 'act', ?, 'x', 'big', 'waiting', '')").run(day, JSON.stringify({ kind: 'death', args: { agent: who }, why: 'x', secret: false })).lastInsertRowid);
+  const old = put(-40, 'king'); const first = put(10, 'smith'); const copy = put(11, 'smith');
+  const v2 = (await r.call('GET', '/architect', { world: 'wa' })).body;
+  assert.deepEqual(v2.waiting.map((m) => m.id).filter((id) => [old, first, copy].includes(id)), [first], 'only the fresh card still waits');
+  assert.match(v2.moves.find((m) => m.id === old).note, /waited more than 28 days/);
+  assert.match(v2.moves.find((m) => m.id === copy).note, /already waiting/);
   assert.ok(d.notes.some((n) => /Architect/.test(n.data?.text ?? '') && /restless/.test(n.data.text)), 'the GM gets the summary as a note');
   assert.equal((await r.call('GET', '/architect', { world: 'wa', role: 'player' })).statusCode, 403, 'players never see it');
   // Off: one advance, no looks.

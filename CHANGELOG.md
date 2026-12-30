@@ -87,6 +87,9 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   not queued again (it had asked to press the same front five times; the GM is told "n already waiting"), and a
   misspelt or named id ("aleel_rosell", "Corila") is mended to the id it plainly means (one or two letters off, no
   other id as close) before the world sees it.
+- **Old Architect cards expire.** A card waiting for the GM expires when its front can no longer be pressed, when it is
+  a copy of an older card, or after 28 world days; it moves to the Architect's log with the reason, so "Waiting for
+  you" only holds moves that still make sense.
 - **Soak with the GM at the table** (`SEED=n DAYS=n` on `tests/test_soak.gd`): every 10 days a deed (a crime every
   other time), a portent and a session mark, and the text scan reads fronts, pacts, magic, standing, rumour tables,
   "Meanwhile..." and the prep sheet too. 20 seeds x 60 days and 4 seeds x 365 days clean. The year-long runs found
