@@ -5,7 +5,7 @@ This repo is an Alexandria code mod as well as the kit: `codemod.json` at its ro
 
 > **Work in progress.** Everything here is on main so it can be built on, but the mod is not ready for a live table
 > yet: leave it off (or unapproved) in Alexandria for real games. Still to build: groups taking land and becoming
-> realms, the Magic feel slider, and the Architect reading plots and causes. See HANDOFF.md.
+> realms, and the Magic feel slider. See HANDOFF.md.
 
 ## Install
 
@@ -39,6 +39,7 @@ The tab shows a switch for each part, per world:
 | Conspiracies and leads | Start a hidden plot on the Director page (or ask Minerva, `auto_life_plots`): a leader, a goal (kill someone, take or raise a town, turn someone, rob a treasury) and about how many days. It grows on its own, draws in greedy, ambitious or disloyal people near its members, and each one leaves a lead in a town. When the party arrives somewhere, you get the leads they could find there; mark one found and it goes in the players' leads ledger (Board), under "an unknown plot" until enough is known. Enough found leads expose it; if not, on its day it strikes through the Director, so protected people stay protected. Players never see who is behind a plot until it is exposed. |
 | Causes and groups | Add a cause on the Director page (or ask Minerva, `auto_life_causes`): what it wants (defend, protect, revenge, rebel, faith, profit...) and whom it is against. What happens in the world heats it in a town (raids feed "defend", a death or a lost town feeds "revenge"); you can also light it yourself. Where it burns, the people it fits (traits, role, grudges) band together under an ambitious leader: a militia stands guard at home (the town's guards grow), a warband goes after its target, a gang stirs unrest. Groups end when they win, fall below their line, or lose their leader with no one to step up. Players hear when a group forms. Optional: data `causes_rules { dominance: 0.4 }` sparks a league against any side that holds too much of the land. |
 | Feel sliders | On the Living world tab (or ask Minerva, `auto_life_feel`): Lives matter, War, Chaos, Gossip, Groups and Monsters. Each moves several of the world's rules at once (War 2 means armies march twice as often, with more defections and revolts); 1 is the world as built. A rule the world has its own setting slider for is left to that slider. |
+| The party's standing | How each side feels about the party, from hunted to revered (`auto_life_standing`). After a session, record what the party did on the Living world tab: who, for or against them, how big, and why. Small deeds only go so far, a side's enemies at war feel the opposite by half, weak feelings fade. Sides that hate the party send hunters or put a price on it; sides that admire it send offers: news for you to use or not. Players see each side's band, not the reasons. |
 | Since you were here | When the party arrives in a matched town, the GM gets what happened there since their last visit. |
 | Living markets | Shop prices in matched towns follow the sim's market there, on top of the GM's own town level. It is the town against the rest of the world (a siege or a bad harvest shows, the sim's overall drift does not), held to -30%..+60%. |
 | Job board | The jobs the sim's towns post, for the GM and players (`auto_life_jobs` for the assistants). |
@@ -105,6 +106,18 @@ and biome. Fix it with the brush, add places that have no pin, add or remove roa
 where no road reaches), set the scale from two places and the km between them, then **Build the living world**. Your
 edits are kept when you upload a newer export. Agents can help with the `auto_life_builder` tool (never builds).
 Money, goods and factions are not read from the export yet: towns get plain stand-in markets by biome.
+
+## Before a session: since last session, clocks, hooks
+
+On the Living world tab (always there; tools for Minerva):
+
+- **Since last session** (`auto_life_since`): what is coming for the party (clocks at 3/4, beats due in two weeks,
+  plots near striking), the few things that mattered (the same thing in the same town merged), town by town, and the
+  clocks that moved. Press **Mark this session** when you sit down to play; the next look starts there.
+- **Clocks** (`auto_life_clocks`): plots, arcs, monster risings, causes heating a town and your Director deadlines
+  as 4, 6 or 8-part clocks named for what happens when they fill. Players see the ones that aren't secret.
+- **Ready hooks** (`auto_life_hooks`): relics sides want, lost and plundered items, people with a claim on a seat.
+  **What locals say** about a town (`auto_life_town_history`): its lore, changes of hands and big events.
 
 ## What players and the GM see
 

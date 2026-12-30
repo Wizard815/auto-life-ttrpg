@@ -64,6 +64,13 @@ request. The six above can then be closed. The owner pushes version tags.
    plugin `plots`), and causes and groups (kit `causes`, plugin `causes`; not yet: groups taking land and becoming
    realms, merging, player parties as groups), and feel sliders (kit `macros`, plugin `feel`).
 
+5. Done (from the research report "Auto Life for the Game Master", in
+   `/mnt/project-files/auto-life-research/reports/` of the project): the soak test, golden seed and slider sweep;
+   ready hooks and town history; clocks and since last session; the party's standing; the Architect citing what
+   happened. Next from that report: groups taking land and becoming realms (a CK3-style gate: a group about as
+   strong as the town's guards, an ultimatum, then the town goes over), then the Magic slider (place auras and
+   misfires; the kit needs its own misfire table, the 5e SRD has none).
+
 ## Known problems
 
 - The world builder guesses roughly: a compass rose can read as land, climate runs too cold, some words make the wrong

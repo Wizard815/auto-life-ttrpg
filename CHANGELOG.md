@@ -43,6 +43,35 @@ code mods; stacked on the Director).
   someone a goal they already have; the Director's log says "go to Millbrook"; "GM", not "DM", in what Alexandria shows.
 - **Fix:** assistant tool paths start with `/codemods/...` (Alexandria gave "World not found" for every write tool).
 
+From the research report "Auto Life for the Game Master" (2026-12-30), five pieces for the GM:
+
+- **A soak test and a slider sweep** (`tests/test_soak.gd`, `tools/sweep.gd`): 60 days of the big continent through
+  the sidecar, checked every day (no one dead comes back, plot and group members are real people, money is a number,
+  places are real), what the GM and a party are sent has no engine stand-ins, alarms for a world that goes quiet, one
+  side holding 90% of towns, groups ending at once, or too much news a day; two worlds from one seed match after 30
+  days, and the day-30 fingerprint is kept in `tests/data/golden.json` (`GOLDEN_UPDATE=1` writes it again). The sweep
+  runs each feel slider low and high and prints a line per run.
+- **Fix:** the engine's `PLACEHOLDER` marker no longer leaves the sidecar in `text_ids` or `tale`.
+- **Fix:** the War slider did nothing where sides march on their own schedule (every side on the continent); it now
+  scales a side's own `march_every` too (slider `faction_scales`, from the data's value).
+- **Ready hooks and town history** (kit `LifeHooks`): relics sides want and don't hold, notable items lying where
+  their owner fell or kept as plunder, and living people whose blood claims a seat someone else holds. "What locals
+  say": a town's lore, every change of hands, the big events there. Sidecar `hooks`, `history`; tools
+  `auto_life_hooks`, `auto_life_town_history`; "Ready hooks" on the Living world tab.
+- **Clocks and since last session** (kit `LifeClocks`): plots (striking, found out), arcs, monster risings, causes
+  heating a town and GM deadlines as 4, 6 or 8-part clocks; the GM marks a session and "since last session" shows
+  what is coming for the party, the news that mattered (merged, ranked), town by town, and the clocks that moved.
+  Sidecar `clocks`, `since`, `session`; tools `auto_life_since`, `auto_life_clocks`; both on the Living world tab,
+  and players see the open clocks on the board.
+- **The party's standing** (kit feature `standing`, `LifeStanding`; plugin `standing`): -50..50 per side in bands
+  from hunted to revered, moved by deeds the GM records (minor, major, huge; small deeds only go so far; a side's
+  enemies at war feel the opposite by half), every change with its reason; weak standing fades; sides that hate the
+  party send hunters or put a price on it, sides that admire it send offers (news for the GM). Sidecar `standing`;
+  tool `auto_life_standing`; the after-session form on the Living world tab; players see bands on the board.
+- **The Architect cites what happened:** its brief gives each news line an id and adds the plots, groups, clocks past
+  half and the party's standing; every move must cite an id from the brief, and a move that cites nothing real is
+  dropped (the GM's note says how many).
+
 ## 0.6.0 (unreleased)
 
 The Alexandria code mod becomes a full super addon (needs Alexandria with code mod plugins, pages and the
