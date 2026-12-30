@@ -117,5 +117,14 @@ func _init() -> void:
 	for e in sv.handle("GET", "/w/l1/events", { "who": "gm", "limit": "500" }, {})[1].events:
 		kinds[e.kind] = int(kinds.get(e.kind, 0)) + 1
 	print("  events in 120 days: ", kinds)
+	# Rival factions: quiet by default (no war starts by itself), or the DM picks "war" (rivals start at war).
+	check(w.data.diplomacy.war_chance == 0.0 and w.data.factions.the_crown.aggression == 0.1 and w.s.wars.is_empty(), "quiet by default: no war chance, no wars")
+	var r2 := sv.handle("POST", "/w/l2/builder/lk", {}, { "lk": Marshalls.raw_to_base64(export()) })
+	sv.handle("POST", "/w/l2/builder/image", {}, { "image": Marshalls.raw_to_base64(picture().save_png_to_buffer()), "cell": 8 })
+	check(sv.handle("POST", "/w/l2/builder/settings", {}, { "conflict": "war" })[1].settings.conflict == "war", "the DM sets rivals to war")
+	r2 = sv.handle("POST", "/w/l2/builder/build", {}, { "seed": 4 })
+	var w3: LifeWorld = sv.worlds["l2"]
+	check(r2[0] == 200 and w3.data.wars.any(func(p): return p.has("the_crown") and p.has("salt_guild")), "rivals start at war: %s" % [w3.data.get("wars")])
+	check(w3.factions.enemies_of("the_crown").has("salt_guild") and w3.data.diplomacy.war_chance > 0.0, "the engine has them at war")
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
