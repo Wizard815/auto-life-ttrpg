@@ -166,7 +166,9 @@ func crime(party: String, side: String, size: String, why: String) -> Dictionary
 
 func heat_of(party: String, side: String) -> Dictionary:
 	var h: Dictionary = s.standing.get("heat", {}).get("%s|%s" % [party, side], {})
-	return { "heat": int(h.get("heat", 0)), "wanted": int(h.get("wanted", 0)), "label": WANTED[int(h.get("wanted", 0))] }
+	var hunter := str(h.get("hunter", ""))
+	return { "heat": int(h.get("heat", 0)), "wanted": int(h.get("wanted", 0)), "label": WANTED[int(h.get("wanted", 0))],
+		"hunter": hunter if int(h.get("wanted", 0)) >= 2 and w.agents.alive(hunter) else "" }
 
 
 func _cool() -> void:
@@ -193,13 +195,42 @@ func _answer_wanted() -> void:
 		h.answered = w.day()
 		var towns: Array = w.factions.settlements_of(ps[1])
 		var town := str(towns[0]) if not towns.is_empty() else ""
+		# From Wanted 2 the hunt has a face: a named fighter of that side (or a sell-sword it pays) takes the bounty.
+		var hunter := _hunter(h, ps[1]) if lv >= 2 else ""
+		var by := " %s takes it up" % hunter if hunter != "" else ""
 		var t: Array = [
 			["wanted_notice", "notices at the gates of %s's towns ask after the party" % ps[1], ["all"]],
-			["wanted_bounty", "%s posts a bounty on the party" % ps[1], ["gm"]],
-			["wanted_squad", "%s sends a squad to hunt the party down" % ps[1], ["gm"]],
+			["wanted_bounty", "%s posts a bounty on the party;%s" % [ps[1], by] if by != "" else "%s posts a bounty on the party" % ps[1], ["gm"]],
+			["wanted_squad", "%s sends a squad to hunt the party down%s" % [ps[1], ", led by %s" % hunter if hunter != "" else ""], ["gm"]],
 			["wanted_orders", "%s's soldiers have orders to take the party on sight" % ps[1], ["gm"]],
 		][lv - 1]
-		w.event(t[0], town, t[1], { "faction": ps[1], "party": ps[0], "vis": t[2], "salience": 0.5 + 0.1 * lv })
+		w.event(t[0], town, t[1], { "faction": ps[1], "party": ps[0], "vis": t[2], "salience": 0.5 + 0.1 * lv, "agent": hunter })
+
+
+const HUNTER_ROLES := ["captain", "knight", "soldier", "guard", "mercenary", "adventurer"]
+
+
+## The one hunting the party for a side: kept while alive, else the side's best fighter (its own first, then a
+## sell-sword anywhere). "" when no one fits.
+func _hunter(h: Dictionary, side: String) -> String:
+	if w.agents.alive(str(h.get("hunter", ""))):
+		return str(h.hunter)
+	var best := ""
+	var top := -INF
+	for id: String in w.s.agents:
+		var a: Dictionary = w.s.agents[id]
+		var role := str(a.get("role", ""))
+		if not w.agents.alive(id) or not role in HUNTER_ROLES or str(a.get("name", "")) == "":
+			continue
+		var own := str(a.get("faction", "")) == side
+		if not own and not role in ["mercenary", "adventurer"]:
+			continue
+		var score := (10.0 if own else 0.0) + float(a.get("fame", 0.0)) + float(a.get("power", 0.0)) * 0.1
+		if score > top:
+			top = score
+			best = id
+	h.hunter = best
+	return best
 
 
 func renown(party: String) -> Dictionary:

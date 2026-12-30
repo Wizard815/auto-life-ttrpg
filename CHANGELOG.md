@@ -87,6 +87,9 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   not queued again (it had asked to press the same front five times; the GM is told "n already waiting"), and a
   misspelt or named id ("aleel_rosell", "Corila") is mended to the id it plainly means (one or two letters off, no
   other id as close) before the world sees it.
+- **The hunt has a face.** From Wanted 2 a side's bounty goes to a named hunter (its best fighter, else a sell-sword),
+  named in the news, the standing table and the prep sheet; a side hunting the party is a front card ("bounty, squads,
+  taken on sight" as portents, the hunter as its cast), and "a portent comes true" makes the hunt a step worse.
 - **Locks.** The GM locks a person or a town (Living world tab, `POST lock`/`unlock`, Minerva's `auto_life_lock`):
   the world can't kill a locked person or ruin a locked town, "only the players can" leaves it to the table, and the
   Architect is told who is locked and its moves to kill them are dropped. Locks live in the world's state, so they last

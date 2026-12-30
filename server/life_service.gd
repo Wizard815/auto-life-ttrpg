@@ -875,6 +875,7 @@ func _standing(w: LifeWorld, method: String, op: String, query: Dictionary, body
 	if method == "GET" and op == "":
 		var v := m.view(party).map(func(x):
 			x.side_name = _name_of(nm, str(x.side))
+			x.hunter_name = _name_of(nm, str(x.hunter)) if str(x.get("hunter", "")) != "" else ""
 			for l in x.log:
 				l.why = str(l.why)
 				l.from_name = _name_of(nm, str(l.from)) if str(l.from) != "" else ""

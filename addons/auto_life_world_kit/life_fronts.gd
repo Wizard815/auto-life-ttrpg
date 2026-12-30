@@ -8,7 +8,7 @@ extends RefCounted
 ## can_advance: false for a war (armies move it), a united rising (its host marches by the sim's dice) and a plot about
 ## to strike.
 ## advance(id): the GM's one-click "a portent comes true": the threat moves a step on (a plot an eighth nearer, a
-## rising a step angrier, a group makes its demand). Logged in the GM's hand (LifeDirector) when there is one.
+## rising a step angrier, a group makes its demand, a hunt for the party a Wanted step worse). Logged in the GM's hand (LifeDirector) when there is one.
 
 const MAX := 3
 
@@ -64,6 +64,20 @@ static func fronts(w: LifeWorld, count := MAX) -> Array:
 			"cast": [w.agents.lord_of(a), w.agents.lord_of(b)].filter(func(x): return x != ""), "portents": ["%s's army marches" % big, "a town of %s is besieged" % small, "%s sues for peace or breaks" % small],
 			"doom": "%s holds no more towns" % small, "stakes": "Can %s hold out, and what will it give for help?" % small,
 			"score": 0.5 + 0.1 * float(w.factions.settlements_of(small).size() <= 2), "secret": false, "can_advance": false })
+	# A side hunting the party (Heat and Wanted, LifeStanding): the hunt is a front, its portents the Wanted steps left.
+	var st_mod := w.module("standing")
+	for key: String in w.s.get("standing", {}).get("heat", {}):
+		var h: Dictionary = w.s.standing.heat[key]
+		var ks := key.split("|")
+		var lv := int(h.get("wanted", 0))
+		if lv == 0 or not w.faction_alive(ks[1]):
+			continue
+		var hv: Dictionary = st_mod.heat_of(ks[0], ks[1]) if st_mod != null else {}
+		var steps := ["%s posts a bounty on the party" % ks[1], "%s sends squads after the party" % ks[1], "%s's soldiers take the party on sight" % ks[1]]
+		all.append({ "id": "hunt:%s:%s" % [ks[0], ks[1]], "kind": "hunt", "name": "%s's hunt for the party" % ks[1], "impulse": "to bring the party in",
+			"cast": [str(hv.get("hunter", ""))].filter(func(x): return x != ""), "portents": steps.slice(lv - 1),
+			"doom": "the party is taken, or must leave %s's lands" % ks[1], "stakes": "Does the party pay, hide, or fight %s?" % ks[1],
+			"score": 0.45 + 0.1 * lv, "secret": false, "can_advance": lv < 4 })
 	all.sort_custom(func(x, y): return float(x.score) > float(y.score))
 	return all.slice(0, count)
 
@@ -102,6 +116,16 @@ static func advance(w: LifeWorld, id: String) -> Dictionary:
 			else:
 				g.ultimatum = int(g.ultimatum) - 7
 				note = "%s's patience runs shorter" % g.name
+		"hunt":
+			var h: Dictionary = w.s.get("standing", {}).get("heat", {}).get("%s|%s" % [parts[1], parts[2] if parts.size() > 2 else ""], {})
+			if h.is_empty() or int(h.get("wanted", 0)) == 0:
+				return { "ok": false, "note": "no one is hunting that party" }
+			if int(h.wanted) >= 4:
+				return { "ok": false, "note": "the hunt is already at its worst: taken on sight" }
+			h.wanted = int(h.wanted) + 1
+			h.last_crime = w.day()
+			h.answered = -999
+			note = "%s's hunt for the party grows: %s" % [parts[2], LifeStanding.WANTED[int(h.wanted)]]
 		_:
 			return { "ok": false, "note": "that front can't be moved on by hand (wars move by the sim's own armies)" }
 	var dir := w.module("director")
