@@ -60,21 +60,42 @@ func setup() -> void:
 				s.magic.auras[str(a.place)] = { "kind": str(a.get("kind", "arcane")) if str(a.get("kind", "")) in KINDS else "arcane",
 					"level": clampi(int(a.get("level", 1)), 1, 7), "surges": 0, "last": -1 }
 		return
-	var m := magic()
-	var share := 0.06 * m
+	_place_auras(magic())
+	# Relics set the tone of their place.
+	for id: String in w.s.get("relics", {}):
+		_relic_tone(id)
+
+
+## The world's own auras for a Magic level: a wild place holds one when its roll (the kit's dice, the same for the
+## place every time) is under 0.08 x Magic. Moving the slider later adds the places now under it and lets the ones now
+## over it fade (only auras the world placed itself: never ones set by hand, by relics or by a patron).
+func _place_auras(m: float) -> void:
+	var share := 0.08 * m
 	for place: String in w.map.places:
 		var k := w.map.kind_of(place)
 		var wild := k in ["wild", "ruin", "site", "dungeon", "lair", "fort", "shrine", "tower", "cave", "relic"] or str(place).begins_with("relic_")
 		if not wild:
 			continue
+		var has: bool = s.magic.auras.has(place)
 		if _roll(["aura", place]) >= share:
+			if has and s.magic.auras[place].get("natural", false):
+				s.magic.auras.erase(place)
+			continue
+		if has:
 			continue
 		var level := 1 + int(_roll(["level", place]) * 3.0 * minf(m, 1.5))
 		var kind: String = KINDS[int(_roll(["kind", place]) * 4.0) % 4]
-		s.magic.auras[place] = { "kind": kind, "level": clampi(level, 1, 5), "surges": 0, "last": -1 }
-	# Relics set the tone of their place.
-	for id: String in w.s.get("relics", {}):
-		_relic_tone(id)
+		s.magic.auras[place] = { "kind": kind, "level": clampi(level, 1, 5), "surges": 0, "last": -1, "natural": true }
+	s.magic.placed_at = m
+
+
+## The Magic slider moved since the auras were placed: place them again for the new level.
+func _rescale() -> void:
+	if _cfg().get("auras", null) is Array:
+		return
+	var m := magic()
+	if not is_equal_approx(float(s.magic.get("placed_at", 1.0)), m):
+		_place_auras(m)
 
 
 func loaded() -> void:
@@ -94,6 +115,7 @@ func _relic_tone(id: String) -> void:
 
 
 func daily() -> void:
+	_rescale()
 	if w.day() % 7 != 3:
 		return
 	var m := magic()
@@ -120,6 +142,7 @@ func daily() -> void:
 
 ## The aura at a place (or near it, within half a day), and what it means for a spell cast there.
 func at(place: String) -> Dictionary:
+	_rescale()
 	var a: Dictionary = s.magic.auras.get(place, {})
 	var where := place
 	if a.is_empty():
@@ -148,6 +171,7 @@ func misfire(place: String, who := "") -> Dictionary:
 
 
 func view() -> Array:
+	_rescale()
 	var out := []
 	for place: String in s.magic.auras:
 		var a: Dictionary = s.magic.auras[place]

@@ -82,6 +82,11 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   hooks. Sidecar `magic`, `misfire`; tool `auto_life_magic`.
 - **Three clues** (the Alexandrian's Three Clue Rule): a plot with fewer than three leads left for the party to find is
   flagged on the Director page and in "since last session".
+- **The slider sweep takes seeds and writes a CSV** (`SEEDS=7,8,9 CSV=sweep.csv`), counts groups and auras, and
+  sweeps the Groups, Magic and Monsters sliders too. **It found the Magic slider did nothing in a living world**
+  (auras were placed once, at the Magic level the world was made with): moving it now wakes or fades the world's own
+  auras (never hand-set, relic or patron ones). Aura share 0.08 x Magic (was 0.06, too few to tell levels apart).
+  Golden fingerprint refreshed.
 - **Groups merge, split and spread** (causes steps 5b-5d; Pathfinder kingdoms, Imperator and Qud's spreading
   rebellions): two groups of one cause within a day of each other join (16 at most); a member of a group of six or more
   who has come to dislike the leader may split off with those who like them better; a group that takes a town lights

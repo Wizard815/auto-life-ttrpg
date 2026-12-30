@@ -5,10 +5,15 @@ extends SceneTree
 ## or freezing. Not a test: it prints, and flags a run that looks broken.
 ##   godot --headless --path . -s tools/sweep.gd            (about a minute)
 ##   DAYS=120 SLIDERS=war,chaos godot --headless --path . -s tools/sweep.gd
+##   SEEDS=7,8,9 CSV=/tmp/sweep.csv godot --headless --path . -s tools/sweep.gd   (several seeds; a CSV row per run
+##   for a spreadsheet or a heatmap: slider, value, seed and every number)
 
-func _run(values: Dictionary, days: int) -> Dictionary:
+const COLS := ["events", "big", "deaths", "battles", "groups", "auras", "alive", "towns_changed", "seconds", "flag"]
+
+
+func _run(values: Dictionary, days: int, seed := 7) -> Dictionary:
 	var sv := LifeService.new(OS.get_user_data_dir().path_join("sweep-%d" % Time.get_ticks_usec()))
-	sv.handle("POST", "/w/s/create", {}, { "world": "continent", "seed": 7 })
+	sv.handle("POST", "/w/s/create", {}, { "world": "continent", "seed": seed })
 	if not values.is_empty():
 		sv.handle("POST", "/w/s/macros", {}, { "values": values })
 	var w: LifeWorld = sv.worlds["s"]
@@ -39,6 +44,8 @@ func _run(values: Dictionary, days: int) -> Dictionary:
 		if w.place_owner(p) != owners[p]:
 			changed += 1
 	n.alive = "%d/%d" % [alive, alive0]
+	n.groups = w.s.get("causes", {}).get("groups", {}).size()
+	n.auras = w.s.get("magic", {}).get("auras", {}).size()
 	n.towns_changed = changed
 	n.seconds = (Time.get_ticks_msec() - t0) / 1000.0
 	n.flag = ""
@@ -51,14 +58,27 @@ func _run(values: Dictionary, days: int) -> Dictionary:
 
 func _init() -> void:
 	var days := int(OS.get_environment("DAYS")) if OS.get_environment("DAYS") != "" else 60
-	var sliders := ["lethality", "war", "chaos", "gossip"]
+	var sliders := ["lethality", "war", "chaos", "gossip", "groups", "magic", "monsters"]
 	if OS.get_environment("SLIDERS") != "":
 		sliders = OS.get_environment("SLIDERS").split(",")
-	print("slider     value  events  big  deaths  battles  alive    towns_changed  s     flag")
-	var base := _run({}, days)
-	print("%-10s %5s  %6d %4d %7d %8d  %-8s %13d  %4.1f  %s" % ["(as is)", "1", base.events, base.big, base.deaths, base.battles, base.alive, base.towns_changed, base.seconds, base.flag])
+	var seeds := [7]
+	if OS.get_environment("SEEDS") != "":
+		seeds = Array(OS.get_environment("SEEDS").split(",")).map(func(x): return int(x))
+	var csv: FileAccess = null
+	if OS.get_environment("CSV") != "":
+		csv = FileAccess.open(OS.get_environment("CSV"), FileAccess.WRITE)
+		csv.store_line(",".join(["slider", "value", "seed"] + COLS))
+	print("slider     value  seed  events  big  deaths  battles  groups  auras  alive    towns_changed  s     flag")
+	var runs := [["(as is)", 1.0]]
 	for sl in sliders:
 		for v in [0.2, 2.0]:
-			var r := _run({ sl: v }, days)
-			print("%-10s %5s  %6d %4d %7d %8d  %-8s %13d  %4.1f  %s" % [sl, str(v), r.events, r.big, r.deaths, r.battles, r.alive, r.towns_changed, r.seconds, r.flag])
+			runs.append([sl, v])
+	for seed in seeds:
+		for run in runs:
+			var r := _run({} if run[0] == "(as is)" else { run[0]: run[1] }, days, seed)
+			print("%-10s %5s  %4d  %6d %4d %7d %8d %7d %6d  %-8s %13d  %4.1f  %s" % [run[0], str(run[1]), seed, r.events, r.big, r.deaths, r.battles, r.groups, r.auras, r.alive, r.towns_changed, r.seconds, r.flag])
+			if csv != null:
+				csv.store_line(",".join([run[0], str(run[1]), str(seed)] + COLS.map(func(c): return str(r[c]))))
+	if csv != null:
+		csv.close()
 	quit(0)

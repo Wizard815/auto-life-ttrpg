@@ -57,6 +57,13 @@ func _init() -> void:
 	check(misfired > 0 and misfired < 40, "some spells misfire there, not all (%d of 40)" % misfired)
 	check(sv.handle("POST", "/w/g1/misfire", {}, { "place": "atlantis" })[0] == 400, "an unknown place is refused")
 	# Surges over time; strong auras grow.
+	var n1: int = sv.handle("GET", "/w/g1/magic", {}, {})[1].auras.size()
+	sv.handle("POST", "/w/g1/macros", {}, { "values": { "magic": 2.0 } })
+	var n2: int = sv.handle("GET", "/w/g1/magic", {}, {})[1].auras.size()
+	check(n2 > n1, "turning Magic up in a living world wakes more places (%d -> %d)" % [n1, n2])
+	sv.handle("POST", "/w/g1/macros", {}, { "values": { "magic": 0.2 } })
+	var n3: int = sv.handle("GET", "/w/g1/magic", {}, {})[1].auras.size()
+	check(n3 < n1, "and turning it down lets them fade (%d)" % n3)
 	sv.handle("POST", "/w/g1/macros", {}, { "values": { "magic": 2.0 } })
 	sv.handle("POST", "/w/g1/advance", {}, { "days": 120 })
 	var surges: Array = w.s.events.filter(func(e): return e.kind == "magic_surge")
