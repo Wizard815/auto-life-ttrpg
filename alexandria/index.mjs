@@ -523,7 +523,9 @@ function routes(d) {
   // ---- "Meanwhile..." (players: what reached the party since the last session; the GM sees the same text to read) ----
   r.get('/meanwhile', handler(async (req, res) => {
     const row = needLink(d, res);
-    const here = (isGM(res) && req.query?.place ? await placeOf(d, worldOf(res), req.query.place) : await partyPlaceNow(d, worldOf(res))) ?? '';
+    let here = (isGM(res) && req.query?.place ? await placeOf(d, worldOf(res), req.query.place) : await partyPlaceNow(d, worldOf(res))) ?? '';
+    // The GM with the party in no known town: what the party could have heard anywhere (never the GM's secrets).
+    if (!here && isGM(res)) here = '*';
     // The GM gets what the players would get, so it can be read aloud: always as the party hears it.
     const who = isGM(res) ? (d.env.ALX_AUTO_LIFE_PARTY || 'main') : whoOf(d, res);
     const out = await sidecar(d, 'GET', `/w/${row.life_id}/meanwhile?who=${q(who)}&place=${q(here)}&count=${q(Math.max(1, Math.min(20, Number(req.query?.count) || 7)))}`);

@@ -287,7 +287,7 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			# merged, oldest first, ready to read aloud. Only what "who" may hear at "place" (never the GM's secrets).
 			var mw_who := _who(query.get("who", ""))
 			var mw_place := str(query.get("place", ""))
-			if mw_place != "" and not _has_place(w, mw_place):
+			if mw_place != "" and mw_place != "*" and not _has_place(w, mw_place):
 				return [400, { "error": "no place '%s'" % mw_place }]
 			var mk := LifeClocks.last_mark(w)
 			var from := int(query.get("since_day", mk.get("day", 0)))
@@ -296,13 +296,13 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 				var e: Dictionary = w.s.events[i]
 				if int(e.day) < from:
 					break
-				if float(e.get("salience", 1.0)) >= 0.3 and may_hear(w, e, mw_who, mw_place):
+				if float(e.get("salience", 1.0)) >= 0.35 and not str(e.kind) in ["weather", "state", "price_high", "price_low", "standing"] and may_hear(w, e, mw_who, mw_place):
 					heard.append(_public(e, w))
 				if heard.size() >= 2000:
 					break
 			var nmw := _names(w)
 			for e: Dictionary in heard:
-				e.region_name = _name_of(nmw, str(e.get("region", "")))
+				e.region_name = _name_of(nmw, str(e.get("region", ""))).capitalize()
 			var kept := LifeNewsBudget.trim(heard, 3)
 			kept.sort_custom(func(a, b): return float(a.get("salience", 0)) > float(b.get("salience", 0)))
 			kept = kept.slice(0, clampi(int(query.get("count", 7)), 1, 20))
@@ -449,7 +449,7 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			if budget > 0:
 				var nm := _names(w)
 				for e: Dictionary in out:
-					e.region_name = _name_of(nm, str(e.get("region", "")))
+					e.region_name = _name_of(nm, str(e.get("region", ""))).capitalize()
 				out = LifeNewsBudget.trim(out, budget).slice(0, limit)
 			return [200, { "events": out }]
 		["GET", "digest"]:
