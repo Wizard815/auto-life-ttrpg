@@ -27,7 +27,6 @@
 				"personality"
 			]
 		},
-
 		"arcs": {
 			"label": "Arcs, plots and quests",
 			"script": "life_arcs.gd",
@@ -81,6 +80,16 @@
 			],
 			"uses": [
 				"canon"
+			]
+		},
+		"pacts": {
+			"label": "Patron pacts for cult groups",
+			"script": "life_pacts.gd",
+			"requires": [
+				"causes"
+			],
+			"uses": [
+				"magic"
 			]
 		}
 	}

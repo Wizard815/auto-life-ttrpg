@@ -82,6 +82,12 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   hooks. Sidecar `magic`, `misfire`; tool `auto_life_magic`.
 - **Three clues** (the Alexandrian's Three Clue Rule): a plot with fewer than three leads left for the party to find is
   flagged on the Director page and in "since last session".
+- **Patron pacts** (kit `LifePacts`, feature `pacts`; Stellaris's patron pacts, ideas only): a cult group may bind
+  itself to a power (arcane, fey, holy or infernal; who it is stays the GM's). Secret ranks deepen with time (60,
+  180, 360, 600 days by default; Stellaris uses years): bolder (+25% strength per rank when it demands land), the
+  patron's mark (an aura of its kind at home), strange lights (everyone there sees), the patron calls in its due. Each
+  month someone may go missing at the home. Too few members and the pact breaks, angrily. A secret 4-segment clock;
+  on the Director page; sidecar `pacts`; tool `auto_life_pacts`. Golden fingerprint refreshed (new state section).
 - **"Meanwhile..."**: what reached the party since the last session mark, up to 7 lines, the same news merged, oldest
   first, as the party heard it (and only what the GM showed, with "News you approve" on). On the players' board, and
   for the GM to read aloud or copy under "Since last session". Sidecar `meanwhile`; tool `auto_life_meanwhile`.

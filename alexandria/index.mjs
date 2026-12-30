@@ -581,6 +581,11 @@ function routes(d) {
   }));
 
   // ---- magic in the world (GM): auras, and whether a spell cast somewhere misfires ----
+  r.get('/pacts', handler(async (_req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    return sidecar(d, 'GET', `/w/${row.life_id}/pacts`);
+  }));
   r.get('/magic', handler(async (req, res) => {
     needGM(res);
     const row = needLink(d, res);
@@ -987,6 +992,8 @@ export default {
     { name: 'auto_life_fronts', description: "Fronts (GM): the top threats the living world runs (plots, monster risings, groups set on a town or a person, wars), each with its impulse (what it wants), cast, next portents in order, doom (what happens if no one stops it) and a stakes question. Read before a session to pick what to put in the party's way. op view { count }. op advance { id }: a portent comes true, the threat moves a step on (only when the GM asks).", write: true, gmOnly: true,
       props: { op: { type: 'string', enum: ['view', 'advance'] }, id: { type: 'string' }, count: { type: 'integer' } }, required: ['op'],
       call: (a) => (a.op === 'advance' ? { method: 'POST', path: path('front'), body: { id: a.id ?? '' } } : { method: 'GET', path: path(`fronts?count=${q(a.count ?? 3)}`) }) },
+    { name: 'auto_life_pacts', description: "Patron pacts (GM, secret): which cult groups have bound themselves to a power (arcane, fey, holy or infernal; who it is, is yours to say), how deep the pact runs (rank 0-4: bolder, the patron's mark as an aura at their home, strange signs, the patron calls in its due) and when it deepens next. People going missing at a cult's home is the patron's due.", gmOnly: true, props: {},
+      call: () => ({ method: 'GET', path: path('pacts') }) },
     { name: 'auto_life_magic', description: "Magic in the living world (GM): places that hold old power (auras: arcane, fey, holy, infernal, level 1 to 7; the Magic feel slider sets how many and how strong). op view: every aura. op at { place }: the aura at or near a place and the chance a spell cast there misfires (as a d20 of N or less). op misfire { place, who }: a spell was cast there at the table; the sim's dice say whether it misfired and how, from the kit's own table. Use it when a caster works magic somewhere strange.", write: true, gmOnly: true,
       props: { op: { type: 'string', enum: ['view', 'at', 'misfire'] }, place: { type: 'string' }, who: { type: 'string' } }, required: ['op'],
       call: (a) => (a.op === 'misfire' ? { method: 'POST', path: path('misfire'), body: { place: a.place ?? '', who: a.who ?? '' } }

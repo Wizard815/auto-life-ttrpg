@@ -27,6 +27,7 @@ extends RefCounted
 ##   GET  /w/<id>/mind     ?agent&who&about       a person's mind (LifeMinds.mind): the GM sees traits, drives, opinions, memory
 ##   POST /w/<id>/sway     { of, about, approach, margin, coins, why, by, toward }   the table works on someone's mind
 ##   GET  /w/<id>/brief    ?since_day&count       what an architect model reads to steer the world (LifeMinds.brief)
+##   GET  /w/<id>/pacts                       cults' patron pacts: patron kind, rank 0..4, next rank (GM)
 ##   GET  /w/<id>/magic    ?place              every aura (GM), or the aura at a place and a spell's misfire chance there
 ##   POST /w/<id>/misfire  { place, who }      a spell cast there: did it misfire, and how (the kit's own table)
 ##   POST /w/<id>/preview/<act> {…}          a dry run of a Director move: what would happen, then put back (GM)
@@ -244,6 +245,15 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			return [200, { "day": w.day(), "date": w.date_string(), "sides": sides,
 				"chronicle": chron.slice(maxi(0, chron.size() - limit)).map(func(c): return { "date": c.date, "day": c.day, "text": _named(nm, str(c.text)), "place": _name_of(nm, str(c.get("place", ""))) }),
 				"stories": stories, "risings": risings }]
+		["GET", "pacts"]:
+			# Patron pacts (GM): which cults made one, with what kind of power, how deep it runs and when it deepens.
+			var pm := w.module("pacts") as LifePacts
+			if pm == null:
+				return [409, { "error": "this world has no pacts (data 'pacts')" }]
+			var nm := _names(w)
+			return [200, { "day": w.day(), "pacts": pm.view().map(func(p):
+				p.home_name = _name_of(nm, str(p.home))
+				return p) }]
 		["GET", "magic"]:
 			# Magic in the world (GM): every aura, or the aura at a place and a spell's misfire chance there.
 			var mg := w.module("magic") as LifeMagic
@@ -888,6 +898,8 @@ func _create(id: String, body: Dictionary) -> Array:
 		d.standing = {}
 	if not d.has("magic"):
 		d.magic = {}
+	if not d.has("pacts"):
+		d.pacts = {}
 	DirAccess.make_dir_recursive_absolute(_dir(id))
 	# world.bin is the exact copy the world is rebuilt from (Godot's JSON reader is off in the last digit for about a
 	# third of decimals, so a world rebuilt from JSON would drift); world.json is there for people to read.
@@ -919,6 +931,8 @@ func _make(d: Dictionary) -> LifeWorld:
 		d.standing = {}
 	if d.has("arcs") and not d.has("magic"):
 		d.magic = {}
+	if d.has("arcs") and not d.has("pacts"):
+		d.pacts = {}
 	var w := LifeWorld.new(d)
 	w.set_meta("kit", LifeKit.attach(w))
 	return w

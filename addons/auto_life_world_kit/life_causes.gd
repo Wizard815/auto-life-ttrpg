@@ -382,6 +382,9 @@ func land_odds(gid: String) -> Dictionary:
 	if lr.is_empty() or st.is_empty():
 		return {}
 	var men := float(g.members.size() + 1) * float(lr.per_member) * w.knob("groups")
+	var pacts := w.module("pacts") as LifePacts
+	if pacts != null:
+		men *= pacts.strength(gid)  # a patron's favour
 	var fort := float(w.data.get("settlements", {}).get(g.home, {}).get("fort", 1.5))
 	# The town's own guards behind its walls, and the help its side can send (a share of its army).
 	var owner := w.factions.owner_of(g.home)
@@ -539,11 +542,20 @@ func view(name_of: Callable) -> Dictionary:
 		gs.append({ "id": gid, "name": g.name, "kind": g.kind, "cause": g.cause, "leader": name_of.call(g.leader), "leader_id": g.leader,
 			"members": g.members.map(func(m): return { "id": m, "name": name_of.call(m) }), "home": name_of.call(g.home), "home_id": g.home,
 			"formed": g.formed, "state": g.state, "note": g.note, "realm": name_of.call(str(g.get("realm", ""))) if str(g.get("realm", "")) != "" else "",
-			"demands_since": int(g.get("ultimatum", -1)), "land": land_odds(gid) if g.state == "active" else {} })
+			"demands_since": int(g.get("ultimatum", -1)), "land": land_odds(gid) if g.state == "active" else {},
+			"pact": _pact_of(gid) })
 	return { "causes": cs, "groups": gs, "wants": WANTS, "kinds": KINDS }
 
 
 # ---- helpers ----------------------------------------------------------------------------------------------------------
+
+## A cult's patron pact for the GM's view ({} without one).
+func _pact_of(gid: String) -> Dictionary:
+	var p: Dictionary = w.s.get("pacts", {}).get(gid, {})
+	if p.is_empty():
+		return {}
+	return { "patron": p.patron, "patron_name": LifePacts.PATRONS.get(p.patron, p.patron), "rank": int(p.rank), "broken": p.get("broken", false) }
+
 
 ## The "groups" feel slider (LifeMacros), 1 without one.
 func _feel() -> float:

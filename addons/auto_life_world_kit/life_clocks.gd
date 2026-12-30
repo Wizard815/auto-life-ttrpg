@@ -10,6 +10,7 @@ extends RefCounted
 ##   rising    a monster rising's fury toward uniting under a warlord
 ##   cause     a cause's heat in its hottest town, until a group forms there
 ##   goal      a GM-set goal, by the days left to its deadline
+##   pact      a cult's patron pact (LifePacts), by its rank: 4 segments, secret
 ##   uprising  a group's demand for its town, by the days left before it rises
 ##
 ## Since last session: the GM marks a session (POST session); the next look compares with that mark, in three lanes:
@@ -104,6 +105,13 @@ static func clocks(w: LifeWorld) -> Array:
 			var x := float(w.day() - int(g.made)) / span
 			out.append({ "id": "goal:" + gid, "kind": "goal", "name": "%s's deadline to %s %s" % [g.agent, g.kind, g.target], "segments": 6,
 				"filled": _fill(x, 6), "value": snappedf(x, 0.01), "secret": bool(g.get("secret", false)), "source": gid, "fills": "the deadline passes" })
+	var pm := w.module("pacts") as LifePacts
+	if pm != null:
+		for p: Dictionary in pm.view():
+			if p.broken:
+				continue
+			out.append({ "id": "pact:" + str(p.group), "kind": "pact", "name": "%s's pact with %s" % [p.group_name, p.patron_name], "segments": 4,
+				"filled": int(p.rank), "value": snappedf(float(p.rank) / 4.0, 0.01), "secret": true, "source": p.group, "fills": "the patron calls in its due" })
 	return out
 
 
