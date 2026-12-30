@@ -131,7 +131,7 @@ async function clocks() {
   const v = await call('GET', 'clocks').catch(() => null);
   if (!v || !v.clocks.length) return show('clock-box', false);
   show('clock-box', true);
-  const order = { plot: 0, rising: 1, cause: 2, arc: 3, goal: 4 };
+  const order = { uprising: 0, plot: 1, rising: 2, cause: 3, arc: 4, goal: 5 };
   const list = v.clocks.slice().sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9) || b.filled / b.segments - a.filled / a.segments);
   el('clocks').innerHTML = `<table class="small"><tr><th>Clock</th><th></th><th>When it fills</th></tr>${list.map((c) => `<tr><td>${esc(c.name)}${c.secret ? ' <span class="tag">secret</span>' : ''}</td><td>${bar(c)}</td><td class="muted">${esc(c.fills)}</td></tr>`).join('')}</table>`;
   fit();

@@ -10,6 +10,7 @@ extends RefCounted
 ##   rising    a monster rising's fury toward uniting under a warlord
 ##   cause     a cause's heat in its hottest town, until a group forms there
 ##   goal      a GM-set goal, by the days left to its deadline
+##   uprising  a group's demand for its town, by the days left before it rises
 ##
 ## Since last session: the GM marks a session (POST session); the next look compares with that mark, in three lanes:
 ##   coming    bangs that will come looking for the party: clocks at 3/4 or more, beats due soon, plots near striking
@@ -84,6 +85,15 @@ static func clocks(w: LifeWorld) -> Array:
 		var x := float(h[best]) / 20.0
 		out.append({ "id": "cause:%s:%s" % [cid, best], "kind": "cause", "name": "a %s group forms in %s" % [str(causes.get("made", {}).get(cid, {}).get("want", cid)), best],
 			"segments": 6, "filled": _fill(x, 6), "value": snappedf(x, 0.01), "secret": true, "source": cid, "fills": "a group forms" })
+	# A group's demand for its home town: when it runs out, the town goes over or the group is crushed.
+	var cz := w.module("causes")
+	for gid: String in causes.get("groups", {}):
+		var g: Dictionary = causes.groups[gid]
+		if g.state == "active" and g.has("ultimatum") and cz != null:
+			var days := maxf(1.0, float(cz._land_rules().get("ultimatum_days", 14)))
+			var x := float(w.day() - int(g.ultimatum)) / days
+			out.append({ "id": "uprising:" + gid, "kind": "uprising", "name": "%s takes %s" % [g.name, g.home], "segments": 4,
+				"filled": _fill(x, 4), "value": snappedf(x, 0.01), "secret": false, "source": gid, "fills": "the town goes over, or they are crushed" })
 	if w.has_module("director"):
 		var goals: Dictionary = w.s.get("director", {}).get("goals", {})
 		for gid: String in goals:

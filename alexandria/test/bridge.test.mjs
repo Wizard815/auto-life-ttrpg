@@ -537,3 +537,21 @@ test('the party standing: the GM records deeds by names; players see bands only'
   assert.ok(pl.sides.length && pl.sides.every((x) => !('log' in x) && !('points' in x)), JSON.stringify(pl));
   assert.equal((await r.call('POST', '/standing/deeds', { world: 'ws', body: { deeds: [{ target: 'Nobody At All' }] } })).statusCode >= 400, true);
 });
+
+test('groups taking land: the causes view shows a group\'s strength against its town', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wl');
+  assert.equal((await r.call('POST', '/link', { world: 'wl', body: { world: 'vale', seed: 3 } })).statusCode, 200);
+  const add = await r.call('POST', '/causes/add', { world: 'wl', body: { id: 'free', want: 'rebel', against: 'Crown', min_members: 2, draws: { roles: ['merchant', 'adventurer', 'mercenary', 'smith', 'farmer'], traits: { greed: 0.5, ambition: 0.5 } } } });
+  assert.equal(add.statusCode, 200, JSON.stringify(add.body));
+  let groups = [];
+  for (let week = 0; week < 10 && !groups.length; week++) {
+    for (const town of ['kingsreach', 'ironford', 'millbrook', 'southport', 'stonegate', 'fenwick']) await r.call('POST', '/causes/spark', { world: 'wl', body: { cause: 'free', place: town, heat: 16 } }).catch(() => null);
+    await r.call('POST', '/advance', { world: 'wl', body: { days: 7 } });
+    groups = (await r.call('GET', '/causes', { world: 'wl' })).body.groups;
+  }
+  assert.ok(groups.length, 'a rebel group forms');
+  const g = groups[0];
+  assert.ok(g.state !== 'active' || (g.land && g.land.men > 0 && g.land.defence > 0), JSON.stringify(g));
+});

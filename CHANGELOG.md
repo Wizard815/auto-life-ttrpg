@@ -68,6 +68,12 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   enemies at war feel the opposite by half), every change with its reason; weak standing fades; sides that hate the
   party send hunters or put a price on it, sides that admire it send offers (news for the GM). Sidecar `standing`;
   tool `auto_life_standing`; the after-session form on the Living world tab; players see bands on the board.
+- **Groups take land and become realms** (`LifeCauses` step 5): a rebel or conquer group strong enough against its
+  home town (members x 8 men x the Groups slider, against guards x fort + a fifth of the town's side's army) demands
+  the town: news for everyone, and an "uprising" clock. Two weeks on, if still that strong, the dice decide: the town
+  goes over and the group becomes a realm there ("Free Millbrook"; its leader the lord, at war with the old side), or
+  it is crushed. Only towns of who the cause is against; world rules (`found`, `war`) can forbid it;
+  `causes_rules { land: false }` turns it off. The Director page shows a group's strength against its town.
 - **The Architect cites what happened:** its brief gives each news line an id and adds the plots, groups, clocks past
   half and the party's standing; every move must cite an id from the brief, and a move that cites nothing real is
   dropped (the GM's note says how many).

@@ -16,7 +16,17 @@ extends LifeModule
 ##                rebel             the town grows restless, a little every week (the world's rules may forbid it)
 ##                anything else     they meet, grow close, and their dislike of who it is against grows
 ##              Members always grow fond of each other and colder to who it is against.
-##   5. End     won (who it is against is dead, or a side with no towns and no lairs left), lost (fewer members than
+##   5. Land    a rebel or conquer group strong enough against its home town's guards (its members x "per_member" men,
+##              x the groups knob, against guards x the town's fort + "relief" (0.2) of its side's army, at least "gate"
+##              of it) DEMANDS the town: an event
+##              everyone hears, and a clock for the GM. If it is still that strong "ultimatum_days" later, the dice
+##              decide (better odds the stronger it is): the town goes over and the group becomes a realm of its own
+##              there (its leader the lord, its members its people, at war with the town's old side), or it is
+##              crushed. The world's rules (canon gates "found" and "war") can forbid it. Ideas: CK3 faction
+##              discontent and ultimatums, EU4 separatists (research report "Auto Life for the Game Master").
+##              data "causes_rules" { land: { per_member: 8, gate: 0.8, relief: 0.2, ultimatum_days: 14, wants: [rebel, conquer] } }
+##              ({ land: false } turns it off)
+##   6. End     won (who it is against is dead, or a side with no towns and no lairs left), lost (fewer members than
 ##              its line), or the leader dies and nobody steps up. Members go home with the memory.
 ##
 ## A cause also takes "unite": true with a dominance share (data "causes_rules" { dominance: 0.4 }): when one side holds
@@ -345,8 +355,133 @@ func _act(gid: String) -> void:
 			var st: Dictionary = w.s.settlements.get(g.home, {})
 			if not st.is_empty() and w.allows("unrest", { "place": g.home, "by": gid }):
 				st.unrest = minf(1.0, float(st.get("unrest", 0.0)) + 0.04 * minf(3.0, float(all.size()) / 3.0))
+	_land(gid, want)
+	if s.causes.groups[gid].state != "active":
+		return
 	if _roll(g.cause, g.home, "tale:" + gid) < 0.15:
 		_event("group_deed", g.home, "%s is seen about %s, %d strong" % [g.name, g.home, all.size()], { "group": gid }, [])
+
+
+# ---- 5: a group takes land ---------------------------------------------------------------------------------------
+
+func _land_rules() -> Dictionary:
+	var l = _rules().get("land", {})
+	if l is bool and not l:
+		return {}
+	var out := { "per_member": 8.0, "gate": 0.8, "relief": 0.2, "ultimatum_days": 14, "wants": ["rebel", "conquer"] }
+	if l is Dictionary:
+		out.merge(l, true)
+	return out
+
+
+## The group's strength and the town's defence against it.
+func land_odds(gid: String) -> Dictionary:
+	var g: Dictionary = s.causes.groups[gid]
+	var lr := _land_rules()
+	var st: Dictionary = w.s.settlements.get(g.home, {})
+	if lr.is_empty() or st.is_empty():
+		return {}
+	var men := float(g.members.size() + 1) * float(lr.per_member) * w.knob("groups")
+	var fort := float(w.data.get("settlements", {}).get(g.home, {}).get("fort", 1.5))
+	# The town's own guards behind its walls, and the help its side can send (a share of its army).
+	var owner := w.factions.owner_of(g.home)
+	var relief := float(w.s.factions.get(owner, {}).get("pool", 0.0)) * float(lr.get("relief", 0.2)) if owner != "" and w.factions.kind(owner) != "free" else 0.0
+	var defence := maxf(1.0, float(st.get("guards", 0.0)) * fort + relief)
+	return { "men": men, "defence": snappedf(defence, 0.1), "relief": snappedf(relief, 0.1), "ratio": snappedf(men / defence, 0.01), "gate": float(lr.gate) }
+
+
+func _land(gid: String, want: String) -> void:
+	var g: Dictionary = s.causes.groups[gid]
+	var lr := _land_rules()
+	if lr.is_empty() or not want in lr.wants:
+		return
+	var owner := w.factions.owner_of(g.home)
+	var lead := w.agents.agent(g.leader)
+	if owner == "" or lead.is_empty():
+		return
+	# Only a town held by who the cause is against (a side, or a person's side): rebels don't rise against their own.
+	var against := str(causes().get(g.cause, {}).get("against", ""))
+	var foe_side := against if w.s.factions.has(against) else str(w.agents.agent(against).get("faction", ""))
+	if foe_side != "" and owner != foe_side:
+		return
+	if g.get("realm", "") != "":
+		return
+	var odds := land_odds(gid)
+	if odds.is_empty():
+		return
+	var strong: bool = odds.ratio >= odds.gate
+	if not g.has("ultimatum"):
+		if strong and w.allows("found", { "agent": g.leader, "from": owner, "town": g.home, "group": gid }):
+			g.ultimatum = w.day()
+			_event("group_demands", g.home, "%s demands %s from %s, %d strong" % [g.name, g.home, owner, g.members.size() + 1],
+				{ "group": gid, "faction": owner, "salience": 0.7 }, [])
+		return
+	if w.day() - int(g.ultimatum) < int(lr.ultimatum_days):
+		return
+	if not strong:
+		# The moment passed: the town's guards grew, or members fell away.
+		g.erase("ultimatum")
+		_event("group_backs_down", g.home, "%s backs down from its demand for %s" % [g.name, g.home], { "group": gid }, [])
+		return
+	var chance := clampf(float(odds.ratio) - 0.3, 0.2, 0.9)
+	if _roll(g.cause, g.home, "land:" + gid) < chance:
+		take_land(gid)
+	else:
+		_event("group_crushed", g.home, "%s rises at %s and is crushed by %s" % [g.name, g.home, owner], { "group": gid, "faction": owner, "salience": 0.7, "major": true }, [])
+		for m: String in g.members.duplicate():
+			if _roll(g.cause, g.home, "fall:" + m) < 0.3:
+				w.agents.add_opinion(m, w.agents.lord_of(owner), -30.0, "%s was crushed" % g.name, 3650)
+		_end(gid, "lost", "crushed at %s" % g.home)
+
+
+## The town goes over to the group, which becomes a realm there. Returns the new side's id ("" when the world forbids it).
+func take_land(gid: String) -> String:
+	var g: Dictionary = s.causes.groups[gid]
+	var town := str(g.home)
+	var old := w.factions.owner_of(town)
+	var lead := w.agents.agent(g.leader)
+	if lead.is_empty() or not w.allows("found", { "agent": g.leader, "from": old, "town": town, "group": gid }):
+		return ""
+	var c: Dictionary = causes().get(g.cause, {})
+	var want := str(c.get("want", ""))
+	var id := "realm_%s_%d" % [town, w.new_id()]
+	if old != "" and w.factions.kind(old) != "free" and not w.allows("war", { "a": id, "b": old }):
+		return ""
+	var tname := str(w.data.get("settlements", {}).get(town, {}).get("name", town.capitalize()))
+	if w.map.places.has(town) and str(w.map.places[town].get("name", "")) != "":
+		tname = str(w.map.places[town].name)
+	var name := ("Free %s" % tname) if want == "rebel" else ("%s of %s" % [str(g.name).trim_prefix("the ").trim_prefix("The ").capitalize(), tname])
+	var fd: Dictionary = (w.factions.fdata(old).duplicate(true) if old != "" else {})
+	for k in ["laws", "refuses", "rivals", "plan", "seeks_relics", "neutral", "name", "march_every"]:
+		fd.erase(k)
+	fd.name = name
+	fd.kind = "kingdom"
+	fd.lord = g.leader
+	fd.seat = town
+	fd.parent = old
+	fd.founded_by = g.leader
+	fd.from_group = gid
+	if not w.s.has("founded"):
+		w.s.founded = {}
+	w.s.founded[id] = fd
+	w.s.factions[id] = { "pool": float(g.members.size() + 1) * float(_land_rules().get("per_member", 8.0)), "money": 0, "alive": true }
+	for m: String in [g.leader] + g.members:
+		var a := w.agents.agent(m)
+		if not a.is_empty():
+			w.ambition._leave(a, id)
+	lead.role = "lord"
+	w.history.set_lord(id, g.leader, "founded")
+	w.factions.change_owner(town, id, "rising", g.leader)
+	if old != "" and w.factions.kind(old) != "free":
+		w.factions.declare_war(id, old, "founded")
+		var lord := w.agents.lord_of(old)
+		if lord != "":
+			w.agents.add_opinion(lord, g.leader, -100.0, "took %s from me" % town, 7300)
+	g.realm = id
+	_event("group_takes_land", town, "%s takes %s from %s: it is %s now, with %s as its lord" % [g.name, town, old, id, g.leader],
+		{ "group": gid, "faction": id, "from": old, "major": true, "salience": 0.85 }, [])
+	_end(gid, "won", "took %s and founded %s" % [town, id])
+	return id
 
 
 ## The balance against the strong: a side holding too much of the land sparks a cause against it.
@@ -403,7 +538,8 @@ func view(name_of: Callable) -> Dictionary:
 		var g: Dictionary = s.causes.groups[gid]
 		gs.append({ "id": gid, "name": g.name, "kind": g.kind, "cause": g.cause, "leader": name_of.call(g.leader), "leader_id": g.leader,
 			"members": g.members.map(func(m): return { "id": m, "name": name_of.call(m) }), "home": name_of.call(g.home), "home_id": g.home,
-			"formed": g.formed, "state": g.state, "note": g.note })
+			"formed": g.formed, "state": g.state, "note": g.note, "realm": name_of.call(str(g.get("realm", ""))) if str(g.get("realm", "")) != "" else "",
+			"demands_since": int(g.get("ultimatum", -1)), "land": land_odds(gid) if g.state == "active" else {} })
 	return { "causes": cs, "groups": gs, "wants": WANTS, "kinds": KINDS }
 
 
