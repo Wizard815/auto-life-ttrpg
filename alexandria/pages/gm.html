@@ -25,6 +25,7 @@
 <div id="err" class="err" role="alert"></div>
 <section id="link-box"><h2>Living world</h2><div id="link">Loading…</div></section>
 <section id="since-box" hidden><h2>Since last session</h2><p class="small muted">Read this before the next session: what is coming for the party, the news that mattered, and what changed in each town. Mark the session when you sit down to play (or when you stop), and the next look starts there.</p><div id="since"></div></section>
+<section id="prep-box"><h2>Prep sheet</h2><p class="small muted">Everything above in one page to read or print before play: what is coming, the fronts, clocks, hooks, the party's standing, and the talk of the party's town.</p><div class="row small"><button id="prep-go">Make the sheet</button> <button id="prep-copy" hidden>Copy</button> <button id="prep-print" hidden>Print</button></div><pre id="prep" class="small" style="white-space:pre-wrap"></pre></section>
 <section id="rum-box" hidden><h2>Rumour table</h2><p class="small muted">What a town is saying, from what it has really heard. Roll the die when the party asks around. Only you see which lines are true.</p><div class="row small"><select id="rum-place"></select> <select id="rum-die"><option>6</option><option>8</option></select> <button id="rum-go">Make the table</button></div><div id="rumours"></div></section>
 <section id="front-box" hidden><h2>Fronts</h2><p class="small muted">The three biggest threats the world is running, each with what it wants, who is in it, what comes next, and what happens if no one stops it. "A portent comes true" moves one a step on.</p><div id="fronts"></div></section>
 <section id="arch-box" hidden><h2>The Architect</h2><p class="small muted">A model looks at the world every few days and steers it with your story notes, only through the Director. Small nudges happen at once in Half mode; big moves wait for you here.</p><div id="arch"></div></section>
@@ -92,7 +93,7 @@ async function load() {
   el('unlink').onclick = () => act(() => call('POST', 'unlink', {}));
   show('feat-box', true);
   el('features').innerHTML = `<ul>${(st.report || []).map((f) => `<li><span class="tag">${esc(f.state)}</span> <strong>${esc(f.label || f.feature)}</strong>${f.state === 'off' && f.missing?.length ? ` <span class="small muted">needs ${esc(f.missing.join(', '))}</span>` : ''}${f.state === 'partly on' && f.without?.length ? ` <span class="small muted">works without ${esc(f.without.join(', '))}</span>` : ''}</li>`).join('')}</ul>`;
-  await Promise.all([since(), fronts(), rumours(), feel(), realms(), clocks(), standing(), hooks(), architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), review(), news()]);
+  await Promise.all([since(), fronts(), rumours(), prep(), feel(), realms(), clocks(), standing(), hooks(), architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), review(), news()]);
   fit();
 }
 
@@ -148,6 +149,30 @@ async function since() {
     };
   }
   fit();
+}
+function prepText(v) {
+  const s = v.sheet || {}; const out = [`Prep sheet: ${v.date} (day ${v.day})`];
+  const sec = (t, lines) => { if (lines.length) out.push('', t, ...lines.map((x) => `- ${x}`)); };
+  sec('Coming for the party', (s.since?.coming || []).map((c) => `${c.name} (${c.when}; then: ${c.fills})${c.secret ? ' [secret]' : ''}`));
+  sec('Since last session', (s.since?.news || []).map((n) => n.text));
+  sec('Fronts', (s.fronts?.fronts || []).map((f) => `${f.name}: ${f.impulse}. Next: ${f.portents[0] || '-'}. Doom: ${f.doom}. ${f.stakes}`));
+  sec('Clocks', (s.clocks?.clocks || []).map((c) => `${c.name} ${c.filled}/${c.segments}${c.secret ? ' [secret]' : ''}`));
+  sec('Hooks', (s.hooks?.hooks || []).slice(0, 6).map((h) => h.text));
+  const st = s.standing; if (st) sec('The party', [st.renown ? `renown: ${st.renown.label}` : '', st.rival?.name ? `rival: ${st.rival.name}` : '', ...(st.sides || []).slice(0, 6).map((x) => `${x.side_name}: ${x.band}${x.wanted > 0 ? `, wanted (${x.label})` : ''}`)].filter(Boolean));
+  if (s.rumours?.lines) sec(`Rumours in ${s.rumours.place_name} (d${s.rumours.die})`, s.rumours.lines.map((l) => `${l.roll}. ${l.text} [${l.truth}]`));
+  if (s.meanwhile?.text) out.push('', s.meanwhile.text);
+  return out.join('\n');
+}
+function prep() {
+  el('prep-go').onclick = async () => {
+    const v = await call('GET', 'prep').catch((e) => ({ error: String(e.message || e) }));
+    const t = v.error ? v.error : prepText(v);
+    el('prep').textContent = t;
+    el('prep-copy').hidden = el('prep-print').hidden = !!v.error;
+    el('prep-copy').onclick = () => navigator.clipboard?.writeText(t);
+    el('prep-print').onclick = () => window.print();
+    fit();
+  };
 }
 async function rumours() {
   const t = await call('GET', 'places').catch(() => null);

@@ -33,6 +33,8 @@ extends RefCounted
 ##   POST /w/<id>/preview/<act> {…}          a dry run of a Director move: what would happen, then put back (GM)
 ##   GET  /w/<id>/snapshots                  the saves kept at each session mark (GM)
 ##   POST /w/<id>/rewind   { day | "undo" }   back to a session mark, or undo the last rewind (GM)
+##   GET  /w/<id>/prep     ?place&party        a session prep sheet: since, fronts, clocks, hooks, standing (+ rumours
+##                                          and "Meanwhile..." for place)
 ##   GET  /w/<id>/meanwhile ?who&place&since_day&count   "Meanwhile..." for the players since the last session mark
 ##   GET  /w/<id>/rumours  ?place&die (6|8)   a rumour table for a town: true, partial or false lines
 ##   GET  /w/<id>/fronts   ?count               the top threats (GM): impulse, cast, portents, doom, stakes
@@ -287,6 +289,19 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			var out := mg.misfire(place, str(body.get("who", "")).substr(0, 60))
 			out.place_name = _name_of(_names(w), place)
 			return [200, out]
+		["GET", "prep"]:
+			# A session prep sheet (the Alexandrian's campaign status document): one read before play, from the parts above.
+			var pp := str(query.get("place", ""))
+			var sections := {}
+			for part in [["since", "/since"], ["fronts", "/fronts"], ["clocks", "/clocks"], ["hooks", "/hooks"]]:
+				var r := handle("GET", "/w/%s%s" % [id, part[1]], {}, {})
+				sections[part[0]] = r[1] if r[0] == 200 else {}
+			if pp != "" and _has_place(w, pp):
+				sections.rumours = handle("GET", "/w/%s/rumours" % id, { "place": pp }, {})[1]
+				sections.meanwhile = handle("GET", "/w/%s/meanwhile" % id, { "who": str(query.get("party", "main")), "place": pp }, {})[1]
+			if w.module("standing") != null:
+				sections.standing = handle("GET", "/w/%s/standing" % id, { "party": str(query.get("party", "main")) }, {})[1]
+			return [200, { "day": w.day(), "date": w.date_string(), "sheet": sections }]
 		["GET", "meanwhile"]:
 			# "Meanwhile..." for the players: what reached them since the last session mark, a few lines, the same news
 			# merged, oldest first, ready to read aloud. Only what "who" may hear at "place" (never the GM's secrets).

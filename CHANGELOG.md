@@ -82,6 +82,9 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   hooks. Sidecar `magic`, `misfire`; tool `auto_life_magic`.
 - **Three clues** (the Alexandrian's Three Clue Rule): a plot with fewer than three leads left for the party to find is
   flagged on the Director page and in "since last session".
+- **Prep sheet** (the Alexandrian's campaign status document): one page before play with what is coming, since last
+  session, the fronts, clocks, hooks, the party's standing (renown, rival, wanted) and the party's town's rumour table
+  and "Meanwhile...". Copy or print it from the Living world tab; Minerva gets it with `auto_life_prep`. Sidecar `prep`.
 - **Rivals and followers:** once the party is known in the region (renown tier 2), the world's most famous living
   adventurer or sellsword becomes their rival (GM news; the jobs the rival takes and finishes show on the GM's
   standing table; players hear the name). People who think well of the party (opinion 30+) and hold no seat are

@@ -520,6 +520,14 @@ function routes(d) {
     return out;
   }));
 
+  // ---- a session prep sheet (GM): since, fronts, clocks, hooks, standing, and the party's town's rumours ----
+  r.get('/prep', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const place = (req.query?.place ? await placeOf(d, worldOf(res), req.query.place) : await partyPlaceNow(d, worldOf(res))) || '';
+    return sidecar(d, 'GET', `/w/${row.life_id}/prep?place=${q(place)}&party=${q(d.env.ALX_AUTO_LIFE_PARTY || 'main')}`);
+  }));
+
   // ---- "Meanwhile..." (players: what reached the party since the last session; the GM sees the same text to read) ----
   r.get('/meanwhile', handler(async (req, res) => {
     const row = needLink(d, res);
@@ -982,6 +990,9 @@ export default {
     { name: 'auto_life_clocks', description: "The living world's threats as progress clocks (4, 6 or 8 parts, named for what happens when they fill): plots striking and being found out, story arcs, monster risings uniting, causes about to form a group in a town, GM goals' deadlines. The GM sees all; players only the ones that aren't secret. Use it to say how close something is without numbers.",
       props: {},
       call: () => ({ method: 'GET', path: path('clocks') }) },
+    { name: 'auto_life_prep', description: "A session prep sheet (GM), the living world's side of prep in one call: what is coming for the party and what changed since the last session, the top threats (fronts), clocks, ready hooks, the party's standing, rival and wanted levels, and for the party's town (or place) its rumour table and \"Meanwhile...\". Use it when the GM asks to prep a session; build only on what it says.", gmOnly: true,
+      props: { place: { type: 'string', description: "a town; default the party's" } },
+      call: (a) => ({ method: 'GET', path: path(`prep${a.place ? `?place=${q(a.place)}` : ''}`) }) },
     { name: 'auto_life_meanwhile', description: "\"Meanwhile...\": what reached the party since the last session mark, a few lines, oldest first, as the party heard it (never the GM's secrets). Read it at the start of a session or after a time skip.",
       props: { count: { type: 'integer', description: 'How many lines (default 7)' } },
       call: (a) => ({ method: 'GET', path: path(`meanwhile?count=${q(a.count ?? 7)}`) }) },
