@@ -82,6 +82,11 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   hooks. Sidecar `magic`, `misfire`; tool `auto_life_magic`.
 - **Three clues** (the Alexandrian's Three Clue Rule): a plot with fewer than three leads left for the party to find is
   flagged on the Director page and in "since last session".
+- **The Architect over two months with a real model** (free Nemotron 3.5 Super, continent, half mode, a look every 14
+  days): 4 looks, no errors, summaries grounded in the news. Two fixes from it: a move already waiting for the GM is
+  not queued again (it had asked to press the same front five times; the GM is told "n already waiting"), and a
+  misspelt or named id ("aleel_rosell", "Corila") is mended to the id it plainly means (one or two letters off, no
+  other id as close) before the world sees it.
 - **Soak with the GM at the table** (`SEED=n DAYS=n` on `tests/test_soak.gd`): every 10 days a deed (a crime every
   other time), a portent and a session mark, and the text scan reads fronts, pacts, magic, standing, rumour tables,
   "Meanwhile..." and the prep sheet too. 20 seeds x 60 days and 4 seeds x 365 days clean. The year-long runs found

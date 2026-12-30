@@ -112,6 +112,47 @@ export function cleanMoves(raw, max, known = new Set()) {
   return done;
 }
 
+/** Levenshtein distance, small strings only. */
+function dist(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 9;
+  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = row[0]; row[0] = i;
+    for (let j = 1; j <= b.length; j++) { const t = row[j]; row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; }
+  }
+  return row[b.length];
+}
+
+const ID_ARGS = ['of', 'about', 'agent', 'a', 'b', 'faction', 'place', 'target', 'hired_by', 'to'];
+
+/**
+ * Models misspell ids now and then ("aleel_rosell" for "alel_rosell") or give a name. ids: Map id -> name. Each id
+ * field of a move that is no known id becomes the known id it plainly means: the same name, or one or two letters off
+ * with no other id as close. Anything else is left for the world to refuse.
+ */
+export function fixIds(moves, ids) {
+  const byName = new Map([...ids].map(([id, name]) => [String(name).toLowerCase(), id]));
+  const fix = (v) => {
+    if (typeof v !== 'string' || ids.has(v)) return v;
+    const n = byName.get(v.toLowerCase().replace(/_/g, ' '));
+    if (n) return n;
+    let best = null; let bd = 9; let ties = 0;
+    for (const id of ids.keys()) { const x = dist(v, id); if (x < bd) { bd = x; best = id; ties = 0; } else if (x === bd) ties++; }
+    return bd <= 2 && ties === 0 ? best : v;
+  };
+  for (const m of moves) {
+    if (m.op === 'goal') { m.body.agent = fix(m.body.agent); m.body.target = fix(m.body.target); }
+    if (m.op === 'act') for (const k of ID_ARGS) if (k in m.body.args) m.body.args[k] = fix(m.body.args[k]);
+  }
+  return moves;
+}
+
+/** The same move again (op and what it does, not the why): already waiting, or twice in one answer. */
+export function sameMove(a, b) {
+  const key = (m) => { const { why, secret, ...rest } = typeof m.body === 'string' ? JSON.parse(m.body) : m.body; return `${m.op}|${JSON.stringify(rest)}`; };
+  return key(a) === key(b);
+}
+
 const SYSTEM = `You are the Architect of a living world for a tabletop role-playing game. A simulation runs the world day by day: people, towns, sides, markets, wars, plots. It is the only truth. You read what it did and steer it a little, so the world stays alive, surprising and useful to the Game Master's story.
 
 Rules:
@@ -178,7 +219,8 @@ export function makeArchitect(h) {
     let lists = {};
     try {
       const v = await sidecar(d, 'GET', `/w/${row.life_id}/director`);
-      lists = { people: (v.people ?? []).slice(0, 80).map((p) => `${p.id} (${p.name}, ${p.role}${p.faction ? `, ${p.faction}` : ''}, at ${p.at_name ?? p.at})`), sides: (v.factions ?? []).map((f) => `${f.id} (${f.name})`), towns: (v.towns ?? []).map((t) => `${t.id} (${t.name}, held by ${t.owner || 'nobody'})`) };
+      lists = { ids: new Map([...(v.people ?? []).map((p) => [p.id, p.name]), ...(v.factions ?? []).map((f) => [f.id, f.name]), ...(v.towns ?? []).map((t) => [t.id, t.name])]),
+        people: (v.people ?? []).slice(0, 80).map((p) => `${p.id} (${p.name}, ${p.role}${p.faction ? `, ${p.faction}` : ''}, at ${p.at_name ?? p.at})`), sides: (v.factions ?? []).map((f) => `${f.id} (${f.name})`), towns: (v.towns ?? []).map((t) => `${t.id} (${t.name}, held by ${t.owner || 'nobody'})`) };
     } catch { /* a world with no Director: the Architect only summarises */ }
     const waiting = all(d, "SELECT op, body FROM auto_life_moves WHERE world_id = ? AND state = 'waiting' ORDER BY id DESC LIMIT 10", worldId).map((m) => `${m.op} ${m.body}`);
     const denied = all(d, "SELECT op, body, note FROM auto_life_moves WHERE world_id = ? AND state = 'denied' AND note != '' ORDER BY id DESC LIMIT 8", worldId).map((m) => `${m.op} ${m.body} (${m.note.replace(/^denied: /, '')})`);
@@ -200,7 +242,12 @@ export function makeArchitect(h) {
     if (!ans && !error) error = 'The model gave no usable answer';
     const runId = Number(run(d, 'INSERT INTO auto_life_runs (world_id, day, date, since_day, summary, hooks, error, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       worldId, brief.day, brief.date ?? '', sinceDay, String(ans?.summary ?? '').slice(0, 2000), JSON.stringify((ans?.hooks ?? []).slice(0, 3).map((x) => String(x).slice(0, 300))), error, at).lastInsertRowid);
-    const moves = lists.people ? cleanMoves(ans?.moves, Math.max(0, s.max_moves), knownIds(brief)) : [];
+    const found = lists.people ? fixIds(cleanMoves(ans?.moves, Math.max(0, s.max_moves), knownIds(brief)), lists.ids) : [];
+    // Never queue the same move twice: once waiting for the GM is enough.
+    const queued = all(d, "SELECT op, body FROM auto_life_moves WHERE world_id = ? AND state = 'waiting'", worldId);
+    const moves = found.filter((m, i) => !queued.some((q) => sameMove(q, m)) && !found.slice(0, i).some((o) => sameMove(o, m)));
+    moves.ungrounded = found.ungrounded;
+    const repeats = found.length - moves.length;
     let done = 0; let waitingNow = 0; let failed = 0;
     for (const m of moves) {
       const go = s.mode === 'auto' || (s.mode === 'half' && m.size === 'small');
@@ -209,7 +256,7 @@ export function makeArchitect(h) {
       run(d, 'INSERT INTO auto_life_moves (world_id, run_id, day, op, body, why, size, state, note, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         worldId, runId, brief.day, m.op, JSON.stringify(m.body), m.why, m.size, state, note.slice(0, 300), at);
     }
-    gmNote(d, worldId, error ? `Auto-Life Architect (day ${brief.day}): ${error}` : `Auto-Life Architect (${brief.date}): ${String(ans.summary ?? '').slice(0, 220)}${moves.length ? ` · ${done} move${done === 1 ? '' : 's'} made${waitingNow ? `, ${waitingNow} waiting for you` : ''}${failed ? `, ${failed} refused by the world` : ''}` : ''}${moves.ungrounded ? ` · ${moves.ungrounded} dropped: they answered nothing that happened` : ''}`);
+    gmNote(d, worldId, error ? `Auto-Life Architect (day ${brief.day}): ${error}` : `Auto-Life Architect (${brief.date}): ${String(ans.summary ?? '').slice(0, 220)}${moves.length ? ` · ${done} move${done === 1 ? '' : 's'} made${waitingNow ? `, ${waitingNow} waiting for you` : ''}${failed ? `, ${failed} refused by the world` : ''}` : ''}${moves.ungrounded ? ` · ${moves.ungrounded} dropped: they answered nothing that happened` : ''}${repeats ? ` · ${repeats} already waiting for you` : ''}`);
     save(d, { ...s, last_day: brief.day });
     return { run: runId, day: brief.day, summary: ans?.summary ?? '', moves: moves.length, done, waiting: waitingNow, failed, ungrounded: moves.ungrounded ?? 0, error };
   }

@@ -352,12 +352,14 @@ test('the Architect looks every few days, nudges at once, and big moves wait for
   assert.equal(v.runs[0].summary, 'The vale is restless.');
   assert.deepEqual(v.runs[0].hooks, ['The reeve wants help']);
   assert.ok(v.moves.some((m) => m.body.kind === 'thought' && m.state === 'done'), 'the nudge happened at once (half mode)');
-  assert.equal(v.waiting.filter((m) => m.body.kind === 'death').length, 2, 'the deaths wait for the GM');
+  assert.equal(v.waiting.filter((m) => m.body.kind === 'death').length, 1, 'the death waits for the GM, once (the second look asked again)');
+  assert.ok(d.notes.some((n) => /1 already waiting for you/.test(n.data?.text ?? '')), 'and the GM is told it was a repeat');
   assert.ok(!v.waiting.concat(v.moves).some((m) => m.body.kind === 'explode'), 'a move it may not make is dropped');
   assert.ok(v.waiting.every((m) => m.body.args.force === undefined), 'the Architect can never force past protections');
   assert.ok(v.moves.every((m) => /\[e\d+\]/.test(m.why)), 'each move keeps what it answers');
   // The GM says yes to one and no to the other.
-  const [a, b] = v.waiting;
+  const [a] = v.waiting;
+  const b = { id: Number(d.db.prepare("INSERT INTO auto_life_moves (world_id, day, op, body, why, size, state, at) VALUES ('wa', 0, 'act', ?, 'x', 'big', 'waiting', '')").run(JSON.stringify({ kind: 'death', args: { agent: 'reeve' }, why: 'x', secret: false })).lastInsertRowid) };
   const dry = (await r.call('POST', `/architect/moves/${a.id}/preview`, { world: 'wa' })).body;
   assert.ok(dry.dry_run && dry.changes.some((c) => /dies$/.test(c)), `a dry run says what would happen: ${JSON.stringify(dry)}`);
   assert.equal((await r.call('GET', '/architect', { world: 'wa' })).body.waiting.length, 2, 'and the move still waits');
@@ -683,4 +685,19 @@ test('prep: one sheet with since, fronts, clocks, hooks, standing and the town t
   for (const k of ['since', 'fronts', 'clocks', 'hooks', 'standing', 'rumours', 'meanwhile']) assert.ok(v.sheet[k], `${k}: ${Object.keys(v.sheet)}`);
   assert.ok(v.sheet.fronts.fronts.some((f) => f.kind === 'plot'));
   assert.equal(v.sheet.rumours.lines.length, 6);
+});
+
+test('architect: misspelt ids are mended, and a move already waiting is not queued again', async () => {
+  const { fixIds, sameMove } = await import('../architect.mjs');
+  const ids = new Map([['alel_rosell', 'Alel Rosell'], ['alan_rosell', 'Alan Rosell'], ['alen_rosell', 'Alen Rosell'], ['corila', 'Corila']]);
+  const ms = fixIds([
+    { op: 'goal', body: { agent: 'aleel_rosell', kind: 'go', target: 'Corila' } },
+    { op: 'act', body: { kind: 'thought', args: { of: 'alxn_rosell', about: 'zzz', value: 5 } } },
+  ], ids);
+  assert.equal(ms[0].body.agent, 'alel_rosell', 'one letter off');
+  assert.equal(ms[0].body.target, 'corila', 'a name becomes its id');
+  assert.equal(ms[1].body.args.of, 'alxn_rosell', 'two ids just as close: left for the world to refuse');
+  assert.equal(ms[1].body.args.about, 'zzz');
+  assert.ok(sameMove({ op: 'front', body: JSON.stringify({ id: 'rising:g', why: 'a', secret: true }) }, { op: 'front', body: { id: 'rising:g', why: 'b', secret: false } }));
+  assert.ok(!sameMove({ op: 'front', body: { id: 'rising:g' } }, { op: 'front', body: { id: 'plot:p' } }));
 });
