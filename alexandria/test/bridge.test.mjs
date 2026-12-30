@@ -698,6 +698,7 @@ test('architect: misspelt ids are mended, and a move already waiting is not queu
   assert.equal(ms[0].body.target, 'corila', 'a name becomes its id');
   assert.equal(ms[1].body.args.of, 'alxn_rosell', 'two ids just as close: left for the world to refuse');
   assert.equal(ms[1].body.args.about, 'zzz');
+  assert.equal(fixIds([{ op: 'goal', body: { agent: 'alel_rosell', kind: 'go', target: 'Caeluey Caves' } }], new Map([...ids, ['caelaey_caves', 'Caelaey Caves']]))[0].body.target, 'caelaey_caves', 'a misspelt place name');
   assert.ok(sameMove({ op: 'front', body: JSON.stringify({ id: 'rising:g', why: 'a', secret: true }) }, { op: 'front', body: { id: 'rising:g', why: 'b', secret: false } }));
   assert.ok(!sameMove({ op: 'front', body: { id: 'rising:g' } }, { op: 'front', body: { id: 'plot:p' } }));
 });

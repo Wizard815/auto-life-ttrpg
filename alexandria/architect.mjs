@@ -136,8 +136,10 @@ export function fixIds(moves, ids) {
     if (typeof v !== 'string' || ids.has(v)) return v;
     const n = byName.get(v.toLowerCase().replace(/_/g, ' '));
     if (n) return n;
+    const flat = v.toLowerCase().trim().replace(/\s+/g, '_');
+    if (ids.has(flat)) return flat;
     let best = null; let bd = 9; let ties = 0;
-    for (const id of ids.keys()) { const x = dist(v, id); if (x < bd) { bd = x; best = id; ties = 0; } else if (x === bd) ties++; }
+    for (const id of ids.keys()) { const x = dist(flat, id); if (x < bd) { bd = x; best = id; ties = 0; } else if (x === bd) ties++; }
     return bd <= 2 && ties === 0 ? best : v;
   };
   for (const m of moves) {
@@ -221,6 +223,8 @@ export function makeArchitect(h) {
       const v = await sidecar(d, 'GET', `/w/${row.life_id}/director`);
       lists = { ids: new Map([...(v.people ?? []).map((p) => [p.id, p.name]), ...(v.factions ?? []).map((f) => [f.id, f.name]), ...(v.towns ?? []).map((t) => [t.id, t.name])]),
         people: (v.people ?? []).slice(0, 80).map((p) => `${p.id} (${p.name}, ${p.role}${p.faction ? `, ${p.faction}` : ''}, at ${p.at_name ?? p.at})`), sides: (v.factions ?? []).map((f) => `${f.id} (${f.name})`), towns: (v.towns ?? []).map((t) => `${t.id} (${t.name}, held by ${t.owner || 'nobody'})`) };
+      // Every place too (caves, ruins, wild places), so a goal to go somewhere can be mended.
+      try { for (const p of (await sidecar(d, 'GET', `/w/${row.life_id}/places`)).places ?? []) if (!lists.ids.has(p.id)) lists.ids.set(p.id, p.name); } catch { /* towns only */ }
     } catch { /* a world with no Director: the Architect only summarises */ }
     const waiting = all(d, "SELECT op, body FROM auto_life_moves WHERE world_id = ? AND state = 'waiting' ORDER BY id DESC LIMIT 10", worldId).map((m) => `${m.op} ${m.body}`);
     const denied = all(d, "SELECT op, body, note FROM auto_life_moves WHERE world_id = ? AND state = 'denied' AND note != '' ORDER BY id DESC LIMIT 8", worldId).map((m) => `${m.op} ${m.body} (${m.note.replace(/^denied: /, '')})`);
