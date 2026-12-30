@@ -698,6 +698,7 @@ test('dooms: with hold on, a plot waits at the brink until the GM lets it go', a
   assert.ok(d.notes.some((n) => /Auto-Life: held back/.test(n.data.text)));
   const p = (await r.call('GET', '/prep', { world: 'wdm' })).body;
   assert.ok(p.sheet.dooms && Array.isArray(p.sheet.dooms.waiting), 'the prep sheet carries what waits');
+  assert.ok(Array.isArray(p.sheet.locks?.locks), 'and what is locked');
 });
 
 test('rewind: the GM takes the world back to a session mark, and the days are lived again', async () => {

@@ -159,6 +159,7 @@ function prepText(v) {
   sec('Since last session', (s.since?.news || []).map((n) => n.text));
   sec('Fronts', (s.fronts?.fronts || []).map((f) => `${f.name}: ${f.impulse}. Next: ${f.portents[0] || '-'}. Doom: ${f.doom}. ${f.stakes}`));
   sec('Waiting for you', (s.dooms?.waiting || []).map((x) => `${x.text} (since day ${x.day})`));
+  sec('Locked (the world can\'t kill or ruin them)', (s.locks?.locks || []).map((l) => `${l.name}${l.text ? `: ${l.text}` : ''}`));
   sec('Clocks', (s.clocks?.clocks || []).map((c) => `${c.name} ${c.filled}/${c.segments}${c.secret ? ' [secret]' : ''}`));
   sec('Hooks', (s.hooks?.hooks || []).slice(0, 6).map((h) => h.text));
   const st = s.standing; if (st) sec('The party', [st.renown ? `renown: ${st.renown.label}` : '', st.rival?.name ? `rival: ${st.rival.name}` : '', ...(st.sides || []).slice(0, 6).map((x) => `${x.side_name}: ${x.band}${x.wanted > 0 ? `, wanted (${x.label})${x.hunter_name ? `, hunted by ${x.hunter_name}` : ''}` : ''}`)].filter(Boolean));

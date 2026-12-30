@@ -332,7 +332,7 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			# A session prep sheet (the Alexandrian's campaign status document): one read before play, from the parts above.
 			var pp := str(query.get("place", ""))
 			var sections := {}
-			for part in [["since", "/since"], ["fronts", "/fronts"], ["dooms", "/dooms"], ["clocks", "/clocks"], ["hooks", "/hooks"]]:
+			for part in [["since", "/since"], ["fronts", "/fronts"], ["dooms", "/dooms"], ["locks", "/locks"], ["clocks", "/clocks"], ["hooks", "/hooks"]]:
 				var r := handle("GET", "/w/%s%s" % [id, part[1]], {}, {})
 				sections[part[0]] = r[1] if r[0] == 200 else {}
 			if pp != "" and _has_place(w, pp):
