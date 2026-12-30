@@ -92,6 +92,9 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   the GM lets it happen or holds it back (the plot drops back to three quarters, the group backs down). A doom the
   world moved past (the plot ended, another side took the town) leaves the list. Off by default; nothing changes in
   the world's state until the GM turns it on. The prep sheet lists what waits.
+- **The Architect leaves waiting dooms alone.** In a real free-model run with dooms held, it saw two plots "ready to
+  strike" and asked to kill their targets another way. It is now told what waits for the GM's word, and a move that
+  cites a waiting doom, or is a kill by its plotters or on its target, is dropped (the GM's note says so).
 - **The hunt has a face.** From Wanted 2 a side's bounty goes to a named hunter (its best fighter, else a sell-sword),
   named in the news, the standing table and the prep sheet; a side hunting the party is a front card ("bounty, squads,
   taken on sight" as portents, the hunter as its cast), and "a portent comes true" makes the hunt a step worse.

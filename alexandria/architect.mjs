@@ -239,6 +239,9 @@ export function makeArchitect(h) {
     // The GM's locks: the world won't kill these people, so the Architect isn't asked to try.
     let locked = new Set();
     try { locked = new Set(((await sidecar(d, 'GET', `/w/${row.life_id}/locks`)).locks ?? []).filter((l) => l.who && (l.against ?? ['death']).includes('death') && l.mode !== 'fate_bound').map((l) => l.who)); } catch { /* no world rules */ }
+    // Dooms that wait for the GM's word (LifeDooms): the Architect must not bring them about another way.
+    let dooms = [];
+    try { dooms = (await sidecar(d, 'GET', `/w/${row.life_id}/dooms`)).waiting ?? []; } catch { /* an older sidecar */ }
     let lists = {};
     try {
       const v = await sidecar(d, 'GET', `/w/${row.life_id}/director`);
@@ -255,6 +258,7 @@ export function makeArchitect(h) {
       `Brief (today is day ${brief.day}, ${brief.date}; ${brief.happened} things happened since day ${brief.since_day}):\n${JSON.stringify({ news: brief.news, wars: brief.wars, dm_goals: brief.dm_goals, arcs: brief.arcs, plots: brief.plots, groups: brief.groups, clocks: brief.clocks, fronts: brief.fronts, party_standing: brief.standing, movers: brief.movers })}`,
       lists.people ? `Ids you may use:\npeople: ${lists.people.join('; ')}\nsides: ${lists.sides.join('; ')}\ntowns: ${lists.towns.join('; ')}` : 'This world has no Director: give a summary and hooks, and no moves.',
       waiting.length >= MAX_WAITING ? `${waiting.length} cards already wait for the Game Master: make only small moves now.` : '',
+      dooms.length ? `Waiting for the Game Master's word (never make a move that brings these about or stops them): ${dooms.map((x) => `${x.text} [${x.id}]`).join('; ')}` : '',
       locked.size ? `Locked by the Game Master (they can't die; never make a move to kill them): ${[...locked].join(', ')}` : '',
       waiting.length ? `Already waiting for the Game Master (don't repeat): ${waiting.join(' | ')}` : '',
       denied.length ? `The Game Master said no to these, and why (don't make moves like them): ${denied.join(' | ')}` : '',
@@ -274,12 +278,22 @@ export function makeArchitect(h) {
     // Never queue the same move twice: once waiting for the GM is enough.
     const queued = all(d, "SELECT op, body FROM auto_life_moves WHERE world_id = ? AND state = 'waiting'", worldId);
     const stuck = new Set((brief.fronts ?? []).filter((f) => !f.can_press).map((f) => f.id));
+    // A move that would do what a waiting doom does: it cites the doom, or it is a kill by its plotters or on its target.
+    const held = dooms.filter((x) => x.kind === 'plot').map((x) => (brief.plots ?? []).find((p) => p.id === x.id)).filter(Boolean);
+    const heldIds = dooms.map((x) => x.id);
+    const heldLeaders = new Set(held.map((p) => p.leader_id));
+    const heldTargets = new Set(held.map((p) => String(p.goal ?? '').replace(/^\w+ /, '').toLowerCase()));
+    const nameOf = (id) => String(lists.ids?.get?.(id) ?? id ?? '').toLowerCase();
+    const killish = (m) => (m.op === 'act' && ['death', 'assassinate'].includes(m.body.kind)) || (m.op === 'goal' && m.body.kind === 'kill');
+    const doomed = (m) => heldIds.some((id) => String(m.why ?? '').includes(id))
+      || (killish(m) && (heldLeaders.has(m.body.agent) || heldLeaders.has(m.body.args?.hired_by) || [m.body.target, m.body.args?.agent, m.body.args?.target].some((x) => x && heldTargets.has(nameOf(x)))));
     const kills = (m) => (m.op === 'act' && ['death', 'assassinate'].includes(m.body.kind) && [m.body.args?.agent, m.body.args?.target].some((x) => locked.has(x)))
       || (m.op === 'goal' && m.body.kind === 'kill' && locked.has(m.body.target));
-    const moves = found.filter((m, i) => !(m.op === 'front' && stuck.has(m.body.id)) && !kills(m) && !queued.some((q) => sameMove(q, m)) && !found.slice(0, i).some((o) => sameMove(o, m)));
+    const moves = found.filter((m, i) => !(m.op === 'front' && stuck.has(m.body.id)) && !kills(m) && !doomed(m) && !queued.some((q) => sameMove(q, m)) && !found.slice(0, i).some((o) => sameMove(o, m)));
     moves.ungrounded = found.ungrounded;
     const lockDrops = found.filter(kills).length;
-    const repeats = found.length - moves.length - lockDrops;
+    const doomDrops = found.filter((m) => !kills(m) && doomed(m)).length;
+    const repeats = found.length - moves.length - lockDrops - doomDrops;
     let done = 0; let waitingNow = 0; let failed = 0; let full = 0;
     // A few cards at a time (research report: approval cards arrive a few at a time): past MAX_WAITING, a move that
     // would wait is dropped, and the GM is told.
@@ -293,7 +307,7 @@ export function makeArchitect(h) {
       run(d, 'INSERT INTO auto_life_moves (world_id, run_id, day, op, body, why, size, state, note, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         worldId, runId, brief.day, m.op, JSON.stringify(m.body), m.why, m.size, state, note.slice(0, 300), at);
     }
-    gmNote(d, worldId, error ? `Auto-Life Architect (day ${brief.day}): ${error}` : `Auto-Life Architect (${brief.date}): ${String(ans.summary ?? '').slice(0, 220)}${moves.length ? ` · ${done} move${done === 1 ? '' : 's'} made${waitingNow ? `, ${waitingNow} waiting for you` : ''}${failed ? `, ${failed} refused by the world` : ''}` : ''}${moves.ungrounded ? ` · ${moves.ungrounded} dropped: they answered nothing that happened` : ''}${repeats ? ` · ${repeats} already waiting for you` : ''}${lockDrops ? ` · ${lockDrops} dropped: they'd kill someone you locked` : ''}${full ? ` · ${full} left out: ${MAX_WAITING} cards already wait for you` : ''}`);
+    gmNote(d, worldId, error ? `Auto-Life Architect (day ${brief.day}): ${error}` : `Auto-Life Architect (${brief.date}): ${String(ans.summary ?? '').slice(0, 220)}${moves.length ? ` · ${done} move${done === 1 ? '' : 's'} made${waitingNow ? `, ${waitingNow} waiting for you` : ''}${failed ? `, ${failed} refused by the world` : ''}` : ''}${moves.ungrounded ? ` · ${moves.ungrounded} dropped: they answered nothing that happened` : ''}${repeats ? ` · ${repeats} already waiting for you` : ''}${lockDrops ? ` · ${lockDrops} dropped: they'd kill someone you locked` : ''}${full ? ` · ${full} left out: ${MAX_WAITING} cards already wait for you` : ''}${doomDrops ? ` · ${doomDrops} dropped: a doom already waits for your word` : ''}`);
     save(d, { ...s, last_day: brief.day });
     return { run: runId, day: brief.day, summary: ans?.summary ?? '', moves: moves.length, done, waiting: waitingNow, failed, ungrounded: moves.ungrounded ?? 0, error };
   }

@@ -440,6 +440,34 @@ test('the Architect sends a few cards at a time', async () => {
   assert.ok(d.notes.some((n) => /1 left out: 5 cards already wait for you/.test(n.data?.text ?? '')));
 });
 
+test('the Architect never brings about a doom that waits for the GM', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wdx');
+  await r.call('POST', '/link', { world: 'wdx', body: { world: 'vale', seed: 3 } });
+  const asked = [];
+  d.ai = { json: async (_job, messages) => {
+    asked.push(messages[1].content);
+    const seen = (messages[1].content.match(/"id":"(e\d+)"/) ?? [])[1] ?? 'e1';
+    const pid = (messages[1].content.match(/\[(plot:plot_\d+)\]/) ?? [])[1] ?? 'plot:x';
+    return { summary: 'The plot is ready.', hooks: [], moves: [
+      { op: 'goal', agent: 'reeve', kind: 'kill', target: 'king', why: `strike now [${pid}]`, because: [seen] },
+      { op: 'act', kind: 'death', args: { agent: 'king' }, why: 'the king falls', because: [seen] },
+      { op: 'act', kind: 'thought', args: { of: 'captain', about: 'king', value: -10, why: 'taxes' }, why: 'unrelated', because: [seen] }] };
+  } };
+  await r.call('PUT', '/architect', { world: 'wdx', body: { mode: 'off' } });
+  await r.call('POST', '/dooms', { world: 'wdx', body: { hold: true } });
+  await r.call('POST', '/plots/add', { world: 'wdx', body: { leader: 'Reeve', goal: { kind: 'kill', target: 'King' }, days: 8 } });
+  setClock(d, 'wdx', 15 * 1440);
+  await sync(d, 'wdx');
+  await r.call('PUT', '/architect', { world: 'wdx', body: { mode: 'suggest' } });
+  await r.call('POST', '/architect/look', { world: 'wdx' });
+  assert.match(asked[0], /Waiting for the Game Master's word[^\n]*plot:plot_/, 'the model is told what waits');
+  const v = (await r.call('GET', '/architect', { world: 'wdx' })).body;
+  assert.deepEqual(v.waiting.map((m) => m.body.kind), ['thought'], 'only the unrelated nudge is kept');
+  assert.ok(d.notes.some((n) => /2 dropped: a doom already waits for your word/.test(n.data?.text ?? '')), JSON.stringify(d.notes.map((n) => n.data?.text)));
+});
+
 test("minds: Minerva reads an NPC and records the party swaying them", async () => {
   const d = deps();
   const r = mod.worldRoutes(d);
