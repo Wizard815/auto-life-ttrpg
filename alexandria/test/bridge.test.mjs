@@ -646,3 +646,28 @@ test('meanwhile: a few lines of what reached the party since the last session', 
   const pl = (await r.call('GET', '/meanwhile', { world: 'wmw', role: 'player' })).body;
   assert.ok(pl.lines.length <= gm.lines.length);
 });
+
+test('architect: a front move must name a real front, and never a war', async () => {
+  const { cleanMoves } = await import('../architect.mjs');
+  const known = new Set(['plot:p1', 'war:a:b', 'e5']);
+  const out = cleanMoves([
+    { op: 'front', id: 'plot:p1', why: 'the plot presses', because: ['plot:p1'] },
+    { op: 'front', id: 'plot:nope', why: 'made up', because: ['e5'] },
+    { op: 'front', id: 'war:a:b', why: 'more war', because: ['war:a:b'] },
+  ], 5, known);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].op, 'front');
+  assert.equal(out[0].size, 'big', 'a portent waits for the GM in half mode');
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'waf');
+  await r.call('POST', '/link', { world: 'waf', body: { world: 'vale', seed: 3 } });
+  await r.call('POST', '/plots/add', { world: 'waf', body: { leader: 'Reeve', goal: { kind: 'kill', target: 'King' }, days: 60 } });
+  const f = (await r.call('GET', '/fronts', { world: 'waf' })).body.fronts.find((x) => x.kind === 'plot');
+  d.db.prepare("INSERT INTO auto_life_moves (world_id, day, op, body, why, size, state, at) VALUES ('waf', 0, 'front', ?, 'x', 'big', 'waiting', '')").run(JSON.stringify({ id: f.id, why: 'x', secret: true }));
+  const id = d.db.prepare("SELECT id FROM auto_life_moves WHERE world_id = 'waf'").get().id;
+  const dry = (await r.call('POST', `/architect/moves/${id}/preview`, { world: 'waf' })).body;
+  assert.ok(dry.ok && /plot moves a step nearer/.test(dry.note), JSON.stringify(dry));
+  const ok = (await r.call('POST', `/architect/moves/${id}/approve`, { world: 'waf' })).body;
+  assert.equal(ok.state, 'done', JSON.stringify(ok));
+});

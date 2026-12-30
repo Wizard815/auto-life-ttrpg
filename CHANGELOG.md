@@ -82,6 +82,9 @@ From the research report "Auto Life for the Game Master" (2026-12-30), five piec
   hooks. Sidecar `magic`, `misfire`; tool `auto_life_magic`.
 - **Three clues** (the Alexandrian's Three Clue Rule): a plot with fewer than three leads left for the party to find is
   flagged on the Director page and in "since last session".
+- **The Architect presses fronts:** its brief lists the fronts (id, impulse, next portent, doom), and it may make a
+  "front" move (a portent comes true) for one of them instead of starting a new threat. Never for wars; always a big
+  move (waits for the GM in half mode); the dry run shows it too.
 - **Patron pacts** (kit `LifePacts`, feature `pacts`; Stellaris's patron pacts, ideas only): a cult group may bind
   itself to a power (arcane, fey, holy or infernal; who it is stays the GM's). Secret ranks deepen with time (60,
   180, 360, 600 days by default; Stellaris uses years): bolder (+25% strength per rank when it demands land), the

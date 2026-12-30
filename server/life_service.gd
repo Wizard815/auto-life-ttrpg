@@ -125,7 +125,12 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 		for t in pw.map.places:
 			owners[t] = pw.factions.owner_of(t)
 		var alive: Array = pw.s.agents.keys().filter(func(a): return pw.agents.alive(a))
-		var po := _director(pw, "POST", parts[3], query, body)
+		var po: Array
+		if parts[3] == "front":
+			var fa := LifeFronts.advance(pw, str(body.get("id", "")))
+			po = [200 if fa.ok else 400, fa]
+		else:
+			po = _director(pw, "POST", parts[3], query, body)
 		var nm := _names(pw)
 		var happens: Array = pw.s.events.filter(func(e): return int(e.id) >= first).map(func(e): return _named(nm, str(e.text)))
 		var changes := []

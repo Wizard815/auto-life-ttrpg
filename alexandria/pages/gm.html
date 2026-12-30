@@ -100,6 +100,7 @@ async function load() {
 function moveText(m) {
   const b = m.body || {}; const a = b.args || {};
   if (m.op === 'goal') return `${b.agent} sets out to ${b.kind} ${b.target}`;
+  if (m.op === 'front') return `A portent comes true: ${b.id}`;
   if (m.op === 'beat') return `Story beat in ${b.in_days ?? '?'} days: ${b.text}`;
   const parts = Object.entries(a).map(([k, v]) => `${k} ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(', ');
   return `${b.kind}: ${parts}`;

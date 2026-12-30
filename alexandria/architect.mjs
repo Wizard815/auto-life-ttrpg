@@ -63,7 +63,7 @@ const now = () => new Date().toISOString();
 
 /** A move's size: big ones wait for the GM in half mode. */
 export function sizeOf(m) {
-  if (m.op === 'beat') return 'big';
+  if (m.op === 'beat' || m.op === 'front') return 'big';
   if (m.op === 'goal') return BIG_GOALS.has(m.body.kind) ? 'big' : 'small';
   return BIG_ACTS.has(m.body.kind) ? 'big' : 'small';
 }
@@ -71,7 +71,7 @@ export function sizeOf(m) {
 /** Every id a move may cite: the brief's news (e123), plots (plot:p1), groups (group:group_2) and clocks. */
 export function knownIds(brief) {
   const ids = new Set();
-  for (const k of ['news', 'plots', 'groups', 'clocks']) for (const x of brief?.[k] ?? []) if (x?.id) ids.add(String(x.id));
+  for (const k of ['news', 'plots', 'groups', 'clocks', 'fronts']) for (const x of brief?.[k] ?? []) if (x?.id) ids.add(String(x.id));
   return ids;
 }
 
@@ -96,6 +96,9 @@ export function cleanMoves(raw, max, known = new Set()) {
       out.push({ op: 'act', body: { kind: m.kind, args, why, secret }, why });
     } else if (m.op === 'goal' && GOALS.has(m.kind) && typeof m.agent === 'string' && typeof m.target === 'string') {
       out.push({ op: 'goal', body: { agent: m.agent, kind: m.kind, target: m.target, why, secret, ...(Number.isInteger(m.by_day) ? { by_day: m.by_day } : {}) }, why });
+    } else if (m.op === 'front' && typeof m.id === 'string' && known.has(m.id) && !m.id.startsWith('war:')) {
+      // A portent comes true: one of the world's own threats moves a step on (the sim does it; wars move by armies).
+      out.push({ op: 'front', body: { id: m.id, why, secret }, why });
     } else if (m.op === 'beat' && typeof m.text === 'string' && m.text.trim()) {
       const body = { text: m.text.slice(0, 300), why, secret };
       for (const k of ['in_days', 'place', 'roles', 'do', 'protect']) if (m[k] !== undefined) body[k] = m[k];
@@ -121,6 +124,7 @@ Rules:
 - Fewer good moves beat many. An empty list is fine when the world is already moving well.
 - Never invent events in the summary: only what the brief says happened.
 - Build on what the world already runs: its plots (a plot near striking, one being found out), its groups (what they want, against whom), its clocks near filling, how the sides feel about the party. Don't start a second plot or group for the same thing.
+- When a front (one of the world's top threats) should press on the party's story, move it a step with a "front" move instead of making a new threat. Never for wars.
 - Every move says "because": the ids from the brief it answers (news "e123", "plot:...", "group:...", a clock id). A move that answers nothing in the brief is dropped.
 
 Answer with JSON only:
@@ -128,6 +132,7 @@ Answer with JSON only:
   "hooks": ["up to 3 short adventure hooks the party could meet, from what happened"],
   "moves": [ { "op": "act", "kind": "thought|memory|mood|move|money|trait|aggression|unrest|marry|join|war|peace|owner|set_lord|death|assassinate", "args": { ... }, "why": "...", "because": ["e123"], "secret": false },
              { "op": "goal", "agent": "<person id>", "kind": "go|meet|marry|join|kill", "target": "<place, person or side id>", "why": "...", "because": ["plot:p1"], "secret": false },
+             { "op": "front", "id": "<a front id from the brief>", "why": "...", "because": ["<that front id>"], "secret": true },
              { "op": "beat", "text": "what will happen", "in_days": 14, "place": "<place id>", "roles": { "role": "<person id>" }, "why": "...", "because": ["e123"], "secret": true } ] }
 Act args: thought { of, about, value -100..100, why } · memory { agent, text } · mood { agent, value -1..1, why } · move { agent, to } · money { agent, coins } · trait { agent, trait: greed|bravery|loyalty|honor|ambition, value 0..1 } · aggression { faction, value 0..1 } · unrest { place, value 0..1 } · marry { a, b } · join { agent, faction } · war/peace { a, b } · owner { place, faction } · set_lord { faction, agent } · death { agent } · assassinate { target, hired_by? }`;
 
@@ -160,7 +165,7 @@ export function makeArchitect(h) {
   /** Do one move through the Director. Returns { ok, note }. */
   async function apply(d, row, move) {
     try {
-      const out = await sidecar(d, 'POST', `/w/${row.life_id}/director/${move.op}`, move.body);
+      const out = await sidecar(d, 'POST', move.op === 'front' ? `/w/${row.life_id}/front` : `/w/${row.life_id}/director/${move.op}`, move.body);
       return { ok: out?.ok !== false, note: String(out?.note ?? '') };
     } catch (e) { return { ok: false, note: String(e.message) }; }
   }
@@ -169,6 +174,7 @@ export function makeArchitect(h) {
   async function look(d, worldId, row, sinceDay) {
     const s = settings(d, worldId);
     const brief = await sidecar(d, 'GET', `/w/${row.life_id}/brief?since_day=${sinceDay}&count=15`);
+    try { brief.fronts = (await sidecar(d, 'GET', `/w/${row.life_id}/fronts`)).fronts.map((f) => ({ id: f.id, name: f.name, impulse: f.impulse, next: f.portents[0] ?? '', doom: f.doom })); } catch { brief.fronts = []; }
     let lists = {};
     try {
       const v = await sidecar(d, 'GET', `/w/${row.life_id}/director`);
@@ -178,7 +184,7 @@ export function makeArchitect(h) {
     const denied = all(d, "SELECT op, body, note FROM auto_life_moves WHERE world_id = ? AND state = 'denied' AND note != '' ORDER BY id DESC LIMIT 8", worldId).map((m) => `${m.op} ${m.body} (${m.note.replace(/^denied: /, '')})`);
     const user = [
       s.intent ? `The Game Master's story notes:\n${s.intent}` : 'The Game Master left no story notes: keep the world lively and plausible.',
-      `Brief (today is day ${brief.day}, ${brief.date}; ${brief.happened} things happened since day ${brief.since_day}):\n${JSON.stringify({ news: brief.news, wars: brief.wars, dm_goals: brief.dm_goals, arcs: brief.arcs, plots: brief.plots, groups: brief.groups, clocks: brief.clocks, party_standing: brief.standing, movers: brief.movers })}`,
+      `Brief (today is day ${brief.day}, ${brief.date}; ${brief.happened} things happened since day ${brief.since_day}):\n${JSON.stringify({ news: brief.news, wars: brief.wars, dm_goals: brief.dm_goals, arcs: brief.arcs, plots: brief.plots, groups: brief.groups, clocks: brief.clocks, fronts: brief.fronts, party_standing: brief.standing, movers: brief.movers })}`,
       lists.people ? `Ids you may use:\npeople: ${lists.people.join('; ')}\nsides: ${lists.sides.join('; ')}\ntowns: ${lists.towns.join('; ')}` : 'This world has no Director: give a summary and hooks, and no moves.',
       waiting.length ? `Already waiting for the Game Master (don't repeat): ${waiting.join(' | ')}` : '',
       denied.length ? `The Game Master said no to these, and why (don't make moves like them): ${denied.join(' | ')}` : '',
