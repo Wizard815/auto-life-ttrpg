@@ -60,5 +60,20 @@ func _init() -> void:
 	check(is_equal_approx(w2.knob("gossip"), 2.0), "a world can start a slider elsewhere")
 	var m2 := w2.module("macros") as LifeMacros
 	check(m2.defs().war.label == "Battle" and is_equal_approx(m2.set_values({ "war": 4 }).war, 4.0) and m2.defs().war.scales.has("march_every"), "a world can change a slider and keep what it moves")
+	# A side's own march_every (in its data) wins over the rule, so the war slider scales it too, from the data's value.
+	var d3 := LifeWorld.load_json("res://tests/data/fantasy_vale.json")
+	var side: String = d3.factions.keys()[0]
+	d3.factions[side].march_every = 30
+	d3.macros = {}
+	var w3 := LifeWorld.new(d3)
+	LifeKit.attach(w3)
+	var m3 := w3.module("macros") as LifeMacros
+	m3.set_values({ "war": 2 })
+	check(int(w3.factions.fdata(side).march_every) == 15, "war 2: a side that marches every 30 days marches every 15 (%s)" % w3.factions.fdata(side).march_every)
+	m3.set_values({ "war": 2 })
+	check(int(w3.factions.fdata(side).march_every) == 15, "setting it again doesn't compound")
+	m3.set_values({ "war": 1 })
+	check(int(w3.factions.fdata(side).march_every) == 30, "back at 1 it is the data's own again")
+	check(not w3.factions.fdata(d3.factions.keys()[1]).has("march_every") or d3.factions[d3.factions.keys()[1]].has("march_every"), "a side without its own value is left to the rule")
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)

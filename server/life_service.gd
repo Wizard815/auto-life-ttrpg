@@ -685,7 +685,8 @@ func _public(e: Dictionary, w: LifeWorld = null) -> Dictionary:
 	var out := {}
 	for k: String in e:
 		if not k.begins_with("_"):
-			out[k] = e[k]
+			# The engine's stand-in marker never leaves, in any field (text, text_ids, tale...).
+			out[k] = (e[k] as String).replace("PLACEHOLDER ", "").replace("PLACEHOLDER", "") if e[k] is String else e[k]
 	if w != null and out.get("text") is String:
 		out.text_ids = out.text
 		out.text = _named(_names(w), out.text)
