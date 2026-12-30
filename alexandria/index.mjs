@@ -463,6 +463,21 @@ function routes(d) {
     return sidecar(d, 'GET', `/w/${row.life_id}/realms?limit=${q(Math.max(1, Math.min(300, Number(req.query?.limit) || 30)))}`);
   }));
 
+  // ---- ready hooks (GM): relics sides want, lost and plundered items, claimants; and what locals say about a town ----
+  r.get('/hooks', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const kind = String(req.query?.kind ?? '');
+    return sidecar(d, 'GET', `/w/${row.life_id}/hooks${kind ? `?kind=${q(kind)}` : ''}`);
+  }));
+  r.get('/history', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const place = (await placeOf(d, worldOf(res), req.query?.place)) || (await partyPlaceNow(d, worldOf(res))) || '';
+    if (!place) throw fail(409, 'Give ?place (a town of the living world), or match the party\'s town to a place first');
+    return sidecar(d, 'GET', `/w/${row.life_id}/history?place=${q(place)}&limit=${q(Math.max(1, Math.min(200, Number(req.query?.limit) || 20)))}`);
+  }));
+
   // ---- feel sliders: each moves many of the sim's rules at once (lives matter, war, chaos, gossip, groups, monsters) ----
   r.get('/macros', handler(async (req, res) => {
     needGM(res);
@@ -818,6 +833,12 @@ export default {
     { name: 'auto_life_realms', description: "The living world at a glance (GM): every side with its lord, towns, lairs, people, wars, laws and relics; the chronicle of big events (wars, towns taken, lords dying); the stories people tell (the rise of a nobody, a turncoat, a fallen hero); and any monster risings. Read this before planning a session or answering 'what is going on in the world'.", gmOnly: true,
       props: { limit: { type: 'integer', description: 'How many chronicle lines (default 30)' } },
       call: (a) => ({ method: 'GET', path: path(`realms?limit=${q(a.limit ?? 30)}`) }) },
+    { name: 'auto_life_hooks', description: "Ready adventure hooks from the living world (GM), each with its place, who is in it and the stakes: relic (a relic sides want and don't hold: a race, a theft or a siege the party can join on any side), lost (a notable item lying where its owner fell), plunder (an item a side took from a beaten owner, whose kin want it back), claimant (a living person whose blood gives a claim on a realm or town someone else holds). All of it is what the sim already holds, not invented. kind narrows to one kind.", gmOnly: true,
+      props: { kind: { type: 'string', enum: ['relic', 'lost', 'plunder', 'claimant'] } },
+      call: (a) => ({ method: 'GET', path: path(a.kind ? `hooks?kind=${q(a.kind)}` : 'hooks') }) },
+    { name: 'auto_life_town_history', description: "What locals say about a town (GM): its lore, every change of hands (who took it, from whom, how), the big events there, and notable items made there. place: a town name or id (default: where the party is). Use it when the party asks about a town's past, or to seed an NPC's gossip with what really happened.", gmOnly: true,
+      props: { place: { type: 'string' }, limit: { type: 'integer' } },
+      call: (a) => ({ method: 'GET', path: path(`history?${a.place ? `place=${q(a.place)}&` : ''}limit=${q(a.limit ?? 20)}`) }) },
     { name: 'auto_life_feel', description: "Feel sliders: each moves many of the living world's rules at once. lethality (Lives matter: heroes falling, deaths in battle), war (how often armies march, defections, revolts), chaos (laws, price shocks, unrest), gossip (how fast news travels), groups (how fast causes catch fire and plots recruit), monsters (rules that name it). 1 is the world as built; each has its own range. op view: the sliders and what they move. op set { values { slider: number } }. Only what the GM asked for.", write: true, gmOnly: true,
       props: { op: { type: 'string', enum: ['view', 'set'] }, values: { type: 'object' } }, required: ['op'],
       call: (a) => (a.op === 'set' ? { method: 'PUT', path: path('macros'), body: { values: a.values ?? {} } } : { method: 'GET', path: path('macros') }) },

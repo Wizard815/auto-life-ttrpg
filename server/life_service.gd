@@ -27,6 +27,8 @@ extends RefCounted
 ##   GET  /w/<id>/mind     ?agent&who&about       a person's mind (LifeMinds.mind): the GM sees traits, drives, opinions, memory
 ##   POST /w/<id>/sway     { of, about, approach, margin, coins, why, by, toward }   the table works on someone's mind
 ##   GET  /w/<id>/brief    ?since_day&count       what an architect model reads to steer the world (LifeMinds.brief)
+##   GET  /w/<id>/hooks    ?kind                ready hooks (GM): relics sides want, lost and plundered items, claimants
+##   GET  /w/<id>/history  ?place&limit         what locals say about a town (GM): lore, changes of hands, big events
 ##   POST /w/<id>/delete
 ## "who": "gm" (everything), or a comma list of ids the asker is (a party id, an account id): an event is theirs when
 ## its vis has "all", "party:<id>" or "agent:<id>" for one of them. Empty: only what everyone may know.
@@ -191,6 +193,33 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			return [200, { "day": w.day(), "date": w.date_string(), "sides": sides,
 				"chronicle": chron.slice(maxi(0, chron.size() - limit)).map(func(c): return { "date": c.date, "day": c.day, "text": _named(nm, str(c.text)), "place": _name_of(nm, str(c.get("place", ""))) }),
 				"stories": stories, "risings": risings }]
+		["GET", "hooks"]:
+			# Ready hooks for the GM from what the world keeps: relics sides want, lost and plundered items, claimants.
+			var nm := _names(w)
+			var hk := LifeHooks.hooks(w).map(func(h):
+				h.title = _named(nm, str(h.title))
+				h.text = _named(nm, str(h.text))
+				h.place_name = _name_of(nm, str(h.place))
+				h.who_names = h.who.map(func(x): return _name_of(nm, str(x)))
+				return h)
+			var kind := str(query.get("kind", ""))
+			if kind != "":
+				hk = hk.filter(func(h): return h.kind == kind)
+			return [200, { "day": w.day(), "hooks": hk }]
+		["GET", "history"]:
+			# What locals say about a town (GM): its lore, every change of hands, the big events there, what was made there.
+			var place := str(query.get("place", ""))
+			if not _has_place(w, place):
+				return [400, { "error": "no place '%s'" % place }]
+			var nm := _names(w)
+			var hs := LifeHooks.history(w, place, clampi(int(query.get("limit", 20)), 1, 200))
+			hs.place_name = _name_of(nm, place)
+			hs.owner = _name_of(nm, str(hs.owner))
+			hs.lore = hs.lore.map(func(l): return _named(nm, str(l)))
+			hs.changes_of_hands = hs.changes_of_hands.map(func(o): return { "date": o.date, "to": _name_of(nm, o.to), "from": _name_of(nm, o.from), "how": o.how })
+			hs.big_events = hs.big_events.map(func(c): return { "date": c.date, "day": c.day, "text": _named(nm, str(c.text)) })
+			hs.made_here = hs.made_here.map(func(x): return _named(nm, str(x)))
+			return [200, hs]
 		["POST", "advance"]:
 			var days := clampi(int(body.get("days", 1)), 0, MAX_DAYS)
 			var before := int(w.s.next_event)

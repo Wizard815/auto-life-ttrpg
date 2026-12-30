@@ -27,6 +27,7 @@
 <section id="arch-box" hidden><h2>The Architect</h2><p class="small muted">A model looks at the world every few days and steers it with your story notes, only through the Director. Small nudges happen at once in Half mode; big moves wait for you here.</p><div id="arch"></div></section>
 <section id="feel-box" hidden><h2>Feel sliders</h2><p class="small muted">Each slider moves many of the world's rules at once. 1 is the world as it was built.</p><div id="feel"></div></section>
 <section id="realm-box" hidden><h2>The world at a glance</h2><div id="realms"></div></section>
+<section id="hook-box" hidden><h2>Ready hooks</h2><p class="small muted">From what the world holds now: relics sides want, lost and plundered items, people with a claim on a seat.</p><div id="hooks"></div></section>
 <section id="feat-box" hidden><h2>What the world runs</h2><div id="features"></div></section>
 <section id="arcs-box" hidden><h2>Arcs, plots and quests</h2><div id="arcs"></div></section>
 <section id="towns-box" hidden><h2>Towns and places</h2><p class="small muted">Match your towns to the living world's places. Matched towns get living prices, a job board and "since you were here".</p><div id="towns"></div></section>
@@ -86,7 +87,7 @@ async function load() {
   el('unlink').onclick = () => act(() => call('POST', 'unlink', {}));
   show('feat-box', true);
   el('features').innerHTML = `<ul>${(st.report || []).map((f) => `<li><span class="tag">${esc(f.state)}</span> <strong>${esc(f.label || f.feature)}</strong>${f.state === 'off' && f.missing?.length ? ` <span class="small muted">needs ${esc(f.missing.join(', '))}</span>` : ''}${f.state === 'partly on' && f.without?.length ? ` <span class="small muted">works without ${esc(f.without.join(', '))}</span>` : ''}</li>`).join('')}</ul>`;
-  await Promise.all([feel(), realms(), architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), review(), news()]);
+  await Promise.all([feel(), realms(), hooks(), architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), review(), news()]);
   fit();
 }
 
@@ -107,6 +108,14 @@ async function realms() {
     <details><summary class="small">Chronicle (big events)</summary>${v.chronicle.length ? `<ul class="small">${v.chronicle.slice().reverse().map((c) => `<li><span class="muted">${esc(c.date)}</span> ${esc(c.text)}</li>`).join('')}</ul>` : '<p class="small muted">Nothing big yet.</p>'}</details>
     <details><summary class="small">Stories people tell</summary>${v.stories.length ? `<ul class="small">${v.stories.map((x) => `<li><strong>${esc(x.about || x.name)}</strong> <span class="muted">(${esc(x.kind.replace(/_/g, ' '))})</span>${x.lines?.length ? `: ${esc(x.lines.slice(-1)[0])}` : ''}</li>`).join('')}</ul>` : '<p class="small muted">No stories yet.</p>'}</details>`;
   el('realms').querySelectorAll('details').forEach((x) => { x.ontoggle = fit; });
+}
+async function hooks() {
+  const v = await call('GET', 'hooks').catch(() => null);
+  if (!v || !v.hooks.length) return show('hook-box', false);
+  show('hook-box', true);
+  const label = { relic: 'Relic', lost: 'Lost item', plunder: 'Plunder', claimant: 'Claimant' };
+  el('hooks').innerHTML = `<table class="small"><tr><th>Kind</th><th>Hook</th><th>Where</th><th>Stakes</th></tr>${v.hooks.map((h) => `<tr><td>${esc(label[h.kind] || h.kind)}</td><td>${esc(h.text)}</td><td>${esc(h.place_name || '—')}</td><td class="muted">${esc(h.stakes)}</td></tr>`).join('')}</table>`;
+  fit();
 }
 async function feel() {
   if (plugins.feel === false) return show('feel-box', false);

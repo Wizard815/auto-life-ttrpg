@@ -178,7 +178,7 @@ test('a sidecar that is down is a clear 502, not a crash', async () => {
 
 test('the MCP tools call the mod routes', () => {
   const names = mod.mcpTools.map((t) => t.name);
-  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_realms', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
+  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_realms', 'auto_life_hooks', 'auto_life_town_history', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
   const b = mod.mcpTools.find((t) => t.name === 'auto_life_builder');
   assert.ok(b.write && b.gmOnly);
   assert.deepEqual(b.call({ op: 'view' }), { method: 'GET', path: '/codemods/auto-life/builder' });
@@ -474,4 +474,23 @@ test('the world at a glance: sides, the chronicle and stories, GM only', async (
   const v = (await r.call('GET', '/realms', { world: 'wr' })).body;
   assert.ok(v.sides.some((s) => s.id === 'crown' && s.towns.length > 0), JSON.stringify(v.sides.slice(0, 2)));
   assert.ok(Array.isArray(v.chronicle) && Array.isArray(v.stories));
+});
+
+test('ready hooks and town history: GM only, names not ids', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wh');
+  assert.equal((await r.call('POST', '/link', { world: 'wh', body: { world: 'continent', seed: 7 } })).statusCode, 200);
+  assert.equal((await r.call('GET', '/hooks', { world: 'wh', role: 'player' })).statusCode, 403);
+  const v = (await r.call('GET', '/hooks', { world: 'wh' })).body;
+  assert.ok(v.hooks.some((h) => h.kind === 'relic' && h.who_names.length >= 1 && !/relic_/.test(h.text)), JSON.stringify(v.hooks.slice(0, 2)));
+  const only = (await r.call('GET', '/hooks', { world: 'wh', query: { kind: 'relic' } })).body;
+  assert.ok(only.hooks.every((h) => h.kind === 'relic'));
+  const places = (await r.call('GET', '/places', { world: 'wh' })).body.places;
+  const town = places.find((p) => p.kind === 'town') ?? places[0];
+  const hs = await r.call('GET', '/history', { world: 'wh', query: { place: town.name } });
+  assert.equal(hs.statusCode, 200, JSON.stringify(hs.body));
+  assert.ok(Array.isArray(hs.body.lore) && Array.isArray(hs.body.changes_of_hands) && hs.body.place_name === town.name, JSON.stringify(hs.body).slice(0, 300));
+  assert.equal((await r.call('GET', '/history', { world: 'wh', role: 'player', query: { place: town.name } })).statusCode, 403);
+  assert.deepEqual(mod.mcpTools.find((t) => t.name === 'auto_life_hooks').call({ kind: 'lost' }), { method: 'GET', path: '/codemods/auto-life/hooks?kind=lost' });
 });
