@@ -54,5 +54,13 @@ func _init() -> void:
 	check(sv.handle("POST", "/w/m1/dooms", {}, { "hold": false })[1].waiting.is_empty(), "hold off: nothing waits")
 	sv.handle("POST", "/w/m1/advance", {}, { "days": 1 })
 	check(_plot(w).state != "plotting", "and the plot goes ahead: %s" % _plot(w).state)
+	# A go that was never used doesn't pass a doom much later, or once hold is turned on again.
+	LifeDooms.set_hold(w, true)
+	w.s.dooms.go["group:x"] = w.day() - 30
+	check(LifeDooms.held(w, "group:x", "group", "x rises"), "an old go is spent")
+	LifeDooms.set_hold(w, false)
+	w.s.dooms.go["group:y"] = w.day()
+	LifeDooms.set_hold(w, true)
+	check(LifeDooms.held(w, "group:y", "group", "y rises"), "hold turned on again holds everything")
 	print("test_dooms: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)

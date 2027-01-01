@@ -39,7 +39,9 @@ read it, steer it a little, and tell it what the party did.
 2. **Let days pass** on the world clock as the story says. The living world lives them; the Architect looks every
    few days in Half mode (small nudges at once, big moves wait for you).
 3. **Didn't like what happened off-screen?** Go back to the last mark (two clicks). The days are lived again with the
-   same dice plus whatever you changed.
+   same dice plus whatever you changed. Your locks, feel sliders and "Dooms wait for me" stay as you have them now.
+   Deeds you recorded since the mark go with those days: tell the world again. Marks made after that day are set aside
+   and come back if you undo the rewind.
 
 ## What goes wrong
 

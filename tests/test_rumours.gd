@@ -44,5 +44,15 @@ func _init() -> void:
 	sv.handle("POST", "/w/v1/advance", {}, { "days": 30 })
 	var v := sv.handle("GET", "/w/v1/rumours", { "place": "millbrook" }, {})
 	check(v[0] == 200 and v[1].lines.size() == 6, "a table in the vale: %s" % [v[1]])
+	# A secret stays out of the town's talk, and a player's copy of an event never says who is behind it.
+	var wv: LifeWorld = sv.worlds["v1"]
+	wv.event("raid", "millbrook", "the secret cellar burns", { "vis": ["gm"], "salience": 1.0 })
+	wv.event("raid", "millbrook", "only the party knows this", { "vis": ["party:main"], "salience": 1.0 })
+	wv.event("raid", "millbrook", "the mill burns", { "salience": 1.0, "because": "the reeve paid", "hired_by": "reeve" })
+	var tv: Array = sv.handle("GET", "/w/v1/rumours", { "place": "millbrook", "die": "8" }, {})[1].lines
+	check(tv.any(func(l): return str(l.text).to_lower().contains("mill burns")) and not tv.any(func(l): return str(l.text).contains("cellar") or str(l.text).contains("only the party")), "nobody in town talks of a secret: %s" % [tv.map(func(l): return l.text)])
+	var pe: Dictionary = sv.handle("GET", "/w/v1/events", { "who": "main", "place": "millbrook" }, {})[1].events.filter(func(e): return str(e.text).contains("mill burns"))[0]
+	var ge: Dictionary = sv.handle("GET", "/w/v1/events", { "who": "gm" }, {})[1].events.filter(func(e): return str(e.text).contains("mill burns"))[0]
+	check(not pe.has("because") and not pe.has("hired_by") and ge.hired_by == "reeve", "who paid is for the GM only")
 	print("test_rumours: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)

@@ -211,6 +211,7 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 		used.erase(id)
 		for f in ["world.bin", "world.json", "save.bin"]:
 			DirAccess.remove_absolute(_dir(id).path_join(f))
+		_drop_snaps(id)
 		DirAccess.remove_absolute(_dir(id))
 		return [200, { "ok": true }]
 	var w := _world(id)
@@ -443,11 +444,20 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			if not FileAccess.file_exists(sf):
 				return [404, { "error": "no snapshot for day %s" % to }]
 			var from := w.day()
+			if to != "undo" and int(to) > from:
+				return [400, { "error": "day %d has not come yet: a rewind only goes back" % int(to) }]
+			var old: Dictionary = w.s
+			var kept := _gm_settings(w)
 			var bytes := FileAccess.get_file_as_bytes(sf)
 			_snap(id, w, "undo")
 			w.from_bytes(bytes)
+			if to != "undo":
+				_keep_gm_settings(w, kept)
+			_shelve(id, w.day(), to == "undo")
 			_save(id, w)
-			return [200, { "day": w.day(), "date": w.date_string(), "from_day": from, "back_days": from - w.day() }]
+			# From here on ids are used again for other things: whoever keeps marks by id drops theirs from these on.
+			return [200, { "day": w.day(), "date": w.date_string(), "from_day": from, "back_days": from - w.day(),
+				"events_from": _first_other(old.get("events", []), w.s.get("events", []), ["day", "text"], int(old.next_event), int(w.s.next_event)) }]
 		["GET", "hooks"]:
 			# Ready hooks for the GM from what the world keeps: relics sides want, lost and plundered items, claimants.
 			var nm := _names(w)
@@ -502,7 +512,7 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 				if float(e.get("salience", 1.0)) < min_salience:
 					continue
 				if may_hear(w, e, who, here):
-					out.append(_public(e, w))
+					out.append(_public(e, w, who.has("gm")))
 					if out.size() >= (limit if budget == 0 else 2000):
 						break
 			if budget > 0:
@@ -519,7 +529,7 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			var merged := {}
 			for one: String in (who if not who.is_empty() else [""]):
 				for e: Dictionary in w.history.digest(place, int(query.get("since_day", 0)), one, clampi(int(query.get("count", 10)), 1, 100)):
-					merged[e.id] = _public(e, w)
+					merged[e.id] = _public(e, w, who.has("gm"))
 			var out := merged.values()
 			out.sort_custom(func(x, y): return x.salience > y.salience or (x.salience == y.salience and int(x.id) > int(y.id)))
 			return [200, { "digest": out.slice(0, clampi(int(query.get("count", 10)), 1, 100)) }]
@@ -979,6 +989,7 @@ func _create(id: String, body: Dictionary) -> Array:
 	if not d.has("canon"):
 		d.canon = {}
 	DirAccess.make_dir_recursive_absolute(_dir(id))
+	_drop_snaps(id)   # a world made again in the old one's place: going back would bring the old one back
 	# world.bin is the exact copy the world is rebuilt from (Godot's JSON reader is off in the last digit for about a
 	# third of decimals, so a world rebuilt from JSON would drift); world.json is there for people to read.
 	var b := FileAccess.open(_dir(id).path_join("world.bin"), FileAccess.WRITE)
@@ -1051,6 +1062,60 @@ func _snap(id: String, w: LifeWorld, name: String) -> void:
 		DirAccess.remove_absolute(_dir(id).path_join("snap-%d.bin" % int(all.pop_front().day)))
 
 
+## Every session save of a world goes (the world was deleted, or another one takes its place).
+func _drop_snaps(id: String) -> void:
+	for f in DirAccess.get_files_at(_dir(id)):
+		if f.ends_with(".bin") and (f.begins_with("snap-") or f.begins_with("later-") or f == "undo.bin"):
+			DirAccess.remove_absolute(_dir(id).path_join(f))
+
+
+## After a rewind, marks from days that haven't come yet belong to days that will be lived again: they are set aside
+## ("later-"), and come back when the rewind is undone.
+func _shelve(id: String, day: int, undone: bool) -> void:
+	var dir := _dir(id)
+	var ahead := _snaps(id).filter(func(x): return int(x.day) > day)
+	for x: Dictionary in ahead:
+		DirAccess.rename_absolute(dir.path_join("snap-%d.bin" % int(x.day)), dir.path_join("ahead-%d.bin" % int(x.day)))
+	for f in DirAccess.get_files_at(dir):
+		if f.begins_with("later-"):
+			if undone and int(f.trim_prefix("later-").trim_suffix(".bin")) <= day:
+				DirAccess.rename_absolute(dir.path_join(f), dir.path_join(f.replace("later-", "snap-")))
+			else:
+				DirAccess.remove_absolute(dir.path_join(f))
+	for x: Dictionary in ahead:
+		DirAccess.rename_absolute(dir.path_join("ahead-%d.bin" % int(x.day)), dir.path_join("later-%d.bin" % int(x.day)))
+
+
+## The GM's own settings (locks, the feel sliders, "dooms wait for me") are the GM's, not the world's: a rewind keeps
+## them as they are now.
+func _gm_settings(w: LifeWorld) -> Dictionary:
+	return { "locks": w.s.get("canon", {}).get("locks", []).duplicate(true), "macros": w.s.get("macros", {}).duplicate(), "hold": LifeDooms.on(w) }
+
+
+func _keep_gm_settings(w: LifeWorld, kept: Dictionary) -> void:
+	var cn := w.module("canon") as LifeCanon
+	if cn != null and w.s.canon.get("locks", []) != kept.locks:
+		# Someone locked who doesn't live yet in the older world: that lock can't be kept.
+		w.s.canon.locks = kept.locks.filter(func(l): return w.s.agents.has(l.who) if l.has("who") else true)
+	var mc := w.module("macros") as LifeMacros
+	if mc != null and w.s.macros != kept.macros:
+		mc.set_values(kept.macros)
+	if LifeDooms.on(w) != bool(kept.hold):
+		LifeDooms.set_hold(w, bool(kept.hold))
+
+
+## The first id where two tellings of the same list part ways (ids count up in both).
+static func _first_other(a: Array, b: Array, keys: Array, next_a: int, next_b: int) -> int:
+	var by_id := {}
+	for e: Dictionary in b:
+		by_id[int(e.id)] = e
+	for e: Dictionary in a:
+		var o: Dictionary = by_id.get(int(e.id), {})
+		if not o.is_empty() and keys.any(func(k): return o.get(k) != e.get(k)):
+			return int(e.id)
+	return mini(next_a, next_b)
+
+
 func _snaps(id: String) -> Array:
 	var out := []
 	for f in DirAccess.get_files_at(_dir(id)):
@@ -1090,10 +1155,14 @@ func _who(v) -> Array:
 
 ## An event as it leaves the sidecar: everything but the engine's internal keys.
 ## The text says names, not ids ("Old Fort", not "old_fort"); the id text stays in text_ids.
-func _public(e: Dictionary, w: LifeWorld = null) -> Dictionary:
+## For players (gm false) the keys that say why it happened or who was behind it stay here too.
+const GM_KEYS := ["because", "hired_by", "group", "plot", "cause", "doom", "goal"]
+
+
+func _public(e: Dictionary, w: LifeWorld = null, gm := true) -> Dictionary:
 	var out := {}
 	for k: String in e:
-		if not k.begins_with("_"):
+		if not k.begins_with("_") and (gm or not k in GM_KEYS):
 			# The engine's stand-in marker never leaves, in any field (text, text_ids, tale...).
 			out[k] = (e[k] as String).replace("PLACEHOLDER ", "").replace("PLACEHOLDER", "") if e[k] is String else e[k]
 	if w != null and out.get("text") is String:
