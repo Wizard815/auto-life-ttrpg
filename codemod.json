@@ -75,6 +75,11 @@
 			"summary": "Minerva reads what an NPC really thinks before playing them, and records the party persuading, threatening, lying to, bribing or inspiring them after a roll."
 		},
 		{
+			"id": "standing",
+			"name": "The party's standing",
+			"summary": "How each side feels about the party, from Revered to Hunted, with the reason for every change. Record what the party did after a session; sides that hate the party send hunters, sides that admire it send offers (both reach you first)."
+		},
+		{
 			"id": "srd5e",
 			"name": "5e table tools",
 			"summary": "The living world at a 5e table: SRD stat blocks for its people and monsters, encounter tables from who is really out there, travel pace over its roads, its towns' prices on SRD gear, downtime, standing with its sides, dungeons stocked by CR, and a session recap. Uses SRD 5.1 and 5.2.1 (CC BY 4.0)."

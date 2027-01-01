@@ -193,3 +193,11 @@ test('a band named for its side reads plainly', () => {
   assert.equal(tb.rows[0].what, 'a band of Deep Things (roaming) near Mine');
   assert.equal(tb.rows[1].what, 'Trolls raiders (raiding) near Ford');
 });
+
+test('recorded standing and the merchants\' feeling count here as on the Living world page', () => {
+  const sides = [{ side: 'crown', side_name: 'Crown', people: 10, know_party: 2, feeling: 6 }, { side: 'rebels', side_name: 'Rebels', people: 10, know_party: 10, feeling: 30 }];
+  const s = t.standings(sides, [{ side: 'crown', band: 'hated', points: -20 }, { side: 'rebels', band: 'ignored', points: 0 }]);
+  assert.deepEqual(s.map((x) => x.standing), [-2, 1], 'the record wins; a side with none: its people');
+  const shop = t.shopList({ relative: 1, party_pct: -10, goods_relative: { iron: 1 } });
+  assert.equal(shop.items.find((i) => i.name === 'Longsword').gp, 13.5);
+});

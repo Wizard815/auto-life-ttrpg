@@ -10,7 +10,8 @@ Auto-Life itself is the engine for video games; this kit is its tabletop brother
 it plugs into three small hooks the engine offers (`add_module`, `has_module`, `allows`), and a world without the
 kit's data runs exactly as it would without the kit.
 
-Design: [docs/world-building.md](docs/world-building.md).
+Design: [docs/world-building.md](docs/world-building.md). For the GM at the table:
+[docs/running-a-session.md](docs/running-a-session.md).
 
 ## Upstream
 

@@ -64,6 +64,17 @@ request. The six above can then be closed. The owner pushes version tags.
    plugin `plots`), and causes and groups (kit `causes`, plugin `causes`; not yet: groups taking land and becoming
    realms, merging, player parties as groups), and feel sliders (kit `macros`, plugin `feel`).
 
+5. Done (from the owner's research report "Auto Life for the Game Master", 2026-12-30): the soak test, golden seed and
+   slider sweep (with seeds and a CSV); ready hooks and town history; clocks and "since last session"; the party's
+   standing, heat and Wanted, renown and town folk; the Architect citing what happened and pressing fronts; groups
+   taking land, merging, splitting and spreading; the world lighting its own causes; magic and the Magic slider;
+   the Three Clue Rule; fronts; dry runs and deny reasons on the Architect's cards; session snapshots and rewind;
+   rumour tables; a news budget; "Meanwhile..."; patron pacts. See CHANGELOG 0.7.0.
+   Next: timing the Architect on a local model; running `tools/judge.mjs` per release (needs a model).
+6. When a change alters the world's state on purpose, refresh the golden fingerprint: `GOLDEN_UPDATE=1` on
+   `tests/test_soak.gd`, then copy `tests/data/golden.json` back. A new kit feature must come after the features it
+   requires in `kit.json`: they attach in file order.
+
 ## Known problems
 
 - The world builder guesses roughly: a compass rose can read as land, climate runs too cold, some words make the wrong

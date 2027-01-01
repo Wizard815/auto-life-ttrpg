@@ -31,7 +31,7 @@ func _init() -> void:
 	r = sv.handle("POST", "/w/d1/director/act", {}, { "kind": "death", "args": { "agent": "reeve" }, "why": "the plot needs it" })
 	check(r[0] == 200 and not w.agents.alive("reeve"), "the DM kills someone")
 	var ev: Array = sv.handle("GET", "/w/d1/events", { "who": "gm", "limit": "50" }, {})[1].events
-	check(ev.any(func(e): return e.kind == "death" and str(e.get("because", "")).contains("the DM's story")), "the death says it was the DM's story")
+	check(ev.any(func(e): return e.kind == "death" and str(e.get("because", "")).contains("the GM's story")), "the death says it was the GM's story")
 	# A secret: the town changes hands, players don't hear it.
 	r = sv.handle("POST", "/w/d1/director/act", {}, { "kind": "owner", "args": { "place": "millbrook", "faction": "rebels" }, "why": "a quiet coup", "secret": true })
 	check(r[0] == 200 and w.factions.owner_of("millbrook") == "rebels", "a town changes hands")
@@ -72,5 +72,22 @@ func _init() -> void:
 	var v2: Dictionary = sv.handle("GET", "/w/d1/director", {}, {})[1]
 	check(v2.log.size() >= 6 and v2.goals.has(gid), "the log and goals are saved: %d entries" % v2.log.size())
 	check((sv.worlds["d1"].module("arcs") as LifeArcs).arc(arc_id).size() > 0, "a story beat added at runtime is saved too")
+	# What a model might send: half a move never breaks the world, and a move that changes nothing is refused.
+	w = sv.worlds["d1"]
+	for bad: Array in [["war", {}], ["war", { "a": "crown", "b": "nowhere" }], ["war", { "a": "crown", "b": "crown" }], ["aggression", { "faction": "crown" }],
+			["aggression", { "faction": "crown", "value": "very" }], ["set_lord", { "faction": "crown", "agent": "nobody" }], ["unrest", { "place": "nowhere", "value": 1 }],
+			["thought", { "of": "king", "about": "reeve", "value": {} }], ["money", { "agent": "king", "coins": null, "place": null }]]:
+		var b := sv.handle("POST", "/w/d1/director/act", {}, { "kind": bad[0], "args": bad[1] })
+		check(b.size() == 2 and (b[0] == 400 or bad[0] == "money"), "%s %s: refused, not broken (%s)" % [bad[0], bad[1], b])
+	var calm: Array = w.s.factions.keys().filter(func(f): return f != "crown" and not w.factions.enemies_of("crown").has(f))
+	var said_no := sv.handle("POST", "/w/d1/director/act", {}, { "kind": "peace", "args": { "a": "crown", "b": calm[0] } })
+	check(said_no[0] == 400, "no peace without a war: %s" % [said_no])
+	var was_first := int(w.s.next_event)
+	check(sv.handle("POST", "/w/d1/director/act", {}, { "kind": "war", "args": { "a": "crown", "b": calm[0] }, "secret": true })[0] == 200, "a secret war")
+	check(w.s.events.filter(func(e): return int(e.id) >= was_first).all(func(e): return e.vis == ["gm"]), "every event of a secret act is the GM's")
+	w.event("raid", "millbrook", "an open raid", {})
+	sv.handle("POST", "/w/d1/director/act", {}, { "kind": "aggression", "args": { "faction": "crown", "value": 0.4 }, "secret": true })
+	check(not w.s.events[-1].has("vis"), "a secret act with no news of its own hides nobody else's")
+	check(sv.handle("POST", "/w/d1/director/act", {}, { "kind": "unrest", "args": { "place": "millbrook", "value": 0.8 } })[0] == 200 and absf(float(w.s.settlements.millbrook.unrest) - 0.8) < 0.001, "unrest sets that town's")
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)

@@ -276,17 +276,19 @@ export function shopList(market, settings = settingsOf(), { category = '', limit
     const f = Math.exp(hit.reduce((s, [, r]) => s + Math.log(r), 0) / hit.length);
     return { f, by: hit.map(([g]) => g).join(', ') };
   };
+  // What the town's merchants think of the party (the kit's standing), 1% a point, as in Alexandria's own shops.
+  const party = 1 + (Number(market?.party_pct) || 0) / 100;
   const cats = {};
   const items = [];
   for (const it of INDEX.items) {
     if (category && it.category !== category) continue;
     const c = (cats[it.category] ??= factor(it.category));
     const f = Math.max(0.5, Math.min(3, c.f));
-    items.push({ name: it.name, compendium: it.id, category: it.category, srd_gp: it.gp, gp: Math.round(it.gp * f * 100) / 100,
+    items.push({ name: it.name, compendium: it.id, category: it.category, srd_gp: it.gp, gp: Math.round(it.gp * f * party * 100) / 100,
       dear: f >= 1.5 ? 'scarce here' : f <= 0.75 ? 'cheap here' : '' });
     if (items.length >= limit) break;
   }
-  return { place: market?.place ?? '', level, categories: Object.fromEntries(Object.entries(cats).map(([k, v]) => [k, { factor: Math.round(v.f * 100) / 100, by: v.by }])), items };
+  return { place: market?.place ?? '', level, party_pct: Number(market?.party_pct) || 0, categories: Object.fromEntries(Object.entries(cats).map(([k, v]) => [k, { factor: Math.round(v.f * 100) / 100, by: v.by }])), items };
 }
 
 // ---- downtime ------------------------------------------------------------------------------------------------------
@@ -326,11 +328,17 @@ export function downtimeQuote(activity, { days = 1, item = null, market = null, 
 /** A side's feeling about the party (-100..100, the sim's opinions) on Alexandria's faction standing scale (-3..+3). */
 export const standingOf = (feeling) => Math.max(-3, Math.min(3, Math.round(Number(feeling || 0) / 25)));
 const STANDING_WORD = { '-3': 'hostile', '-2': 'unfriendly', '-1': 'wary', 0: 'neutral', 1: 'friendly', 2: 'trusted', 3: 'allied' };
-export function standings(sides) {
+/** The kit's seven standing bands (LifeStanding, hunted to revered) on the same scale. */
+const BAND_STANDING = { hunted: -3, hated: -2, disliked: -1, ignored: 0, liked: 1, admired: 2, revered: 3 };
+/** recorded: the party's standing as the GM recorded it (sidecar standing, by side): where a side has one, it is the
+ *  answer, so this page never disagrees with the Living world page. A side with none: what its people think. */
+export function standings(sides, recorded = []) {
+  const by = new Map(recorded.filter((r) => r.points && r.band in BAND_STANDING).map((r) => [r.side, r]));
   return sides.map((s) => {
-    const v = standingOf(s.know_party ? s.feeling * (s.people / Math.max(1, s.know_party)) : 0);
+    const rec = by.get(s.side);
+    const v = rec ? BAND_STANDING[rec.band] : standingOf(s.know_party ? s.feeling * (s.people / Math.max(1, s.know_party)) : 0);
     const lord = standingOf(s.lord_feeling);
-    return { side: s.side_name, standing: v, word: STANDING_WORD[v], lord: s.lord_name, lord_standing: lord, lord_word: STANDING_WORD[lord],
+    return { side: s.side_name, standing: v, word: STANDING_WORD[v], from: rec ? 'recorded deeds' : 'what its people think', lord: s.lord_name, lord_standing: lord, lord_word: STANDING_WORD[lord],
       people_who_know_the_party: s.know_party, people: s.people };
   });
 }

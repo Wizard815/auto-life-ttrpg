@@ -178,7 +178,10 @@ export function table5eRoutes(d, r, h) {
     const row = gate(res);
     const about = String(req.query?.about ?? 'party:' + (d.env.ALX_AUTO_LIFE_PARTY || 'main'));
     const s = await sidecar(d, 'GET', `/w/${row.life_id}/table/standing?about=${q(about)}`);
-    return { about, sides: T.standings(s.sides ?? []), from: 'the sim\'s own opinions of the party (sway, deeds, the Director), on the -3..+3 faction scale' };
+    // The standing part's own record comes first (off: opinions only).
+    let recorded = [];
+    if (about.startsWith('party:')) try { recorded = (await sidecar(d, 'GET', `/w/${row.life_id}/standing?party=${q(about.slice(6))}`)).sides ?? []; } catch { /* no standing part in this world */ }
+    return { about, sides: T.standings(s.sides ?? [], recorded), from: 'the deeds you recorded, and for other sides what their people think of the party, on the -3..+3 faction scale' };
   }));
 
   r.get('/5e/dungeon', handler(async (req, res) => {
@@ -219,8 +222,9 @@ export function table5eRoutes(d, r, h) {
     const row = gate(res);
     const w = worldOf(res);
     const mark = one(d, 'SELECT session_day, session_at FROM auto_life_5e WHERE world_id = ?', w);
-    const since = Number(mark?.session_day ?? 0);
     const now = await today(row);
+    // After a rewind the world can stand before the day the last session closed.
+    const since = Math.min(Number(mark?.session_day ?? 0), now);
     const news = (await sidecar(d, 'GET', `/w/${row.life_id}/events?who=gm&limit=60&since_day=${q(since)}&min_salience=0.4`)).events ?? [];
     let log = [];
     try { log = ((await sidecar(d, 'GET', `/w/${row.life_id}/director`)).log ?? []).filter((x) => Number(x.day ?? 0) >= since).map((x) => `day ${x.day}: ${x.text ?? x.note ?? x.kind ?? ''}`); } catch { /* no director */ }

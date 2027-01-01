@@ -13,7 +13,13 @@ extends RefCounted
 
 const MANIFEST := "res://addons/auto_life_world_kit/kit.json"
 
-var w: LifeWorld
+## The world is held weakly: the world keeps its kit (meta "kit"), and two that hold each other are never freed.
+var _w: WeakRef
+var w: LifeWorld:
+	get:
+		return _w.get_ref() if _w != null else null
+	set(world):
+		_w = weakref(world)
 var manifest: Dictionary
 var _report: Array = []
 

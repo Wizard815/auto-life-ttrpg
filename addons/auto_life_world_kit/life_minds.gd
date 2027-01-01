@@ -152,10 +152,12 @@ static func brief(w: LifeWorld, since_day: int, name_of: Callable, public: Calla
 	news.sort_custom(func(x, y): return float(x.get("salience", 0)) > float(y.get("salience", 0)) or (float(x.get("salience", 0)) == float(y.get("salience", 0)) and int(x.id) > int(y.id)))
 	var top: Array = news.slice(0, count).map(func(e):
 		var p: Dictionary = public.call(e)
-		return { "day": p.day, "where": str(p.get("place_name", "")), "what": str(p.text), "kind": str(p.kind), "secret": not (p.get("vis", ["all"]) as Array).has("all") })
+		return { "id": "e%d" % int(e.id), "day": p.day, "where": str(p.get("place_name", "")), "what": str(p.text), "kind": str(p.kind), "secret": not (p.get("vis", ["all"]) as Array).has("all") })
 	top.sort_custom(func(x, y): return int(x.day) < int(y.day))
 	var wars := []
 	for pair: Array in w.s.get("wars", []):
+		if not (w.faction_alive(str(pair[0])) and w.faction_alive(str(pair[1]))):
+			continue   # a fallen side fights no one, though the engine keeps the war until it peters out
 		wars.append([name_of.call(str(pair[0])), name_of.call(str(pair[1]))])
 	var out := { "day": w.day(), "date": w.date_string(), "since_day": since_day, "happened": news.size(), "news": top, "wars": wars,
 		"moods": w.reactions.on() }
@@ -170,6 +172,27 @@ static func brief(w: LifeWorld, since_day: int, name_of: Callable, public: Calla
 	var arcs := w.module("arcs")
 	if arcs != null:
 		out.arcs = arcs.arcs().map(func(x): return { "id": x.id, "kind": x.kind, "status": x.status, "secret": x.secret })
+	# Plots and groups the world runs on its own, the clocks near filling, and how the sides feel about the party: so
+	# the Architect builds on them instead of inventing its own (research report "Auto Life for the Game Master", rec. 5).
+	var plots := []
+	for pid: String in w.s.get("conspiracies", {}).get("plots", {}):
+		var pl: Dictionary = w.s.conspiracies.plots[pid]
+		if pl.state == "plotting":
+			plots.append({ "id": "plot:" + pid, "leader": name_of.call(str(pl.leader)), "leader_id": str(pl.leader), "goal": "%s %s" % [pl.goal.get("kind", ""), name_of.call(str(pl.goal.get("target", "")))],
+				"members": pl.members.size(), "progress": snappedf(float(pl.progress), 0.05), "exposure": snappedf(float(pl.exposure), 0.05) })
+	out.plots = plots
+	var groups := []
+	for gid: String in w.s.get("causes", {}).get("groups", {}):
+		var g: Dictionary = w.s.causes.groups[gid]
+		if g.state == "active":
+			var c: Dictionary = w.s.causes.get("made", {}).get(g.cause, {})
+			groups.append({ "id": "group:" + gid, "name": str(g.name), "want": str(c.get("want", g.cause)), "against": name_of.call(str(c.get("against", ""))),
+				"leader": name_of.call(str(g.leader)), "home": name_of.call(str(g.home)), "members": g.members.size() + 1 })
+	out.groups = groups
+	out.clocks = LifeClocks.clocks(w).filter(func(c): return float(c.filled) / c.segments >= 0.5).map(func(c): return { "id": c.id, "name": c.name, "filled": "%d of %d" % [c.filled, c.segments] })
+	var st := w.module("standing")
+	if st != null:
+		out.standing = st.view("main").map(func(x): return { "side": name_of.call(str(x.side)), "band": x.band })
 	# The people who drive things: the most powerful and famous living named people.
 	var movers := []
 	for id: String in w.s.agents:

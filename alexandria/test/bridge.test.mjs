@@ -81,6 +81,16 @@ before(async () => {
 });
 after(() => server?.kill());
 
+test("the house rule fits Alexandria's limits (24 words, 12 tools that exist), or Alexandria refuses it", () => {
+  const a = mod.houseRules[0].assistant;
+  assert.ok(a.words.length <= 24, `${a.words.length} words`);
+  assert.ok(a.words.every((w) => w.trim().length >= 3 && w.length <= 40), 'each word 3 to 40 letters');
+  assert.ok(a.tools.length <= 12 && a.tools.every((t) => /^[a-z][a-z0-9_]{1,60}$/.test(t)));
+  const names = new Set(mod.mcpTools.map((t) => t.name));
+  assert.deepEqual(a.tools.filter((t) => !names.has(t)), [], 'every tool it offers is one of the mod\'s');
+  assert.ok(a.gm.length <= 1200 && a.player.length <= 1200);
+});
+
 test('the house rule gates everything; the GM links a world', async () => {
   const d = deps();
   const r = mod.worldRoutes(d);
@@ -178,7 +188,7 @@ test('a sidecar that is down is a clear 502, not a crash', async () => {
 
 test('the MCP tools call the mod routes', () => {
   const names = mod.mcpTools.map((t) => t.name);
-  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_realms', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push',
+  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_realms', 'auto_life_standing', 'auto_life_since', 'auto_life_clocks', 'auto_life_prep', 'auto_life_meanwhile', 'auto_life_rumours', 'auto_life_rewind', 'auto_life_fronts', 'auto_life_pacts', 'auto_life_dooms', 'auto_life_lock', 'auto_life_magic', 'auto_life_hooks', 'auto_life_town_history', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push',
     'auto_life_5e_npc', 'auto_life_5e_encounters', 'auto_life_5e_travel', 'auto_life_5e_shop', 'auto_life_5e_downtime', 'auto_life_5e_standing', 'auto_life_5e_dungeon', 'auto_life_5e_link', 'auto_life_5e_fight', 'auto_life_5e_recap']);
   assert.ok(mod.mcpTools.filter((t) => t.name.startsWith('auto_life_5e')).every((t) => t.gmOnly), '5e tools are GM only');
   const b = mod.mcpTools.find((t) => t.name === 'auto_life_builder');
@@ -329,11 +339,13 @@ test('the Architect looks every few days, nudges at once, and big moves wait for
   d.ai = {
     json: async (job, messages) => {
       asked.push({ job, user: messages[1].content });
+      const seen = (messages[1].content.match(/"id":"(e\d+)"/) ?? [])[1] ?? 'e1';
       return { summary: 'The vale is restless.', hooks: ['The reeve wants help'],
         moves: [
-          { op: 'act', kind: 'thought', args: { of: 'reeve', about: 'king', value: -40, why: 'taxes' }, why: 'stir the reeve' },
-          { op: 'act', kind: 'death', args: { agent: 'trader_2', force: true }, why: 'a shock', secret: true },
-          { op: 'act', kind: 'explode', args: {}, why: 'nope' },
+          { op: 'act', kind: 'thought', args: { of: 'reeve', about: 'king', value: -40, why: 'taxes' }, why: 'stir the reeve', because: [seen] },
+          { op: 'act', kind: 'death', args: { agent: 'trader_2', force: true }, why: 'a shock', secret: true, because: [seen] },
+          { op: 'act', kind: 'explode', args: {}, why: 'nope', because: [seen] },
+          { op: 'act', kind: 'death', args: { agent: 'reeve' }, why: 'made up', because: ['e999999'] },
         ] };
     },
   };
@@ -345,27 +357,161 @@ test('the Architect looks every few days, nudges at once, and big moves wait for
   assert.equal(asked[0].job, 'gm', "the GM's model by default");
   assert.match(asked[0].user, /reeve rising against the king/, "the GM's story notes go with every look");
   assert.match(asked[0].user, /reeve \(/, 'with the ids it may use');
+  assert.match(asked[0].user, /"plots":\[/, 'it reads the plots and groups the world runs');
+  assert.ok(d.notes.some((n) => /1 dropped: they answered nothing that happened/.test(n.data?.text ?? '')), 'a move citing nothing real is dropped');
   const v = (await r.call('GET', '/architect', { world: 'wa' })).body;
   assert.equal(v.runs.length, 2);
   assert.equal(v.runs[0].summary, 'The vale is restless.');
   assert.deepEqual(v.runs[0].hooks, ['The reeve wants help']);
   assert.ok(v.moves.some((m) => m.body.kind === 'thought' && m.state === 'done'), 'the nudge happened at once (half mode)');
-  assert.equal(v.waiting.filter((m) => m.body.kind === 'death').length, 2, 'the deaths wait for the GM');
+  assert.equal(v.waiting.filter((m) => m.body.kind === 'death').length, 1, 'the death waits for the GM, once (the second look asked again)');
+  assert.ok(d.notes.some((n) => /1 already waiting for you/.test(n.data?.text ?? '')), 'and the GM is told it was a repeat');
   assert.ok(!v.waiting.concat(v.moves).some((m) => m.body.kind === 'explode'), 'a move it may not make is dropped');
   assert.ok(v.waiting.every((m) => m.body.args.force === undefined), 'the Architect can never force past protections');
+  assert.ok(v.moves.every((m) => /\[e\d+\]/.test(m.why)), 'each move keeps what it answers');
   // The GM says yes to one and no to the other.
-  const [a, b] = v.waiting;
+  const [a] = v.waiting;
+  const b = { id: Number(d.db.prepare("INSERT INTO auto_life_moves (world_id, day, op, body, why, size, state, at) VALUES ('wa', 0, 'act', ?, 'x', 'big', 'waiting', '')").run(JSON.stringify({ kind: 'death', args: { agent: 'reeve' }, why: 'x', secret: false })).lastInsertRowid) };
+  const dry = (await r.call('POST', `/architect/moves/${a.id}/preview`, { world: 'wa' })).body;
+  assert.ok(dry.dry_run && dry.changes.some((c) => /dies$/.test(c)), `a dry run says what would happen: ${JSON.stringify(dry)}`);
+  assert.equal((await r.call('GET', '/architect', { world: 'wa' })).body.waiting.length, 2, 'and the move still waits');
   const ok = await r.call('POST', `/architect/moves/${a.id}/approve`, { world: 'wa' });
   assert.equal(ok.body.state, 'done', JSON.stringify(ok.body));
-  assert.equal((await r.call('POST', `/architect/moves/${b.id}/deny`, { world: 'wa' })).body.state, 'denied');
+  assert.equal((await r.call('POST', `/architect/moves/${b.id}/deny`, { world: 'wa', body: { reason: 'the reeve must live to the finale' } })).body.state, 'denied');
+  await r.call('POST', '/architect/look', { world: 'wa' });
+  assert.match(asked.at(-1).user, /said no to these, and why[^]*reeve must live to the finale/, "the GM's reason goes into the next look");
   assert.equal((await r.call('POST', `/architect/moves/${a.id}/approve`, { world: 'wa' })).statusCode, 409, 'a move is done once');
+  // Cards the world moved past expire: one left too long, and a copy of a card already waiting.
+  const put = (day, who) => Number(d.db.prepare("INSERT INTO auto_life_moves (world_id, day, op, body, why, size, state, at) VALUES ('wa', ?, 'act', ?, 'x', 'big', 'waiting', '')").run(day, JSON.stringify({ kind: 'death', args: { agent: who }, why: 'x', secret: false })).lastInsertRowid);
+  const old = put(-40, 'king'); const first = put(10, 'smith'); const copy = put(11, 'smith');
+  const v2 = (await r.call('GET', '/architect', { world: 'wa' })).body;
+  assert.deepEqual(v2.waiting.map((m) => m.id).filter((id) => [old, first, copy].includes(id)), [first], 'only the fresh card still waits');
+  assert.match(v2.moves.find((m) => m.id === old).note, /waited more than 28 days/);
+  assert.match(v2.moves.find((m) => m.id === copy).note, /already waiting/);
   assert.ok(d.notes.some((n) => /Architect/.test(n.data?.text ?? '') && /restless/.test(n.data.text)), 'the GM gets the summary as a note');
   assert.equal((await r.call('GET', '/architect', { world: 'wa', role: 'player' })).statusCode, 403, 'players never see it');
   // Off: one advance, no looks.
   await r.call('PUT', '/architect', { world: 'wa', body: { mode: 'off' } });
   setClock(d, 'wa', 28 * 1440);
   assert.equal((await sync(d, 'wa')).looks, 0);
-  assert.equal(asked.length, 2);
+  assert.equal(asked.length, 3);
+});
+
+test('the Architect never moves to kill someone the GM locked', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wal');
+  await r.call('POST', '/link', { world: 'wal', body: { world: 'vale', seed: 3 } });
+  const asked = [];
+  d.ai = { json: async (_job, messages) => {
+    asked.push(messages[1].content);
+    const seen = (messages[1].content.match(/"id":"(e\d+)"/) ?? [])[1] ?? 'e1';
+    return { summary: 'Quiet.', hooks: [], moves: [{ op: 'act', kind: 'death', args: { agent: 'trader_2' }, why: 'a shock', because: [seen] }, { op: 'goal', agent: 'captain', kind: 'kill', target: 'trader_2', why: 'a feud', because: [seen] }] };
+  } };
+  assert.equal((await r.call('POST', '/lock', { world: 'wal', body: { who: 'trader_2' } })).statusCode, 200);
+  await r.call('PUT', '/architect', { world: 'wal', body: { mode: 'off' } });
+  setClock(d, 'wal', 7 * 1440);
+  await sync(d, 'wal');
+  await r.call('PUT', '/architect', { world: 'wal', body: { mode: 'suggest' } });
+  await r.call('POST', '/architect/look', { world: 'wal' });
+  assert.match(asked[0], /Locked by the Game Master[^\n]*trader_2/, 'the model is told who is locked');
+  const v = (await r.call('GET', '/architect', { world: 'wal' })).body;
+  assert.equal(v.waiting.length, 0, JSON.stringify(v.waiting));
+  assert.ok(d.notes.some((n) => /2 dropped: they'd kill someone you locked/.test(n.data?.text ?? '')), JSON.stringify(d.notes.map((n) => n.data?.text)));
+});
+
+test('the Architect sends a few cards at a time', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wcap');
+  await r.call('POST', '/link', { world: 'wcap', body: { world: 'vale', seed: 3 } });
+  const asked = [];
+  d.ai = { json: async (_job, messages) => {
+    asked.push(messages[1].content);
+    const seen = (messages[1].content.match(/"id":"(e\d+)"/) ?? [])[1] ?? 'e1';
+    return { summary: 'Busy.', hooks: [], moves: [{ op: 'act', kind: 'death', args: { agent: 'trader_1' }, why: 'a shock', because: [seen] }] };
+  } };
+  await r.call('PUT', '/architect', { world: 'wcap', body: { mode: 'off' } });
+  setClock(d, 'wcap', 7 * 1440);
+  await sync(d, 'wcap');
+  for (let i = 0; i < 5; i++) d.db.prepare("INSERT INTO auto_life_moves (world_id, day, op, body, why, size, state, at) VALUES ('wcap', 6, 'act', ?, 'x', 'big', 'waiting', '')").run(JSON.stringify({ kind: 'marry', args: { a: 'trader_0', b: `x${i}` }, why: 'x', secret: false }));
+  await r.call('PUT', '/architect', { world: 'wcap', body: { mode: 'suggest' } });
+  await r.call('POST', '/architect/look', { world: 'wcap' });
+  assert.match(asked[0], /5 cards already wait for the Game Master: make only small moves now/);
+  assert.equal((await r.call('GET', '/architect', { world: 'wcap' })).body.waiting.length, 5, 'no sixth card');
+  assert.ok(d.notes.some((n) => /1 left out: 5 cards already wait for you/.test(n.data?.text ?? '')));
+});
+
+test('the Architect never brings about a doom that waits for the GM', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wdx');
+  await r.call('POST', '/link', { world: 'wdx', body: { world: 'vale', seed: 3 } });
+  const asked = [];
+  d.ai = { json: async (_job, messages) => {
+    asked.push(messages[1].content);
+    const seen = (messages[1].content.match(/"id":"(e\d+)"/) ?? [])[1] ?? 'e1';
+    const pid = (messages[1].content.match(/\[(plot:plot_\d+)\]/) ?? [])[1] ?? 'plot:x';
+    return { summary: 'The plot is ready.', hooks: [], moves: [
+      { op: 'goal', agent: 'reeve', kind: 'kill', target: 'king', why: `strike now [${pid}]`, because: [seen] },
+      { op: 'act', kind: 'death', args: { agent: 'king' }, why: 'the king falls', because: [seen] },
+      { op: 'act', kind: 'thought', args: { of: 'captain', about: 'king', value: -10, why: 'taxes' }, why: 'unrelated', because: [seen] }] };
+  } };
+  await r.call('PUT', '/architect', { world: 'wdx', body: { mode: 'off' } });
+  await r.call('POST', '/dooms', { world: 'wdx', body: { hold: true } });
+  await r.call('POST', '/plots/add', { world: 'wdx', body: { leader: 'Reeve', goal: { kind: 'kill', target: 'King' }, days: 8 } });
+  setClock(d, 'wdx', 15 * 1440);
+  await sync(d, 'wdx');
+  await r.call('PUT', '/architect', { world: 'wdx', body: { mode: 'suggest' } });
+  await r.call('POST', '/architect/look', { world: 'wdx' });
+  assert.match(asked[0], /Waiting for the Game Master's word[^\n]*plot:plot_/, 'the model is told what waits');
+  const v = (await r.call('GET', '/architect', { world: 'wdx' })).body;
+  assert.deepEqual(v.waiting.map((m) => m.body.kind), ['thought'], 'only the unrelated nudge is kept');
+  assert.ok(d.notes.some((n) => /2 dropped: a doom already waits for your word/.test(n.data?.text ?? '')), JSON.stringify(d.notes.map((n) => n.data?.text)));
+});
+
+test('custom mode: the Architect does what the GM ticked, the GM undoes one with a reason, and the next look knows', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wcu');
+  await r.call('POST', '/link', { world: 'wcu', body: { world: 'vale', seed: 3 } });
+  const asked = [];
+  d.ai = { json: async (_job, messages) => {
+    asked.push(messages[1].content);
+    const seen = (messages[1].content.match(/"id":"(e\d+)"/) ?? [])[1] ?? 'e1';
+    return { summary: 'Moving.', hooks: [], moves: [
+      { op: 'act', kind: 'thought', args: { of: 'reeve', about: 'king', value: -30, why: 'taxes' }, why: 'stir', because: [seen] },
+      { op: 'act', kind: 'join', args: { agent: 'captain', faction: 'rebels' }, why: 'a turncoat', because: [seen] },
+      { op: 'act', kind: 'death', args: { agent: 'trader_0' }, why: 'a shock', because: [seen] }] };
+  } };
+  await r.call('PUT', '/architect', { world: 'wcu', body: { mode: 'off' } });
+  setClock(d, 'wcu', 7 * 1440);
+  await sync(d, 'wcu');
+  assert.equal((await r.call('PUT', '/architect', { world: 'wcu', body: { allow: ['explode'] } })).statusCode, 400, 'only known kinds');
+  const put = await r.call('PUT', '/architect', { world: 'wcu', body: { mode: 'custom', allow: ['thought', 'join'] } });
+  assert.deepEqual(put.body.allow, ['thought', 'join']);
+  // The GM's own edit, with a reason, before the look.
+  const g = await r.call('POST', '/director/act', { world: 'wcu', body: { kind: 'death', args: { agent: 'trader_1' }, why: 'a heart attack' } });
+  assert.equal(g.statusCode, 200, JSON.stringify(g.body));
+  await r.call('POST', '/architect/look', { world: 'wcu' });
+  assert.match(asked[0], /changed the world by hand[^]*death[^]*a heart attack/, "the GM's edit and its reason go to the Architect");
+  const v = (await r.call('GET', '/architect', { world: 'wcu' })).body;
+  const done = v.moves.filter((m) => m.state === 'done').map((m) => m.body.kind).sort();
+  assert.deepEqual(done, ['join', 'thought'], 'the ticked kinds happened on their own');
+  assert.deepEqual(v.waiting.map((m) => m.body.kind), ['death'], 'the rest waits');
+  const join = v.moves.find((m) => m.body.kind === 'join');
+  const u = await r.call('POST', `/architect/moves/${join.id}/undo`, { world: 'wcu', body: { reason: 'the captain would never betray the crown' } });
+  assert.equal(u.statusCode, 200, JSON.stringify(u.body));
+  assert.equal(u.body.state, 'undone');
+  assert.equal((await r.call('POST', `/architect/moves/${join.id}/undo`, { world: 'wcu' })).statusCode, 409, 'once');
+  const log = (await r.call('GET', '/director', { world: 'wcu' })).body.log;
+  assert.ok(log.some((l) => l.kind === 'join' && l.by === 'architect' && l.undone), 'the log shows who did it and that it was taken back');
+  assert.ok(log.some((l) => l.kind === 'death' && l.by === 'gm'), "the GM's own edit is the GM's");
+  // The GM takes back their own edit from the Director log.
+  const gu = await r.call('POST', '/director/undo', { world: 'wcu', body: { id: g.body.log_id, why: 'the healer came in time' } });
+  assert.equal(gu.statusCode, 200, JSON.stringify(gu.body));
+  await r.call('POST', '/architect/look', { world: 'wcu' });
+  assert.match(asked[1], /took back these moves of yours[^]*never betray the crown/, 'the next look knows what was taken back, and why');
 });
 
 test("minds: Minerva reads an NPC and records the party swaying them", async () => {
@@ -539,6 +685,10 @@ test('5e table tools: stat blocks, encounters, travel, shops, downtime, standing
   const st = (await call('GET', '/5e/standing')).body.sides;
   assert.ok(st.length > 0 && st.every((x) => x.standing >= -3 && x.standing <= 3));
 
+  await call('POST', '/standing/deeds', { body: { deeds: [1, 2, 3].map((i) => ({ target: st[0].side, size: 'huge', good: false, why: `raid ${i}` })) } });
+  const rec = (await call('GET', '/5e/standing')).body.sides.find((x) => x.side === st[0].side);
+  assert.equal(rec.standing, -2, `recorded deeds count: ${JSON.stringify(rec)}`);
+
   const dl = (await call('GET', '/5e/dungeon')).body.dungeons;
   assert.ok(Array.isArray(dl));
   if (dl.length) assert.ok((await call('GET', '/5e/dungeon', { query: { id: dl[0].id } })).body.band);
@@ -554,4 +704,267 @@ test('5e table tools: stat blocks, encounters, travel, shops, downtime, standing
   assert.equal(rc2.since_day, closed);
   assert.equal(rc2.xp_total, 0, 'a new session starts with no fights');
   assert.ok((await call('GET', '/5e/credits')).body.credits.some((c) => c.includes('SRD 5.1')));
+});
+
+test('ready hooks and town history: GM only, names not ids', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wh');
+  assert.equal((await r.call('POST', '/link', { world: 'wh', body: { world: 'continent', seed: 7 } })).statusCode, 200);
+  assert.equal((await r.call('GET', '/hooks', { world: 'wh', role: 'player' })).statusCode, 403);
+  const v = (await r.call('GET', '/hooks', { world: 'wh' })).body;
+  assert.ok(v.hooks.some((h) => h.kind === 'relic' && h.who_names.length >= 1 && !/relic_/.test(h.text)), JSON.stringify(v.hooks.slice(0, 2)));
+  const only = (await r.call('GET', '/hooks', { world: 'wh', query: { kind: 'relic' } })).body;
+  assert.ok(only.hooks.every((h) => h.kind === 'relic'));
+  const places = (await r.call('GET', '/places', { world: 'wh' })).body.places;
+  const town = places.find((p) => p.kind === 'town') ?? places[0];
+  const hs = await r.call('GET', '/history', { world: 'wh', query: { place: town.name } });
+  assert.equal(hs.statusCode, 200, JSON.stringify(hs.body));
+  assert.ok(Array.isArray(hs.body.lore) && Array.isArray(hs.body.changes_of_hands) && hs.body.place_name === town.name, JSON.stringify(hs.body).slice(0, 300));
+  assert.equal((await r.call('GET', '/history', { world: 'wh', role: 'player', query: { place: town.name } })).statusCode, 403);
+  assert.deepEqual(mod.mcpTools.find((t) => t.name === 'auto_life_hooks').call({ kind: 'lost' }), { method: 'GET', path: '/codemods/auto-life/hooks?kind=lost' });
+});
+
+test('clocks and since last session: players see open clocks only; the GM marks a session', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wk');
+  assert.equal((await r.call('POST', '/link', { world: 'wk', body: { world: 'vale', seed: 4 } })).statusCode, 200);
+  await r.call('POST', '/plots/add', { world: 'wk', body: { leader: 'Reeve', goal: { kind: 'kill', target: 'King' }, days: 30 } });
+  const gm = (await r.call('GET', '/clocks', { world: 'wk' })).body.clocks;
+  assert.ok(gm.some((c) => c.kind === 'plot' && c.secret), JSON.stringify(gm));
+  const pl = (await r.call('GET', '/clocks', { world: 'wk', role: 'player' })).body.clocks;
+  assert.ok(pl.every((c) => !c.secret));
+  assert.equal((await r.call('POST', '/session', { world: 'wk', role: 'player', body: {} })).statusCode, 403);
+  const mk = await r.call('POST', '/session', { world: 'wk', body: { note: 'session 1' } });
+  assert.equal(mk.statusCode, 200, JSON.stringify(mk.body));
+  assert.ok(d.notes.some((n) => /session marked/.test(n.data.text)));
+  await r.call('POST', '/advance', { world: 'wk', body: { days: 10 } });
+  const sn = (await r.call('GET', '/since', { world: 'wk' })).body;
+  assert.ok(sn.marked && sn.note === 'session 1' && Array.isArray(sn.news) && sn.news.length <= 7, JSON.stringify(sn).slice(0, 300));
+  assert.ok(sn.moved.some((m) => m.id.startsWith('plot:')), JSON.stringify(sn.moved));
+  assert.equal((await r.call('GET', '/since', { world: 'wk', role: 'player' })).statusCode, 403);
+  assert.deepEqual(mod.mcpTools.find((t) => t.name === 'auto_life_since').call({ op: 'mark', note: 'x' }), { method: 'POST', path: '/codemods/auto-life/session', body: { note: 'x' } });
+});
+
+test('the party standing: the GM records deeds by names; players see bands only', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'ws');
+  assert.equal((await r.call('POST', '/link', { world: 'ws', body: { world: 'vale', seed: 4 } })).statusCode, 200);
+  assert.equal((await r.call('POST', '/standing/deeds', { world: 'ws', role: 'player', body: { deeds: [{ target: 'Goblins' }] } })).statusCode, 403);
+  const out = await r.call('POST', '/standing/deeds', { world: 'ws', body: { deeds: [{ target: 'Goblins', size: 'huge', good: false, why: 'burned the warren' }, { target: 'Reeve', size: 'major', good: true, why: 'saved the reeve' }] } });
+  assert.equal(out.statusCode, 200, JSON.stringify(out.body));
+  assert.ok(d.notes.some((n) => /standing: .*Goblins -5/.test(n.data.text)), JSON.stringify(d.notes.map((n) => n.data.text)));
+  const gm = (await r.call('GET', '/standing', { world: 'ws' })).body;
+  assert.ok(gm.sides.some((x) => x.side === 'goblins' && x.band === 'disliked' && x.log.length), JSON.stringify(gm.sides));
+  const pl = (await r.call('GET', '/standing', { world: 'ws', role: 'player' })).body;
+  assert.ok(pl.sides.length && pl.sides.every((x) => !('log' in x) && !('points' in x)), JSON.stringify(pl));
+  assert.equal((await r.call('POST', '/standing/deeds', { world: 'ws', body: { deeds: [{ target: 'Nobody At All' }] } })).statusCode >= 400, true);
+  // Crimes: three big ones against the crown is Wanted, and players see it once notices are up.
+  const cr = await r.call('POST', '/standing/deeds', { world: 'ws', body: { deeds: [1, 2, 3].map((i) => ({ target: 'Crown', size: 'huge', good: false, why: `crime ${i}`, crime: true })) } });
+  assert.equal(cr.body.moved[2].heat.wanted, 1, JSON.stringify(cr.body.moved.map((m) => m.heat)));
+  const seen = (await r.call('GET', '/standing', { world: 'ws', role: 'player' })).body.sides.find((x) => x.side_name === 'Crown');
+  assert.equal(seen.wanted, 'on notice');
+  assert.ok((await r.call('GET', '/standing', { world: 'ws', role: 'player' })).body.renown.tier >= 1, 'players know how famous they are');
+});
+
+test('groups taking land: the causes view shows a group\'s strength against its town', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wl');
+  assert.equal((await r.call('POST', '/link', { world: 'wl', body: { world: 'vale', seed: 3 } })).statusCode, 200);
+  const add = await r.call('POST', '/causes/add', { world: 'wl', body: { id: 'free', want: 'rebel', against: 'Crown', min_members: 2, draws: { roles: ['merchant', 'adventurer', 'mercenary', 'smith', 'farmer'], traits: { greed: 0.5, ambition: 0.5 } } } });
+  assert.equal(add.statusCode, 200, JSON.stringify(add.body));
+  let groups = [];
+  for (let week = 0; week < 10 && !groups.length; week++) {
+    for (const town of ['kingsreach', 'ironford', 'millbrook', 'southport', 'stonegate', 'fenwick']) await r.call('POST', '/causes/spark', { world: 'wl', body: { cause: 'free', place: town, heat: 16 } }).catch(() => null);
+    await r.call('POST', '/advance', { world: 'wl', body: { days: 7 } });
+    groups = (await r.call('GET', '/causes', { world: 'wl' })).body.groups;
+  }
+  assert.ok(groups.length, 'a rebel group forms');
+  const g = groups[0];
+  assert.ok(g.state !== 'active' || (g.land && g.land.men > 0 && g.land.defence > 0), JSON.stringify(g));
+});
+
+test('magic: the GM reads auras and rolls a misfire; players are kept out', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wg');
+  assert.equal((await r.call('POST', '/link', { world: 'wg', body: { world: 'continent', seed: 7 } })).statusCode, 200);
+  assert.equal((await r.call('GET', '/magic', { world: 'wg', role: 'player' })).statusCode, 403);
+  const v = (await r.call('GET', '/magic', { world: 'wg' })).body;
+  assert.ok(v.auras.length >= 1 && v.auras[0].place_name, JSON.stringify(v).slice(0, 300));
+  const at = (await r.call('GET', '/magic', { world: 'wg', query: { place: v.auras[0].place_name } })).body;
+  assert.ok(at.level >= 1 && at.d20 >= 0, JSON.stringify(at));
+  const m = await r.call('POST', '/misfire', { world: 'wg', body: { place: v.auras[0].place_name, who: 'Lyra' } });
+  assert.equal(m.statusCode, 200, JSON.stringify(m.body));
+  assert.equal(typeof m.body.misfired, 'boolean');
+});
+
+test('fronts: the GM reads the top threats and advances one', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wfr');
+  assert.equal((await r.call('POST', '/link', { world: 'wfr', body: { world: 'vale', seed: 3 } })).statusCode, 200);
+  await r.call('POST', '/plots/add', { world: 'wfr', body: { leader: 'Reeve', goal: { kind: 'kill', target: 'King' }, days: 60 } });
+  assert.equal((await r.call('GET', '/fronts', { world: 'wfr', role: 'player' })).statusCode, 403);
+  const v = (await r.call('GET', '/fronts', { world: 'wfr' })).body;
+  const f = v.fronts.find((x) => x.kind === 'plot');
+  assert.ok(f && f.portents.length && f.stakes, JSON.stringify(v));
+  const a = await r.call('POST', '/front', { world: 'wfr', body: { id: f.id } });
+  assert.equal(a.statusCode, 200, JSON.stringify(a.body));
+  assert.ok(d.notes.some((n) => /Auto-Life front:/.test(n.data.text)));
+});
+
+test('locks: the GM locks a person and a town by name, and lifts one', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wlk');
+  assert.equal((await r.call('POST', '/link', { world: 'wlk', body: { world: 'vale', seed: 3 } })).statusCode, 200);
+  assert.equal((await r.call('POST', '/lock', { world: 'wlk', role: 'player', body: { who: 'Reeve' } })).statusCode, 403, 'players never lock');
+  const a = await r.call('POST', '/lock', { world: 'wlk', body: { who: 'Reeve', text: 'the finale needs him' } });
+  assert.equal(a.statusCode, 200, JSON.stringify(a.body));
+  assert.ok(a.body.locks.some((l) => l.who && l.gm && l.text === 'the finale needs him'), JSON.stringify(a.body));
+  const b = await r.call('POST', '/lock', { world: 'wlk', body: { place: 'Millbrook', mode: 'players_only' } });
+  assert.equal(b.statusCode, 200, JSON.stringify(b.body));
+  assert.equal(b.body.locks.filter((l) => l.gm).length, 2);
+  const no = await r.call('POST', '/lock', { world: 'wlk', body: { who: 'Nobody Atall' } });
+  assert.equal(no.statusCode, 400);
+  assert.match(no.body.error, /nothing was locked/, 'a name no one has says plainly that nothing happened');
+  const u = await r.call('POST', '/unlock', { world: 'wlk', body: { who: 'Reeve' } });
+  assert.equal(u.statusCode, 200, JSON.stringify(u.body));
+  assert.deepEqual((await r.call('GET', '/locks', { world: 'wlk' })).body.locks.filter((l) => l.gm).map((l) => l.name), ['Millbrook']);
+});
+
+test('dooms: with hold on, a plot waits at the brink until the GM lets it go', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wdm');
+  assert.equal((await r.call('POST', '/link', { world: 'wdm', body: { world: 'vale', seed: 3 } })).statusCode, 200);
+  assert.equal((await r.call('GET', '/dooms', { world: 'wdm', role: 'player' })).statusCode, 403);
+  assert.equal((await r.call('POST', '/dooms', { world: 'wdm', body: { hold: true } })).body.hold, true);
+  await r.call('POST', '/plots/add', { world: 'wdm', body: { leader: 'Reeve', goal: { kind: 'kill', target: 'King' }, days: 8 } });
+  setClock(d, 'wdm', 15 * 1440);
+  await sync(d, 'wdm');
+  const v = (await r.call('GET', '/dooms', { world: 'wdm' })).body;
+  assert.equal(v.waiting.length, 1, JSON.stringify(v));
+  const a = await r.call('POST', '/doom', { world: 'wdm', body: { id: v.waiting[0].id, go: false } });
+  assert.equal(a.statusCode, 200, JSON.stringify(a.body));
+  assert.ok(d.notes.some((n) => /Auto-Life: held back/.test(n.data.text)));
+  const p = (await r.call('GET', '/prep', { world: 'wdm' })).body;
+  assert.ok(p.sheet.dooms && Array.isArray(p.sheet.dooms.waiting), 'the prep sheet carries what waits');
+  assert.ok(Array.isArray(p.sheet.locks?.locks), 'and what is locked');
+});
+
+test('rewind: the GM takes the world back to a session mark, and the days are lived again', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wrw');
+  assert.equal((await r.call('POST', '/link', { world: 'wrw', body: { world: 'vale', seed: 3 } })).statusCode, 200);
+  const at = (w) => d.db.prepare('SELECT synced_minutes FROM auto_life_worlds WHERE world_id = ?').get(w).synced_minutes;
+  const base = at('wrw');
+  assert.equal((await r.call('POST', '/session', { world: 'wrw', body: { note: 'one' } })).statusCode, 200);
+  const day0 = (await r.call('GET', '/snapshots', { world: 'wrw' })).body.day;
+  setClock(d, 'wrw', base + 10 * 1440);
+  await sync(d, 'wrw');
+  assert.equal(at('wrw'), base + 10 * 1440);
+  assert.equal((await r.call('GET', '/snapshots', { world: 'wrw', role: 'player' })).statusCode, 403);
+  const ids = (await r.call('GET', '/news', { world: 'wrw', query: { limit: '500' } })).body.events.map((e) => e.id);
+  const late = Math.max(...ids);
+  d.db.prepare("INSERT INTO auto_life_news_marks (world_id, event_id, state, at) VALUES ('wrw', ?, 'shown', ''), ('wrw', -1, 'shown', '')").run(late);
+  const made = await r.call('POST', '/director/act', { world: 'wrw', body: { kind: 'money', args: { agent: 'king', coins: 5 } } });
+  d.db.prepare("INSERT INTO auto_life_moves (id, world_id, day, op, body, size, state, at) VALUES (901, 'wrw', ?, 'act', '{}', 'small', 'done', ''), (902, 'wrw', ?, 'act', '{}', 'big', 'waiting', '')").run(day0, day0 + 3);
+  d.db.prepare('INSERT INTO auto_life_move_log (move_id, log_id) VALUES (901, ?)').run(made.body.log_id);
+  const back = await r.call('POST', '/rewind', { world: 'wrw', body: { day: day0 } });
+  assert.equal(back.statusCode, 200, JSON.stringify(back.body));
+  assert.equal(back.body.back_days, 10);
+  assert.equal(at('wrw'), base, 'the catch-up will live the ten days again');
+  assert.deepEqual(d.db.prepare("SELECT event_id FROM auto_life_news_marks WHERE world_id = 'wrw'").all().map((x) => x.event_id), [-1], 'a mark whose event never happened goes: its number will be something else');
+  assert.deepEqual(d.db.prepare("SELECT state FROM auto_life_moves WHERE world_id = 'wrw' ORDER BY id").all().map((x) => x.state), ['rewound', 'rewound'], 'moves after the mark are marked, and can no longer be undone');
+  assert.ok(d.notes.some((n) => /went back 10 days/.test(n.data.text)));
+  await sync(d, 'wrw');
+  assert.equal((await r.call('GET', '/snapshots', { world: 'wrw' })).body.day, day0 + 10, 'and it does');
+  assert.equal((await r.call('POST', '/rewind', { world: 'wrw', body: { day: 'soon' } })).statusCode, 400);
+});
+
+test('rumours: the GM sees what is true, players only hear the talk', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wru');
+  assert.equal((await r.call('POST', '/link', { world: 'wru', body: { world: 'vale', seed: 3 } })).statusCode, 200);
+  const gm = await r.call('GET', '/rumours', { world: 'wru', query: { place: 'millbrook' } });
+  assert.equal(gm.statusCode, 200, JSON.stringify(gm.body));
+  assert.ok(gm.body.lines.length === 6 && gm.body.lines.every((l) => l.truth && l.note), JSON.stringify(gm.body));
+  const pl = await r.call('GET', '/rumours', { world: 'wru', role: 'player', query: { place: 'millbrook' } });
+  assert.ok(pl.statusCode === 403 || pl.statusCode === 409, 'players only hear the party\'s town');
+});
+
+test('meanwhile: a few lines of what reached the party since the last session', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wmw');
+  assert.equal((await r.call('POST', '/link', { world: 'wmw', body: { world: 'vale', seed: 3 } })).statusCode, 200);
+  await r.call('POST', '/session', { world: 'wmw', body: {} });
+  const base = d.db.prepare('SELECT synced_minutes FROM auto_life_worlds WHERE world_id = ?').get('wmw').synced_minutes;
+  setClock(d, 'wmw', base + 30 * 1440);
+  await sync(d, 'wmw');
+  const gm = (await r.call('GET', '/meanwhile', { world: 'wmw', query: { place: 'millbrook' } })).body;
+  assert.ok(gm.lines.length >= 1 && gm.lines.length <= 7 && gm.text.startsWith('Meanwhile...'), JSON.stringify(gm));
+  const pl = (await r.call('GET', '/meanwhile', { world: 'wmw', role: 'player' })).body;
+  assert.ok(pl.lines.length <= gm.lines.length);
+});
+
+test('architect: a front move must name a real front, and never a war', async () => {
+  const { cleanMoves } = await import('../architect.mjs');
+  const known = new Set(['plot:p1', 'war:a:b', 'e5']);
+  const out = cleanMoves([
+    { op: 'front', id: 'plot:p1', why: 'the plot presses', because: ['plot:p1'] },
+    { op: 'front', id: 'plot:nope', why: 'made up', because: ['e5'] },
+    { op: 'front', id: 'war:a:b', why: 'more war', because: ['war:a:b'] },
+  ], 5, known);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].op, 'front');
+  assert.equal(out[0].size, 'big', 'a portent waits for the GM in half mode');
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'waf');
+  await r.call('POST', '/link', { world: 'waf', body: { world: 'vale', seed: 3 } });
+  await r.call('POST', '/plots/add', { world: 'waf', body: { leader: 'Reeve', goal: { kind: 'kill', target: 'King' }, days: 60 } });
+  const f = (await r.call('GET', '/fronts', { world: 'waf' })).body.fronts.find((x) => x.kind === 'plot');
+  d.db.prepare("INSERT INTO auto_life_moves (world_id, day, op, body, why, size, state, at) VALUES ('waf', 0, 'front', ?, 'x', 'big', 'waiting', '')").run(JSON.stringify({ id: f.id, why: 'x', secret: true }));
+  const id = d.db.prepare("SELECT id FROM auto_life_moves WHERE world_id = 'waf'").get().id;
+  const dry = (await r.call('POST', `/architect/moves/${id}/preview`, { world: 'waf' })).body;
+  assert.ok(dry.ok && /plot moves a step nearer/.test(dry.note), JSON.stringify(dry));
+  const ok = (await r.call('POST', `/architect/moves/${id}/approve`, { world: 'waf' })).body;
+  assert.equal(ok.state, 'done', JSON.stringify(ok));
+});
+
+test('prep: one sheet with since, fronts, clocks, hooks, standing and the town talk', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wpp');
+  await r.call('POST', '/link', { world: 'wpp', body: { world: 'vale', seed: 3 } });
+  await r.call('POST', '/plots/add', { world: 'wpp', body: { leader: 'Reeve', goal: { kind: 'kill', target: 'King' }, days: 60 } });
+  assert.equal((await r.call('GET', '/prep', { world: 'wpp', role: 'player' })).statusCode, 403);
+  const v = (await r.call('GET', '/prep', { world: 'wpp', query: { place: 'millbrook' } })).body;
+  for (const k of ['since', 'fronts', 'clocks', 'hooks', 'standing', 'rumours', 'meanwhile']) assert.ok(v.sheet[k], `${k}: ${Object.keys(v.sheet)}`);
+  assert.ok(v.sheet.fronts.fronts.some((f) => f.kind === 'plot'));
+  assert.equal(v.sheet.rumours.lines.length, 6);
+});
+
+test('architect: misspelt ids are mended, and a move already waiting is not queued again', async () => {
+  const { fixIds, sameMove } = await import('../architect.mjs');
+  const ids = new Map([['alel_rosell', 'Alel Rosell'], ['alan_rosell', 'Alan Rosell'], ['alen_rosell', 'Alen Rosell'], ['corila', 'Corila']]);
+  const ms = fixIds([
+    { op: 'goal', body: { agent: 'aleel_rosell', kind: 'go', target: 'Corila' } },
+    { op: 'act', body: { kind: 'thought', args: { of: 'alxn_rosell', about: 'zzz', value: 5 } } },
+  ], ids);
+  assert.equal(ms[0].body.agent, 'alel_rosell', 'one letter off');
+  assert.equal(ms[0].body.target, 'corila', 'a name becomes its id');
+  assert.equal(ms[1].body.args.of, 'alxn_rosell', 'two ids just as close: left for the world to refuse');
+  assert.equal(ms[1].body.args.about, 'zzz');
+  assert.equal(fixIds([{ op: 'goal', body: { agent: 'alel_rosell', kind: 'go', target: 'Caeluey Caves' } }], new Map([...ids, ['caelaey_caves', 'Caelaey Caves']]))[0].body.target, 'caelaey_caves', 'a misspelt place name');
+  assert.ok(sameMove({ op: 'front', body: JSON.stringify({ id: 'rising:g', why: 'a', secret: true }) }, { op: 'front', body: { id: 'rising:g', why: 'b', secret: false } }));
+  assert.ok(!sameMove({ op: 'front', body: { id: 'rising:g' } }, { op: 'front', body: { id: 'plot:p' } }));
 });

@@ -24,9 +24,18 @@
 <body>
 <div id="err" class="err" role="alert"></div>
 <section id="link-box"><h2>Living world</h2><div id="link">Loading…</div></section>
+<section id="since-box" hidden><h2>Since last session</h2><p class="small muted">Read this before the next session: what is coming for the party, the news that mattered, and what changed in each town. Mark the session when you sit down to play (or when you stop), and the next look starts there.</p><div id="since"></div></section>
+<section id="prep-box"><h2>Prep sheet</h2><p class="small muted">Everything above in one page to read or print before play: what is coming, the fronts, clocks, hooks, the party's standing, and the talk of the party's town.</p><div class="row small"><button id="prep-go">Make the sheet</button> <button id="prep-copy" hidden>Copy</button> <button id="prep-print" hidden>Print</button></div><pre id="prep" class="small" style="white-space:pre-wrap"></pre></section>
+<section id="rum-box" hidden><h2>Rumour table</h2><p class="small muted">What a town is saying, from what it has really heard. Roll the die when the party asks around. Only you see which lines are true.</p><div class="row small"><select id="rum-place"></select> <select id="rum-die"><option>6</option><option>8</option></select> <button id="rum-go">Make the table</button></div><div id="rumours"></div></section>
+<section id="front-box" hidden><h2>Fronts</h2><p class="small muted">The three biggest threats the world is running, each with what it wants, who is in it, what comes next, and what happens if no one stops it. "A portent comes true" moves one a step on.</p><label class="small"><input type="checkbox" id="doom-hold"> Dooms wait for me: a plot about to strike or a group about to rise stops at the brink until I say so</label><div id="dooms"></div><div id="fronts"></div></section>
 <section id="arch-box" hidden><h2>The Architect</h2><p class="small muted">A model looks at the world every few days and steers it with your story notes, only through the Director. Small nudges happen at once in Half mode; big moves wait for you here.</p><div id="arch"></div></section>
 <section id="feel-box" hidden><h2>Feel sliders</h2><p class="small muted">Each slider moves many of the world's rules at once. 1 is the world as it was built.</p><div id="feel"></div></section>
 <section id="realm-box" hidden><h2>The world at a glance</h2><div id="realms"></div></section>
+<section id="stand-box" hidden><h2>The party's standing</h2><p class="small muted">How each side feels about the party. After a session, record what the party did: the sim moves standing (and their enemies' too) and remembers why.</p><div id="stand"></div></section>
+<section id="lock-box" hidden><h2>Locks</h2><p class="small muted">Keep a person or a town safe from the living world until you lift it: a locked person can't die by the world's hand (or the Architect's), a locked town can't be ruined. It can still change hands.</p><div id="locks"></div>
+<div class="row small"><input id="lock-who" placeholder="a person or a town" list="lock-names" style="width:14em"><datalist id="lock-names"></datalist><select id="lock-mode"><option value="law">no one, players too</option><option value="players_only">only the players can</option></select><input id="lock-why" placeholder="why (for you)" style="width:12em"><button id="lock-go">Lock</button></div></section>
+<section id="clock-box" hidden><h2>Clocks</h2><p class="small muted">The world's threats as clocks, named for what happens when they fill. The ones marked secret are hidden from the players.</p><div id="clocks"></div></section>
+<section id="hook-box" hidden><h2>Ready hooks</h2><p class="small muted">From what the world holds now: relics sides want, lost and plundered items, people with a claim on a seat.</p><div id="hooks"></div></section>
 <section id="feat-box" hidden><h2>What the world runs</h2><div id="features"></div></section>
 <section id="arcs-box" hidden><h2>Arcs, plots and quests</h2><div id="arcs"></div></section>
 <section id="towns-box" hidden><h2>Towns and places</h2><p class="small muted">Match your towns to the living world's places. Matched towns get living prices, a job board and "since you were here".</p><div id="towns"></div></section>
@@ -86,7 +95,7 @@ async function load() {
   el('unlink').onclick = () => act(() => call('POST', 'unlink', {}));
   show('feat-box', true);
   el('features').innerHTML = `<ul>${(st.report || []).map((f) => `<li><span class="tag">${esc(f.state)}</span> <strong>${esc(f.label || f.feature)}</strong>${f.state === 'off' && f.missing?.length ? ` <span class="small muted">needs ${esc(f.missing.join(', '))}</span>` : ''}${f.state === 'partly on' && f.without?.length ? ` <span class="small muted">works without ${esc(f.without.join(', '))}</span>` : ''}</li>`).join('')}</ul>`;
-  await Promise.all([feel(), realms(), architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), review(), news()]);
+  await Promise.all([since(), fronts(), rumours(), prep(), feel(), realms(), clocks(), locks(), standing(), hooks(), architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), review(), news()]);
   fit();
 }
 
@@ -94,6 +103,7 @@ async function load() {
 function moveText(m) {
   const b = m.body || {}; const a = b.args || {};
   if (m.op === 'goal') return `${b.agent} sets out to ${b.kind} ${b.target}`;
+  if (m.op === 'front') return `A portent comes true: ${b.id}`;
   if (m.op === 'beat') return `Story beat in ${b.in_days ?? '?'} days: ${b.text}`;
   const parts = Object.entries(a).map(([k, v]) => `${k} ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(', ');
   return `${b.kind}: ${parts}`;
@@ -107,6 +117,146 @@ async function realms() {
     <details><summary class="small">Chronicle (big events)</summary>${v.chronicle.length ? `<ul class="small">${v.chronicle.slice().reverse().map((c) => `<li><span class="muted">${esc(c.date)}</span> ${esc(c.text)}</li>`).join('')}</ul>` : '<p class="small muted">Nothing big yet.</p>'}</details>
     <details><summary class="small">Stories people tell</summary>${v.stories.length ? `<ul class="small">${v.stories.map((x) => `<li><strong>${esc(x.about || x.name)}</strong> <span class="muted">(${esc(x.kind.replace(/_/g, ' '))})</span>${x.lines?.length ? `: ${esc(x.lines.slice(-1)[0])}` : ''}</li>`).join('')}</ul>` : '<p class="small muted">No stories yet.</p>'}</details>`;
   el('realms').querySelectorAll('details').forEach((x) => { x.ontoggle = fit; });
+}
+const bar = (c) => `<span title="${c.filled} of ${c.segments}" style="letter-spacing:1px">${'■'.repeat(c.filled)}${'□'.repeat(c.segments - c.filled)}</span>`;
+async function since() {
+  const v = await call('GET', 'since').catch(() => null);
+  if (!v) return show('since-box', false);
+  show('since-box', true);
+  const lock = (x) => (x.secret ? ' <span class="tag" title="secret from the players">secret</span>' : '');
+  el('since').innerHTML = `<p class="small muted">${v.marked ? `Since the session marked on day ${v.since_day}${v.note ? ` (${esc(v.note)})` : ''}` : 'No session marked yet: everything from the start'} · today is day ${v.day}</p>
+    <div class="row"><input id="since-note" placeholder="Note (session 12...)" maxlength="300"> <button id="since-mark">Mark this session</button></div>
+    <div class="row small" id="rewind"></div>
+    <div class="row small" id="meanwhile"></div>
+    ${v.warnings?.length ? `<p class="small warn">${v.warnings.map((x) => esc(x.text)).join('<br>')}</p>` : ''}
+    <h3 class="small">Coming for the party</h3>${v.coming.length ? `<ul class="small">${v.coming.map((c) => `<li><strong>${esc(c.name)}</strong> <span class="muted">(${esc(c.when)}; when it fills: ${esc(c.fills)})</span>${lock(c)}</li>`).join('')}</ul>` : '<p class="small muted">Nothing close yet.</p>'}
+    <h3 class="small">News that mattered</h3>${v.news.length ? `<ul class="small">${v.news.map((n) => `<li>${esc(n.text)}${n.count > 1 ? ` <span class="muted">(×${n.count} at ${esc(n.place_name || 'large')})</span>` : ''}</li>`).join('')}</ul>${v.more_news ? `<p class="small muted">and ${v.more_news} smaller things (see Latest news)</p>` : ''}` : '<p class="small muted">Quiet.</p>'}
+    ${v.places.length ? `<h3 class="small">Town by town</h3><ul class="small">${v.places.map((p) => `<li><strong>${esc(p.place_name)}</strong>: ${p.lines.map((l) => esc(l.text)).join('; ')}</li>`).join('')}</ul>` : ''}
+    ${v.moved.length ? `<h3 class="small">Clocks that moved</h3><ul class="small">${v.moved.map((m) => `<li>${esc(m.name)}: ${m.from} → ${m.to} of ${m.segments}${lock(m)}</li>`).join('')}</ul>` : ''}`;
+  el('since-mark').onclick = async () => { await call('POST', 'session', { note: el('since-note').value }).catch(err); since(); clocks(); };
+  const mw = await call('GET', 'meanwhile').catch(() => null);
+  if (mw && mw.lines.length) {
+    el('meanwhile').innerHTML = `<details><summary>"Meanwhile..." for the players (${mw.lines.length} lines, as they heard it)</summary><pre class="small" style="white-space:pre-wrap">${esc(mw.text)}</pre><button id="mw-copy">Copy</button></details>`;
+    el('mw-copy').onclick = () => navigator.clipboard?.writeText(mw.text);
+  }
+  const sn = await call('GET', 'snapshots').catch(() => null);
+  if (sn && (sn.snapshots.some((x) => x.day < sn.day) || sn.undo)) {
+    el('rewind').innerHTML = `Go back to <select id="rw-day">${sn.snapshots.filter((x) => x.day < sn.day).reverse().map((x) => `<option value="${x.day}">the mark on day ${x.day} (${sn.day - x.day} days back)</option>`).join('')}${sn.undo ? '<option value="undo">before the last rewind</option>' : ''}</select> <button id="rw-go">Go back</button> <span class="muted">The next catch-up lives the days again (same dice, plus anything you change first).</span>`;
+    el('rw-go').onclick = async () => {
+      const b = el('rw-go');
+      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Sure? Click again'; return; }
+      const v2 = el('rw-day').value;
+      await call('POST', 'rewind', { day: v2 === 'undo' ? 'undo' : Number(v2) }).catch(err);
+      since(); clocks(); fronts();
+    };
+  }
+  fit();
+}
+function prepText(v) {
+  const s = v.sheet || {}; const out = [`Prep sheet: ${v.date} (day ${v.day})`];
+  const sec = (t, lines) => { if (lines.length) out.push('', t, ...lines.map((x) => `- ${x}`)); };
+  sec('Coming for the party', (s.since?.coming || []).map((c) => `${c.name} (${c.when}; then: ${c.fills})${c.secret ? ' [secret]' : ''}`));
+  sec('Since last session', (s.since?.news || []).map((n) => n.text));
+  sec('Fronts', (s.fronts?.fronts || []).map((f) => `${f.name}: ${f.impulse}. Next: ${f.portents[0] || '-'}. Doom: ${f.doom}. ${f.stakes}`));
+  sec('Waiting for you', (s.dooms?.waiting || []).map((x) => `${x.text} (since day ${x.day})`));
+  sec('Locked (the world can\'t kill or ruin them)', (s.locks?.locks || []).map((l) => `${l.name}${l.text ? `: ${l.text}` : ''}`));
+  sec('Clocks', (s.clocks?.clocks || []).map((c) => `${c.name} ${c.filled}/${c.segments}${c.secret ? ' [secret]' : ''}`));
+  sec('Hooks', (s.hooks?.hooks || []).slice(0, 6).map((h) => h.text));
+  const st = s.standing; if (st) sec('The party', [st.renown ? `renown: ${st.renown.label}` : '', st.rival?.name ? `rival: ${st.rival.name}` : '', ...(st.sides || []).slice(0, 6).map((x) => `${x.side_name}: ${x.band}${x.wanted > 0 ? `, wanted (${x.label})${x.hunter_name ? `, hunted by ${x.hunter_name}` : ''}` : ''}`)].filter(Boolean));
+  if (s.rumours?.lines) sec(`Rumours in ${s.rumours.place_name} (d${s.rumours.die})`, s.rumours.lines.map((l) => `${l.roll}. ${l.text} [${l.truth}]`));
+  if (s.meanwhile?.text) out.push('', s.meanwhile.text);
+  return out.join('\n');
+}
+function prep() {
+  el('prep-go').onclick = async () => {
+    const v = await call('GET', 'prep').catch((e) => ({ error: String(e.message || e) }));
+    const t = v.error ? v.error : prepText(v);
+    el('prep').textContent = t;
+    el('prep-copy').hidden = el('prep-print').hidden = !!v.error;
+    el('prep-copy').onclick = () => navigator.clipboard?.writeText(t);
+    el('prep-print').onclick = () => window.print();
+    fit();
+  };
+}
+async function rumours() {
+  const t = await call('GET', 'places').catch(() => null);
+  if (!t || !t.places.length) return show('rum-box', false);
+  show('rum-box', true);
+  const sel = el('rum-place');
+  if (!sel.options.length) sel.innerHTML = `<option value="">(where the party is)</option>${t.places.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}`;
+  el('rum-go').onclick = async () => {
+    const v = await call('GET', `rumours?die=${el('rum-die').value}${sel.value ? `&place=${encodeURIComponent(sel.value)}` : ''}`).catch((e) => ({ error: String(e.message || e) }));
+    const mark = { true: 'true', partial: 'told wrong', false: 'false' };
+    el('rumours').innerHTML = v.error ? `<p class="err small">${esc(v.error)}</p>` : `<p class="small"><strong>${esc(v.place_name)}</strong>, d${v.die}</p><ol class="small">${v.lines.map((l) => `<li>"${esc(l.text)}" <span class="tag">${mark[l.truth]}</span> <span class="muted">${esc(l.note)}</span></li>`).join('')}</ol>`;
+    fit();
+  };
+}
+async function fronts() {
+  const [v, dm] = await Promise.all([call('GET', 'fronts').catch(() => null), call('GET', 'dooms').catch(() => null)]);
+  if ((!v || !v.fronts.length) && !dm?.waiting?.length && !dm) return show('front-box', false);
+  show('front-box', true);
+  if (dm) {
+    el('doom-hold').checked = !!dm.hold;
+    el('doom-hold').onchange = () => act(() => call('POST', 'dooms', { hold: el('doom-hold').checked }));
+    el('dooms').innerHTML = dm.waiting.length ? `<h3 style="font-size:14px;margin:10px 0 4px">Waiting for you</h3><ul class="small">${dm.waiting.map((x) => `<li>${esc(x.text)} <span class="muted">since day ${x.day}</span> <button data-doom="${esc(x.id)}" data-go="1">Let it happen</button> <button data-doom="${esc(x.id)}" data-go="0">Hold it back</button></li>`).join('')}</ul>` : '';
+    el('dooms').querySelectorAll('[data-doom]').forEach((b) => { b.onclick = () => act(() => call('POST', 'doom', { id: b.dataset.doom, go: b.dataset.go === '1' })); });
+  }
+  if (!v || !v.fronts.length) { el('fronts').innerHTML = ''; return fit(); }
+  el('fronts').innerHTML = v.fronts.map((f) => `<div style="margin:0 0 10px"><strong>${esc(f.name)}</strong>${f.secret ? ' <span class="tag">secret</span>' : ''} <span class="small muted">${esc(f.impulse)}</span>
+    <div class="small">${f.cast.length ? `Cast: ${esc(f.cast.join(', '))} · ` : ''}Doom: ${esc(f.doom)}</div>
+    <ol class="small">${f.portents.map((p) => `<li>${esc(p)}</li>`).join('')}</ol>
+    <div class="small"><em>${esc(f.stakes)}</em> ${f.can_advance === false ? '' : `<button data-front="${esc(f.id)}">A portent comes true</button>`}</div></div>`).join('');
+  el('fronts').querySelectorAll('[data-front]').forEach((b) => { b.onclick = async () => { await call('POST', 'front', { id: b.dataset.front }).catch(err); fronts(); clocks(); }; });
+  fit();
+}
+async function locks() {
+  const v = await call('GET', 'locks').catch(() => null);
+  if (!v) return show('lock-box', false);
+  show('lock-box', true);
+  const mode = { law: 'no one', players_only: 'only the players', fate_bound: 'fate-bound' };
+  el('locks').innerHTML = v.locks.length ? `<ul class="small">${v.locks.map((l) => `<li><strong>${esc(l.name)}</strong> ${l.who ? '(person)' : '(town)'} · ${esc(mode[l.mode] ?? l.mode)} · <span class="muted">${esc(l.text ?? '')}</span>${l.gm ? ` <button data-unlock="${esc(l.who ?? l.place)}">Lift</button>` : ' <span class="tag" title="set in the world\'s data">world rule</span>'}</li>`).join('')}</ul>` : '<p class="small muted">Nothing is locked.</p>';
+  el('locks').querySelectorAll('[data-unlock]').forEach((b) => { b.onclick = () => act(() => call('POST', 'unlock', { id: b.dataset.unlock })); });
+  call('GET', 'director').then((dv) => { el('lock-names').innerHTML = [...(dv.people ?? []), ...(dv.towns ?? [])].map((x) => `<option value="${esc(x.name)}">`).join(''); }).catch(() => {});
+  el('lock-go').onclick = () => { const who = el('lock-who').value.trim(); if (!who) return; act(async () => { await call('POST', 'lock', { id: who, mode: el('lock-mode').value, text: el('lock-why').value }); el('lock-who').value = ''; el('lock-why').value = ''; }); };
+  fit();
+}
+async function clocks() {
+  const v = await call('GET', 'clocks').catch(() => null);
+  if (!v || !v.clocks.length) return show('clock-box', false);
+  show('clock-box', true);
+  const order = { uprising: 0, plot: 1, rising: 2, cause: 3, arc: 4, goal: 5 };
+  const list = v.clocks.slice().sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9) || b.filled / b.segments - a.filled / a.segments);
+  el('clocks').innerHTML = `<table class="small"><tr><th>Clock</th><th></th><th>When it fills</th></tr>${list.map((c) => `<tr><td>${esc(c.name)}${c.secret ? ' <span class="tag">secret</span>' : ''}</td><td>${bar(c)}</td><td class="muted">${esc(c.fills)}</td></tr>`).join('')}</table>`;
+  fit();
+}
+async function standing() {
+  if (plugins.standing === false) return show('stand-box', false);
+  const v = await call('GET', 'standing').catch(() => null);
+  if (!v) return show('stand-box', false);
+  show('stand-box', true);
+  const row = () => `<div class="row deed"><input class="d-target" placeholder="Side, person or town" size="18"> <select class="d-good"><option value="1">for them</option><option value="0">against them</option></select> <select class="d-size"><option>minor</option><option>major</option><option>huge</option></select> <input class="d-why" placeholder="What the party did" size="28"> <input class="d-where" placeholder="In town (optional)" size="14"> <select class="d-folk"><option value="">its folk</option><option>commoners</option><option>soldiers</option><option>merchants</option></select> <label class="small"><input type="checkbox" class="d-crime"> a crime</label></div>`;
+  const folk = (v.towns || []).length ? `<details><summary class="small">Town by town (${v.towns.length})</summary><table class="small"><tr><th>Town</th><th>Commoners</th><th>Soldiers</th><th>Merchants</th><th>Prices</th></tr>${v.towns.map((t) => `<tr><td>${esc(t.town_name)}</td>${['commoners', 'soldiers', 'merchants'].map((f) => `<td>${esc(t.folk[f].mood)}</td>`).join('')}<td>${t.price_pct ? `${t.price_pct > 0 ? '+' : ''}${t.price_pct}%` : ''}</td></tr>`).join('')}</table></details>` : '';
+  const rival = v.rival?.name ? `<p class="small">Rival: <strong>${esc(v.rival.name)}</strong> <span class="muted">at ${esc(v.rival.at_name)}${v.rival.jobs.length ? ` · ${esc(v.rival.jobs[0].text)}` : ''}</span></p>` : '';
+  const fans = (v.followers || []).length ? `<p class="small">Might join if asked: ${v.followers.map((f) => `${esc(f.name)} <span class="muted">(${esc(f.role)}, ${esc(f.at_name)})</span>`).join(', ')}</p>` : '';
+  el('stand').innerHTML = `${rival}${fans}${folk}${v.renown ? `<p class="small">Renown: <strong>${esc(v.renown.label)}</strong> <span class="muted">${v.renown.points}${v.renown.next > 0 ? ` of ${v.renown.next} for the next tier` : ''}</span></p>` : ''}${v.sides.length ? `<table class="small"><tr><th>Side</th><th>Standing</th><th>Last reason</th></tr>${v.sides.map((x) => `<tr><td>${esc(x.side_name)}</td><td><strong>${esc(x.band)}</strong> <span class="muted">${x.points > 0 ? '+' : ''}${x.points}</span>${x.wanted > 0 ? ` <span class="tag warn">wanted: ${esc(x.label)}</span>${x.hunter_name ? ` <span class="small">hunted by ${esc(x.hunter_name)}</span>` : ''}` : x.heat > 0 ? ` <span class="muted">heat ${x.heat}/9</span>` : ''}</td><td class="muted">${esc(x.log.length ? x.log[x.log.length - 1].why : '')}</td></tr>`).join('')}</table>` : '<p class="small muted">No side has an opinion of the party yet.</p>'}
+    <details><summary class="small">What the party did (after a session)</summary><div id="deeds">${row()}${row()}${row()}</div><div class="row"><button id="deed-more">Another</button> <button id="deed-save">Record</button> <span id="deed-out" class="small muted"></span></div></details>`;
+  el('deed-more').onclick = () => { el('deeds').insertAdjacentHTML('beforeend', row()); fit(); };
+  el('deed-save').onclick = async () => {
+    const deeds = [...el('deeds').querySelectorAll('.deed')].map((r) => ({ target: r.querySelector('.d-target').value.trim(), good: r.querySelector('.d-good').value === '1', size: r.querySelector('.d-size').value, why: r.querySelector('.d-why').value.trim(), crime: r.querySelector('.d-crime').checked, where: r.querySelector('.d-where').value.trim(), folk: r.querySelector('.d-folk').value || undefined })).filter((x) => x.target);
+    if (!deeds.length) return;
+    const out = await call('POST', 'standing/deeds', { deeds }).catch(err);
+    if (out) { el('deed-out').textContent = 'Recorded.'; standing(); }
+  };
+  el('stand').querySelectorAll('details').forEach((x) => { x.ontoggle = fit; });
+  fit();
+}
+async function hooks() {
+  const v = await call('GET', 'hooks').catch(() => null);
+  if (!v || !v.hooks.length) return show('hook-box', false);
+  show('hook-box', true);
+  const label = { relic: 'Relic', lost: 'Lost item', plunder: 'Plunder', claimant: 'Claimant', aura: 'Old power' };
+  el('hooks').innerHTML = `<table class="small"><tr><th>Kind</th><th>Hook</th><th>Where</th><th>Stakes</th></tr>${v.hooks.map((h) => `<tr><td>${esc(label[h.kind] || h.kind)}</td><td>${esc(h.text)}</td><td>${esc(h.place_name || '—')}</td><td class="muted">${esc(h.stakes)}</td></tr>`).join('')}</table>`;
+  fit();
 }
 async function feel() {
   if (plugins.feel === false) return show('feel-box', false);
@@ -128,23 +278,33 @@ async function architect() {
   try { v = await call('GET', 'architect'); } catch (e) { show('arch-box', true); el('arch').innerHTML = `<p class="err small">${esc(e.message)}</p>`; return; }
   show('arch-box', true);
   const s = v.settings;
-  const waiting = v.waiting.length ? `<h3 style="font-size:14px;margin:10px 0 4px">Waiting for you</h3><ul>${v.waiting.map((m) => `<li><span class="tag">${esc(m.size)}</span>${m.body.secret ? ' <span class="tag">secret</span>' : ''} ${esc(moveText(m))}<div class="small muted">${esc(m.why)} · day ${m.day}</div><div class="row" style="margin:4px 0"><button data-ok="${m.id}">Make it happen</button><button data-no="${m.id}">No</button></div></li>`).join('')}</ul>` : '';
+  const waiting = v.waiting.length ? `<h3 style="font-size:14px;margin:10px 0 4px">Waiting for you</h3><ul>${v.waiting.map((m) => `<li><span class="tag">${esc(m.size)}</span>${m.body.secret ? ' <span class="tag">secret</span>' : ''} ${esc(moveText(m))}<div class="small muted">${esc(m.why)} · day ${m.day}</div><div class="row" style="margin:4px 0"><button data-ok="${m.id}">Make it happen</button><button data-try="${m.id}">What would happen?</button><input data-why="${m.id}" placeholder="why not (optional)" style="width:12em"><button data-no="${m.id}">No</button></div><div class="small" id="try-${m.id}"></div></li>`).join('')}</ul>` : '';
   const runs = v.runs.length ? `<h3 style="font-size:14px;margin:10px 0 4px">What it saw</h3>${v.runs.slice(0, 3).map((r) => `<div style="margin:0 0 8px"><strong>${esc(r.date || 'day ' + r.day)}</strong>${r.error ? ` <span class="err small">${esc(r.error)}</span>` : ''}<div>${esc(r.summary)}</div>${r.hooks.length ? `<div class="small muted">Hooks: ${r.hooks.map(esc).join(' · ')}</div>` : ''}</div>`).join('')}` : '<p class="small muted">It has not looked yet. It looks after the world lives a few days, or now with Look now.</p>';
-  const log = v.moves.length ? `<details><summary class="small">Its last moves (${v.moves.length})</summary><ul>${v.moves.map((m) => `<li><span class="tag">${esc(m.state)}</span> ${esc(moveText(m))} <span class="small muted">${esc(m.why)}${m.note ? ' · ' + esc(m.note) : ''}</span></li>`).join('')}</ul></details>` : '';
+  const log = v.moves.length ? `<details ${s.mode === 'custom' || s.mode === 'auto' ? 'open' : ''}><summary class="small">What it did, and its last moves (${v.moves.length})</summary><ul>${v.moves.map((m) => `<li><span class="tag">${esc(m.state)}</span> ${esc(moveText(m))} <span class="small muted">${esc(m.why)}${m.note ? ' · ' + esc(m.note) : ''}</span>${m.state === 'done' && m.op !== 'front' ? `<div class="row small" style="margin:2px 0 6px"><input data-uwhy="${m.id}" placeholder="why take it back? (the world adapts)" style="width:16em"><button data-undo="${m.id}">Undo</button></div>` : ''}</li>`).join('')}</ul></details>` : '';
+  const LABEL = { thought: 'a thought in someone\'s head', memory: 'a memory', mood: 'a mood', move: 'someone travels', money: 'money changes hands', trait: 'a trait shifts', unrest: 'unrest', aggression: 'a side turns warlike', join: 'someone changes side', marry: 'a marriage', owner: 'a town changes hands', set_lord: 'a new lord', war: 'war', peace: 'peace', death: 'a death', assassinate: 'an assassin is hired', 'goal:go': 'someone sets a goal to go somewhere', 'goal:meet': 'someone sets out to meet someone', 'goal:marry': 'someone sets out to marry', 'goal:join': 'someone sets out to join a side', 'goal:kill': 'someone sets out to kill', front: 'a portent comes true' };
+  const allowBox = s.mode === 'custom' ? `<details open><summary class="small">What it may do on its own (the rest waits for you)</summary><div class="small" style="columns:2">${(v.allow_keys || []).map((k) => `<label style="display:block"><input type="checkbox" data-allow="${k}" ${(v.allow || []).includes(k) ? 'checked' : ''}> ${esc(LABEL[k] || k)}</label>`).join('')}</div></details>` : '';
   el('arch').innerHTML = `${v.model ? '' : '<p class="warn small">This Alexandria gives code mods no model calls yet: update Alexandria.</p>'}
     <div class="row"><label class="small">Mode <select id="a-mode">${v.modes.map((m) => `<option ${m === s.mode ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
     <label class="small">Every <input id="a-every" type="number" min="1" max="90" value="${s.every}" style="width:4em"> days</label>
     <label class="small">Up to <input id="a-max" type="number" min="0" max="10" value="${s.max_moves}" style="width:3.5em"> moves</label>
     <label class="small">Model <select id="a-job">${v.jobs.map((j) => `<option ${j === s.job ? 'selected' : ''} value="${j}">${{ gm: 'Game Master model', alt: 'ALT model', chat: 'Main chat model' }[j] || j}</option>`).join('')}</select></label></div>
-    <p class="small muted" style="margin:6px 0 2px">off: never · suggest: every move waits for you · half: nudges at once, big moves wait · auto: it all happens</p>
+    <p class="small muted" style="margin:6px 0 2px">off: never · suggest: every move waits for you · half: nudges at once, big moves wait · custom: what you tick happens on its own, the rest waits · auto: it all happens. What it did is in the log below, and you can undo any of it with a reason.</p>${allowBox}
     <label class="small" style="display:block;margin-top:6px">Your story notes (what the story builds toward, who must not die, what to keep secret)</label>
     <textarea id="a-intent" rows="3" style="width:100%;box-sizing:border-box;font:inherit;background:var(--input);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px">${esc(s.intent)}</textarea>
     <div class="row" style="margin-top:6px"><button id="a-save">Save</button><button id="a-look" ${v.model ? '' : 'disabled'}>Look now</button></div>
     ${waiting}${runs}${log}`;
-  el('a-save').onclick = () => act(() => call('PUT', 'architect', { mode: el('a-mode').value, every: Number(el('a-every').value), max_moves: Number(el('a-max').value), job: el('a-job').value, intent: el('a-intent').value }));
+  el('a-save').onclick = () => act(() => call('PUT', 'architect', { mode: el('a-mode').value, every: Number(el('a-every').value), max_moves: Number(el('a-max').value), job: el('a-job').value, intent: el('a-intent').value, ...(el('arch').querySelector('[data-allow]') ? { allow: [...el('arch').querySelectorAll('[data-allow]')].filter((x) => x.checked).map((x) => x.dataset.allow) } : {}) }));
+  el('arch').querySelectorAll('[data-allow]').forEach((x) => { x.onchange = () => act(() => call('PUT', 'architect', { allow: [...el('arch').querySelectorAll('[data-allow]')].filter((y) => y.checked).map((y) => y.dataset.allow) })); });
+  el('arch').querySelectorAll('[data-undo]').forEach((b) => { b.onclick = () => act(() => call('POST', `architect/moves/${b.dataset.undo}/undo`, { reason: el('arch').querySelector(`[data-uwhy="${b.dataset.undo}"]`)?.value || '' })); });
   el('a-look').onclick = () => { el('a-look').disabled = true; el('a-look').textContent = 'Looking…'; act(() => call('POST', 'architect/look', {})); };
   el('arch').querySelectorAll('[data-ok]').forEach((b) => { b.onclick = () => act(() => call('POST', `architect/moves/${b.dataset.ok}/approve`, {})); });
-  el('arch').querySelectorAll('[data-no]').forEach((b) => { b.onclick = () => act(() => call('POST', `architect/moves/${b.dataset.no}/deny`, {})); });
+  el('arch').querySelectorAll('[data-no]').forEach((b) => { b.onclick = () => act(() => call('POST', `architect/moves/${b.dataset.no}/deny`, { reason: el('arch').querySelector(`[data-why="${b.dataset.no}"]`)?.value || '' })); });
+  el('arch').querySelectorAll('[data-try]').forEach((b) => { b.onclick = async () => {
+    const t = await call('POST', `architect/moves/${b.dataset.try}/preview`, {}).catch((e) => ({ ok: false, note: String(e.message || e), happens: [], changes: [] }));
+    const lines = [...t.changes, ...t.happens];
+    el(`try-${b.dataset.try}`).innerHTML = `<em>Dry run${t.ok ? '' : ' (it would fail)'}:</em> ${esc(t.note || '')}${lines.length ? `<ul>${lines.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ' nothing anyone would see.'}`;
+    fit();
+  }; });
 }
 
 async function arcs() {
@@ -225,7 +385,7 @@ let allNews = false;
 async function news() {
   show('news-box', true);
   // A big world makes hundreds of small things a month (a roof falls in, a birth): by default only what matters.
-  const n = (await call('GET', `news?limit=15${allNews ? '' : '&min=0.35'}`).catch(() => ({ events: [] }))).events || [];
+  const n = (await call('GET', `news?limit=15${allNews ? '' : '&min=0.35&budget=8'}`).catch(() => ({ events: [] }))).events || [];
   el('news').innerHTML = `<label class="small"><input id="all-news" type="checkbox"${allNews ? ' checked' : ''}> show the small things too</label>` + (n.length ? `<ul>${n.map((e) => `<li><span class="small muted">day ${e.day}</span> ${esc(e.text)}${typeof e.because === 'string' && e.because ? ` <span class="small muted">because ${esc(e.because)}</span>` : ''}</li>`).join('')}</ul>` : '<p class="small muted">Nothing yet.</p>');
   el('all-news').onchange = () => { allNews = el('all-news').checked; news().then(fit); };
 }

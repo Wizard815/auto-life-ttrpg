@@ -68,6 +68,9 @@ func _process(_delta: float) -> bool:
 			ans = [401, { "error": "bad or missing X-Life-Token" }]
 		else:
 			ans = service.handle(req.method, req.path, req.query, req.body)
+			if ans.size() < 2:
+				# Something broke inside (the log says what): answer, or the same request would run again every frame.
+				ans = [500, { "error": "the living world could not do that (see the sidecar's log)" }]
 		_reply(peer, ans[0], ans[1])
 		clients.erase(c)
 	return false
