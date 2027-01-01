@@ -91,8 +91,19 @@ func _init() -> void:
 	sv.sweep()
 	check(sv.worlds.is_empty() and sv.handle("GET", "/health", {}, {})[1].loaded == 0, "idle worlds leave memory")
 	check(LifeService.may_know({ "vis": ["gm", "party:main"] }, ["main"]) and not LifeService.may_know({ "vis": ["gm"] }, ["main"]) and LifeService.may_know({}, []), "may_know: parties, the GM, and events everyone may know")
+	# A world let go is really gone (a world and its parts hold each other: each reload used to keep the last copy).
+	sv.idle_ms = 60000
+	sv.handle("POST", "/w/v1/advance", {}, { "days": 1 })
+	sv._forget("v1")
+	var held := int(Performance.get_monitor(Performance.OBJECT_COUNT))
+	for i in 3:
+		sv.handle("GET", "/w/v1/status", {}, {})
+		sv._forget("v1")
+	check(int(Performance.get_monitor(Performance.OBJECT_COUNT)) == held, "loading and dropping a world keeps nothing in memory (%d objects, %d before)" % [int(Performance.get_monitor(Performance.OBJECT_COUNT)), held])
 	# What leaves the sidecar: no stand-in marker, place names, and the small things can be left out.
 	check(LifeService._named({ "king": "PLACEHOLDER King" }, "PLACEHOLDER a roof falls on king") == "a roof falls on King", "the engine's PLACEHOLDER marker never shows")
+	check(LifeService._named({}, "Orow Venwen: exterminated (Outlaws)") == "Orow Venwen drives the last of the Outlaws from the land about" and LifeService._named({}, "Karaey Beline: won_the_tourney (tourney)") == "Karaey Beline won the tourney", "feats read as people would say them")
+	check(LifeService._named({}, "Karand passes hire_free_companies") == "Karand passes a new law: hire free companies" and LifeService._named({}, "Sevey passes to Orand") == "Sevey passes to Orand", "so do laws")
 	sv.handle("POST", "/w/s9/create", {}, { "world": "continent", "seed": 2 })   # the continent gives events a salience
 	sv.handle("POST", "/w/s9/advance", {}, { "days": 20 })
 	var every: Array = sv.handle("GET", "/w/s9/events", { "who": "gm", "limit": "500" }, {})[1].events

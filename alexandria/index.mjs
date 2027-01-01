@@ -315,6 +315,8 @@ function forgetAfter(d, worldId, out) {
   run(d, 'UPDATE auto_life_visits SET day = MIN(day, ?) WHERE world_id = ?', day, worldId);
   // Made, waiting or refused on a day that hasn't come yet: the Architect will look at those days again.
   run(d, "UPDATE auto_life_moves SET state = 'rewound', note = 'the world went back to before this' WHERE world_id = ? AND day > ? AND state IN ('waiting', 'done', 'failed')", worldId, day);
+  // Moves made on the same day but after the mark: their log numbers belong to other acts from now on.
+  if (Number.isInteger(out.log_from)) run(d, "UPDATE auto_life_moves SET state = 'rewound', note = 'the world went back to before this' WHERE world_id = ? AND state IN ('done', 'undone') AND id IN (SELECT move_id FROM auto_life_move_log WHERE log_id >= ?)", worldId, out.log_from);
   run(d, 'UPDATE auto_life_architect SET last_day = MIN(last_day, ?) WHERE world_id = ? AND last_day IS NOT NULL', day, worldId);
 }
 
@@ -466,10 +468,12 @@ function routes(d) {
     needGM(res);
     const row = needLink(d, res);
     const op = String(req.params.op);
-    if (!['act', 'goal', 'drop', 'beat'].includes(op)) throw fail(404, `No director step "${op}"`);
-    const out = await sidecar(d, 'POST', `/w/${row.life_id}/director/${op}`, req.body ?? {});
+    if (!['act', 'goal', 'drop', 'beat', 'undo'].includes(op)) throw fail(404, `No director step "${op}"`);
+    // Who made the change: the GM's own page, or Minerva (a model's call). The Architect goes through its own routes.
+    const by = (req.get?.('X-Alexandria-Caller') ?? req.headers?.['x-alexandria-caller']) === 'model' ? 'minerva' : 'gm';
+    const out = await sidecar(d, 'POST', `/w/${row.life_id}/director/${op}`, { ...(req.body ?? {}), by });
     const b = req.body ?? {};
-    gmNote(d, worldOf(res), `Auto-Life Director: ${op === 'act' ? b.kind : op === 'goal' ? (out?.note || `${b.agent} now works to ${b.kind} ${b.target}`) : op === 'beat' ? `story beat "${b.text ?? ''}"` : 'goal dropped'}${b.secret ? ' (secret)' : ''}`);
+    gmNote(d, worldOf(res), `Auto-Life Director: ${op === 'act' ? `${b.kind}${b.why ? ` (${b.why})` : ''}` : op === 'goal' ? (out?.note || `${b.agent} now works to ${b.kind} ${b.target}`) : op === 'beat' ? `story beat "${b.text ?? ''}"` : op === 'undo' ? `took back act ${b.id}${b.why ? ` (${b.why})` : ''}` : 'goal dropped'}${b.secret ? ' (secret)' : ''}${by === 'minerva' ? ' · by Minerva' : ''}`);
     return out;
   }));
 
@@ -1034,8 +1038,8 @@ export default {
     { name: 'auto_life_record', description: "Record what the party did in the living world. kind reveal { place }: they found or learned the way to a hidden place. kind fame { draw, x (-1..1), why }: a deed made a draw more or less famous. kind dungeon { id, floors | boss: true }: they cleared floors or beat the boss. kind state { target, state, why | end: true }: start or end a town state. Only what really happened at the table.", write: true, gmOnly: true,
       props: { kind: { type: 'string', enum: ['reveal', 'fame', 'dungeon', 'state'] }, args: { type: 'object' } }, required: ['kind'],
       call: (a) => ({ method: 'POST', path: path(a.kind), body: a.args ?? {} }) },
-    { name: 'auto_life_director', description: "The GM's hand on the living world (it's the GM's story). op view: the log, NPC goals, people, sides and towns. op act { kind, args, why, secret }: it happens now. kinds: death { agent }, assassinate { target, by?, hired_by?, fee? } (a blade is bought and goes), marry { a, b }, move { agent, to }, join { agent, faction }, owner { place, faction }, war/peace { a, b }, aggression { faction, value }, set_lord { faction, agent }, thought { of, about, value -100..100, why } (a reason in someone's head), memory { agent, text }, mood { agent, value, why }, money { agent | place, coins }, trait { agent, trait, value 0..1 }, role { agent, role }, add_person { id, name, role, faction, home }. op goal { agent, kind: go|kill|marry|join|meet, target, why, secret, by_day }: they work toward it by road. op beat { text, in_days, place, roles { role: agent }, do (engine action: war, peace, death, set_lord, aggression, unrest, event), protect [roles], secret }: a planned story moment. Only what the GM asked for.", write: true, gmOnly: true,
-      props: { op: { type: 'string', enum: ['view', 'act', 'goal', 'drop', 'beat'] }, args: { type: 'object', description: 'The fields of the step (act: { kind, args, why, secret })' } }, required: ['op'],
+    { name: 'auto_life_director', description: "The GM's hand on the living world (it's the GM's story). op view: the log, NPC goals, people, sides and towns. op act { kind, args, why, secret }: it happens now; why is the reason or how it happened (a heart attack), and the world adapts from it. op undo { id, why }: take back an act from the log (its id) with the reason; the opposite happens now as news (a death: they live after all). kinds: death { agent, by? (who killed them: those who loved the dead turn on the killer) }, assassinate { target, by?, hired_by?, fee? } (a blade is bought and goes), marry { a, b }, move { agent, to }, join { agent, faction }, owner { place, faction }, war/peace { a, b }, aggression { faction, value }, set_lord { faction, agent }, thought { of, about, value -100..100, why } (a reason in someone's head), memory { agent, text }, mood { agent, value, why }, money { agent | place, coins }, trait { agent, trait, value 0..1 }, role { agent, role }, add_person { id, name, role, faction, home }. op goal { agent, kind: go|kill|marry|join|meet, target, why, secret, by_day }: they work toward it by road. op beat { text, in_days, place, roles { role: agent }, do (engine action: war, peace, death, set_lord, aggression, unrest, event), protect [roles], secret }: a planned story moment. Only what the GM asked for.", write: true, gmOnly: true,
+      props: { op: { type: 'string', enum: ['view', 'act', 'goal', 'drop', 'beat', 'undo'] }, args: { type: 'object', description: 'The fields of the step (act: { kind, args, why, secret }; undo: { id, why })' } }, required: ['op'],
       call: (a) => (a.op === 'view' ? { method: 'GET', path: path('director') } : { method: 'POST', path: path(`director/${a.op}`), body: a.args ?? {} }) },
     { name: 'auto_life_mind', description: "Read a living-world NPC's mind before you play them: who they are, where they are, how they feel about the party and why, their traits (greed, bravery, loyalty, honor, ambition 0..1), what drives them, who they love and hate and why, their money, fame and power, and what they remember. Voice them from this, not from a guess.", gmOnly: true,
       props: { person: { type: 'string', description: "The NPC's id or name" } }, required: ['person'],

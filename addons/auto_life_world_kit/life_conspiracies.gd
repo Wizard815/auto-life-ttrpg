@@ -274,13 +274,13 @@ func _strike(id: String) -> void:
 					by = m.id
 					break
 			# Not secret: everyone hears of the killing and who did it (the blade, a lead in itself), not who paid.
-			r = dir.act("assassinate", { "target": g.target, "by": by, "hired_by": p.leader, "fee": 0 }, why)
+			r = dir.act("assassinate", { "target": g.target, "by": by, "hired_by": p.leader, "fee": 0 }, why, false, "world")
 		"take":
-			r = dir.act("owner", { "place": g.target, "faction": side }, why)
+			r = dir.act("owner", { "place": g.target, "faction": side }, why, false, "world")
 		"rebel":
-			r = dir.act("unrest", { "place": g.target, "value": 0.8 }, why)
+			r = dir.act("unrest", { "place": g.target, "value": 0.8 }, why, false, "world")
 		"turn":
-			r = dir.act("join", { "agent": g.target, "faction": side }, why)
+			r = dir.act("join", { "agent": g.target, "faction": side }, why, false, "world")
 		"steal":
 			var coins := float(g.get("coins", 200))
 			dir._add_money_town(g.target, -coins)

@@ -95,6 +95,19 @@ func _init() -> void:
 	check(hot2.any(func(h): return h.place_id == "millbrook"), "after a reload it still hears the world")
 	# Same seed, same story.
 	check(_run(5) == _run(5), "the same world tells the same story")
+	# A watch the world made goes home when it has been quiet long enough; one the GM lit stays.
+	var cm := w.module("causes") as LifeCauses
+	w.s.causes.groups["watch"] = { "cause": "auto_defend_goblins", "name": "the watch", "kind": "militia", "leader": "trader_3", "members": ["trader_4", "trader_5"], "home": w.s.settlements.keys()[0], "formed": w.day() - 61, "state": "active", "note": "", "guards": 0.0 }
+	w.s.causes.groups["mine"] = w.s.causes.groups["watch"].duplicate(true)
+	w.s.causes.groups["mine"].cause = "valley"
+	w.s.causes.heat["auto_defend_goblins"] = { w.s.settlements.keys()[0]: 3.0 }
+	cm._tend("watch")
+	check(w.s.causes.groups.watch.state == "active", "a watch stays while there are raids")
+	w.s.causes.heat["auto_defend_goblins"] = {}
+	w.s.causes.groups.watch.hot = w.day() - 60
+	cm._tend("watch")
+	cm._tend("mine")
+	check(w.s.causes.groups.watch.state == "rested" and w.s.causes.groups.mine.state == "active", "it goes home after two quiet months; the GM's own stays (%s)" % w.s.causes.groups.watch.note)
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
 

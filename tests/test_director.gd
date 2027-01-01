@@ -31,7 +31,7 @@ func _init() -> void:
 	r = sv.handle("POST", "/w/d1/director/act", {}, { "kind": "death", "args": { "agent": "reeve" }, "why": "the plot needs it" })
 	check(r[0] == 200 and not w.agents.alive("reeve"), "the DM kills someone")
 	var ev: Array = sv.handle("GET", "/w/d1/events", { "who": "gm", "limit": "50" }, {})[1].events
-	check(ev.any(func(e): return e.kind == "death" and str(e.get("because", "")).contains("the DM's story")), "the death says it was the DM's story")
+	check(ev.any(func(e): return e.kind == "death" and str(e.get("because", "")).contains("the GM's story")), "the death says it was the GM's story")
 	# A secret: the town changes hands, players don't hear it.
 	r = sv.handle("POST", "/w/d1/director/act", {}, { "kind": "owner", "args": { "place": "millbrook", "faction": "rebels" }, "why": "a quiet coup", "secret": true })
 	check(r[0] == 200 and w.factions.owner_of("millbrook") == "rebels", "a town changes hands")

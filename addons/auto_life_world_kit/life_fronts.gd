@@ -83,7 +83,7 @@ static func fronts(w: LifeWorld, count := MAX) -> Array:
 
 
 ## The GM's "a portent comes true": the threat moves one step on. Returns { ok, note }.
-static func advance(w: LifeWorld, id: String) -> Dictionary:
+static func advance(w: LifeWorld, id: String, by := "gm") -> Dictionary:
 	var parts := id.split(":")
 	var note := ""
 	match parts[0]:
@@ -130,5 +130,5 @@ static func advance(w: LifeWorld, id: String) -> Dictionary:
 			return { "ok": false, "note": "that front can't be moved on by hand (wars move by the sim's own armies)" }
 	var dir := w.module("director")
 	if dir != null:
-		dir._log("advance", { "front": id }, "a portent comes true", true, { "ok": true, "note": note })
+		dir._log("advance", { "front": id }, "a portent comes true", true, { "ok": true, "note": note }, by)
 	return { "ok": true, "note": note }

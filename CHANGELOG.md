@@ -9,6 +9,20 @@ On main to build on; not ready for a live table yet.
 The living world gets an LLM architect, and Minerva can read and sway NPC minds (needs Alexandria with `d.ai` for
 code mods; stacked on the Director).
 
+- **Long stress runs** (`tools/stress.gd`: a busy GM and an Architect acting alone, for years of world time, every
+  act, undo and day checked) and what they found: one lord leads a side and serves it, whoever moves them
+  (`test_crowns.gd`); a death taken back gives back the crown, the inheritance and the killer's good name; widows
+  may wed again; an empty seat is filled in two weeks; no wars on or with fallen sides; a side with a town is alive;
+  groups the world made go home after 60 quiet days (`causes_rules { rest_days }`); news reads as sentences, stale
+  lines give way in a budget, and the Architect's reasons stay out of it; a world dropped from the sidecar's memory
+  is freed (each reload used to keep 12 MB and more).
+- **Live edits you can undo, with a reason** (PR on top of the GM tools): every Director change is logged with who
+  made it (gm, architect, minerva, world) and an inverse; `POST director/undo { id, why }` applies it as news the
+  world adapts to (revived, back to the old side or owner, a goal stopped). A death takes `by` (the killer is
+  remembered and hated by the dead's friends) and its why says how. Architect mode **custom** with per-kind
+  `allow` ticks; Architect moves can be undone (`architect/moves/<id>/undo`), and its prompt lists the GM's hand
+  edits and the moves taken back. Pages: Undo + reason on both logs, "killed by" on a death. Tests: `test_undo.gd`,
+  a bridge test for custom mode and undo.
 - **The Architect** (plugin `architect`, `alexandria/architect.mjs`): looks every few days, summarises for the GM with
   adventure hooks, and steers through the Director with the GM's story notes. Modes off, suggest, half (default),
   auto; big moves wait for the GM; it can never force past the world's protections.

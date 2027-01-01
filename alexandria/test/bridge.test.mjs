@@ -468,6 +468,50 @@ test('the Architect never brings about a doom that waits for the GM', async () =
   assert.ok(d.notes.some((n) => /2 dropped: a doom already waits for your word/.test(n.data?.text ?? '')), JSON.stringify(d.notes.map((n) => n.data?.text)));
 });
 
+test('custom mode: the Architect does what the GM ticked, the GM undoes one with a reason, and the next look knows', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wcu');
+  await r.call('POST', '/link', { world: 'wcu', body: { world: 'vale', seed: 3 } });
+  const asked = [];
+  d.ai = { json: async (_job, messages) => {
+    asked.push(messages[1].content);
+    const seen = (messages[1].content.match(/"id":"(e\d+)"/) ?? [])[1] ?? 'e1';
+    return { summary: 'Moving.', hooks: [], moves: [
+      { op: 'act', kind: 'thought', args: { of: 'reeve', about: 'king', value: -30, why: 'taxes' }, why: 'stir', because: [seen] },
+      { op: 'act', kind: 'join', args: { agent: 'captain', faction: 'rebels' }, why: 'a turncoat', because: [seen] },
+      { op: 'act', kind: 'death', args: { agent: 'trader_0' }, why: 'a shock', because: [seen] }] };
+  } };
+  await r.call('PUT', '/architect', { world: 'wcu', body: { mode: 'off' } });
+  setClock(d, 'wcu', 7 * 1440);
+  await sync(d, 'wcu');
+  assert.equal((await r.call('PUT', '/architect', { world: 'wcu', body: { allow: ['explode'] } })).statusCode, 400, 'only known kinds');
+  const put = await r.call('PUT', '/architect', { world: 'wcu', body: { mode: 'custom', allow: ['thought', 'join'] } });
+  assert.deepEqual(put.body.allow, ['thought', 'join']);
+  // The GM's own edit, with a reason, before the look.
+  const g = await r.call('POST', '/director/act', { world: 'wcu', body: { kind: 'death', args: { agent: 'trader_1' }, why: 'a heart attack' } });
+  assert.equal(g.statusCode, 200, JSON.stringify(g.body));
+  await r.call('POST', '/architect/look', { world: 'wcu' });
+  assert.match(asked[0], /changed the world by hand[^]*death[^]*a heart attack/, "the GM's edit and its reason go to the Architect");
+  const v = (await r.call('GET', '/architect', { world: 'wcu' })).body;
+  const done = v.moves.filter((m) => m.state === 'done').map((m) => m.body.kind).sort();
+  assert.deepEqual(done, ['join', 'thought'], 'the ticked kinds happened on their own');
+  assert.deepEqual(v.waiting.map((m) => m.body.kind), ['death'], 'the rest waits');
+  const join = v.moves.find((m) => m.body.kind === 'join');
+  const u = await r.call('POST', `/architect/moves/${join.id}/undo`, { world: 'wcu', body: { reason: 'the captain would never betray the crown' } });
+  assert.equal(u.statusCode, 200, JSON.stringify(u.body));
+  assert.equal(u.body.state, 'undone');
+  assert.equal((await r.call('POST', `/architect/moves/${join.id}/undo`, { world: 'wcu' })).statusCode, 409, 'once');
+  const log = (await r.call('GET', '/director', { world: 'wcu' })).body.log;
+  assert.ok(log.some((l) => l.kind === 'join' && l.by === 'architect' && l.undone), 'the log shows who did it and that it was taken back');
+  assert.ok(log.some((l) => l.kind === 'death' && l.by === 'gm'), "the GM's own edit is the GM's");
+  // The GM takes back their own edit from the Director log.
+  const gu = await r.call('POST', '/director/undo', { world: 'wcu', body: { id: g.body.log_id, why: 'the healer came in time' } });
+  assert.equal(gu.statusCode, 200, JSON.stringify(gu.body));
+  await r.call('POST', '/architect/look', { world: 'wcu' });
+  assert.match(asked[1], /took back these moves of yours[^]*never betray the crown/, 'the next look knows what was taken back, and why');
+});
+
 test("minds: Minerva reads an NPC and records the party swaying them", async () => {
   const d = deps();
   const r = mod.worldRoutes(d);
@@ -742,10 +786,18 @@ test('rewind: the GM takes the world back to a session mark, and the days are li
   await sync(d, 'wrw');
   assert.equal(at('wrw'), base + 10 * 1440);
   assert.equal((await r.call('GET', '/snapshots', { world: 'wrw', role: 'player' })).statusCode, 403);
+  const ids = (await r.call('GET', '/news', { world: 'wrw', query: { limit: '500' } })).body.events.map((e) => e.id);
+  const late = Math.max(...ids);
+  d.db.prepare("INSERT INTO auto_life_news_marks (world_id, event_id, state, at) VALUES ('wrw', ?, 'shown', ''), ('wrw', -1, 'shown', '')").run(late);
+  const made = await r.call('POST', '/director/act', { world: 'wrw', body: { kind: 'money', args: { agent: 'king', coins: 5 } } });
+  d.db.prepare("INSERT INTO auto_life_moves (id, world_id, day, op, body, size, state, at) VALUES (901, 'wrw', ?, 'act', '{}', 'small', 'done', ''), (902, 'wrw', ?, 'act', '{}', 'big', 'waiting', '')").run(day0, day0 + 3);
+  d.db.prepare('INSERT INTO auto_life_move_log (move_id, log_id) VALUES (901, ?)').run(made.body.log_id);
   const back = await r.call('POST', '/rewind', { world: 'wrw', body: { day: day0 } });
   assert.equal(back.statusCode, 200, JSON.stringify(back.body));
   assert.equal(back.body.back_days, 10);
   assert.equal(at('wrw'), base, 'the catch-up will live the ten days again');
+  assert.deepEqual(d.db.prepare("SELECT event_id FROM auto_life_news_marks WHERE world_id = 'wrw'").all().map((x) => x.event_id), [-1], 'a mark whose event never happened goes: its number will be something else');
+  assert.deepEqual(d.db.prepare("SELECT state FROM auto_life_moves WHERE world_id = 'wrw' ORDER BY id").all().map((x) => x.state), ['rewound', 'rewound'], 'moves after the mark are marked, and can no longer be undone');
   assert.ok(d.notes.some((n) => /went back 10 days/.test(n.data.text)));
   await sync(d, 'wrw');
   assert.equal((await r.call('GET', '/snapshots', { world: 'wrw' })).body.day, day0 + 10, 'and it does');
