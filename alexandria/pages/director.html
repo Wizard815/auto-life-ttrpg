@@ -16,7 +16,7 @@
   button, select, input { font: inherit; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--input); color: var(--fg); }
   button { cursor: pointer; } button:hover { border-color: var(--accent); }
   table { border-collapse: collapse; width: 100%; } td, th { text-align: left; padding: 2px 6px; border-bottom: 1px solid color-mix(in srgb, var(--fg) 10%, transparent); }
-  .err { color: #c55; } .ok { color: #4a4; }
+  .err { color: #c55; } .ok { color: #4a4; } .warn { color: #c90; }
   .scroll { max-height: 300px; overflow: auto; }
   .plot { border-top: 1px solid var(--line); padding: 8px 0 4px; margin-top: 8px; }
   .bar { display: inline-block; width: 90px; height: 7px; border-radius: 4px; background: color-mix(in srgb, var(--fg) 12%, transparent); vertical-align: middle; overflow: hidden; }
@@ -166,7 +166,7 @@ async function loadCauses() {
   if (cur) el('c-against').value = cur;
   const towns = V.towns.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
   el('causes').innerHTML = (got.causes.length ? `<table class="small"><tr><th>Cause</th><th>Hot in</th><th></th></tr>${got.causes.map((c) => `<tr><td>${esc(c.want)}${c.against ? ` against ${esc(c.against)}` : ''} <span class="muted">(${esc(c.forms)})</span></td><td>${c.hot.map((h) => `${esc(h.place)} ${h.heat}`).join(', ') || '<span class="muted">nowhere yet</span>'}</td><td><select data-ct="${esc(c.id)}">${towns}</select><button data-spark="${esc(c.id)}">Light it</button></td></tr>`).join('')}</table>` : '<p class="small muted">No causes yet.</p>')
-    + (got.groups.length ? `<table class="small"><tr><th>Group</th><th>Led by</th><th>Members</th><th>State</th><th></th></tr>${got.groups.slice().reverse().map((g) => `<tr><td>${esc(g.name)}</td><td>${esc(g.leader)}</td><td>${g.members.map((m) => esc(m.name)).join(', ')}</td><td>${esc(g.state)}${g.note ? `: ${esc(g.note)}` : ''}</td><td>${g.state === 'active' ? `<button data-disband="${esc(g.id)}">Break up</button>` : ''}</td></tr>`).join('')}</table>` : '');
+    + (got.groups.length ? `<table class="small"><tr><th>Group</th><th>Led by</th><th>Members</th><th>State</th><th></th></tr>${got.groups.slice().reverse().map((g) => `<tr><td>${esc(g.name)}</td><td>${esc(g.leader)}</td><td>${g.members.map((m) => esc(m.name)).join(', ')}</td><td>${esc(g.state)}${g.note ? `: ${esc(g.note)}` : ''}${g.demands_since >= 0 && g.state === 'active' ? ` <span class="warn">· demands ${esc(g.home)} since day ${g.demands_since}</span>` : ''}${g.pact?.patron ? ` <span class="tag" title="secret">${g.pact.broken ? 'broke its pact with' : `pact (rank ${g.pact.rank} of 4) with`} ${esc(g.pact.patron_name)}</span>` : ''}${g.land?.ratio !== undefined ? ` <span class="small muted">· ${Math.round(g.land.men)} strong against ${Math.round(g.land.defence)}</span>` : ''}</td><td>${g.state === 'active' ? `<button data-disband="${esc(g.id)}">Break up</button>` : ''}</td></tr>`).join('')}</table>` : '');
   el('causes').querySelectorAll('[data-spark]').forEach((b) => { const id = b.dataset.spark; b.onclick = () => act(() => call('POST', 'causes/spark', { cause: id, place: el('causes').querySelector(`[data-ct="${id}"]`).value, heat: 6 })); });
   el('causes').querySelectorAll('[data-disband]').forEach((b) => { b.onclick = () => act(() => call('POST', 'causes/disband', { group: b.dataset.disband, why: 'the GM' })); });
 }
@@ -181,7 +181,7 @@ async function loadPlots() {
   const list = (got.plots || []).slice().reverse();
   const hows = ['witness', 'rumour', 'document', 'watch'];
   el('plots').innerHTML = list.length ? list.map((p) => `<div class="plot">
-    <div><strong>${esc(p.name)}</strong> <span class="small muted">led by ${esc(p.leader)}, to ${esc(p.goal.kind)} ${esc(p.goal.target)} · ${esc(p.state)}${p.state === 'plotting' ? `, about ${p.days_left} days left` : p.note ? `: ${esc(p.note)}` : ''}</span></div>
+    <div><strong>${esc(p.name)}</strong> <span class="small muted">led by ${esc(p.leader)}, to ${esc(p.goal.kind)} ${esc(p.goal.target)} · ${esc(p.state)}${p.state === 'plotting' ? `, about ${p.days_left} days left` : p.note ? `: ${esc(p.note)}` : ''}</span>${p.few_clues ? ` <span class="small warn">only ${p.clues_left} lead${p.clues_left === 1 ? '' : 's'} left to find: add more (three clues for every conclusion)</span>` : ''}</div>
     <div class="small">ready ${bar(p.progress)} &nbsp; exposed ${bar(p.exposure)}${p.members.length ? ` &nbsp; with ${p.members.map((m) => `${esc(m.name)} <span class="muted">(${esc(m.how)})</span>`).join(', ')}` : ''}</div>
     ${p.secret ? `<div class="small muted">Only you know: ${esc(p.secret)}</div>` : ''}
     <table class="small"><tr><th>Lead</th><th>Where</th><th>How</th><th></th></tr>${p.leads.map((l) => `<tr><td>${esc(l.text)}</td><td>${esc(l.place)}</td><td>${esc(l.how)}</td><td>${l.found ? '<span class="ok">found</span>' : p.state === 'plotting' ? `<button data-find="${esc(p.id)}|${esc(l.id)}">Party found it</button>` : ''}</td></tr>`).join('')}</table>

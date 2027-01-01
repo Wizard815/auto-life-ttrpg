@@ -11,6 +11,9 @@ extends LifeModule
 ## (a faction's "aggression_knob": "war", a rising's "every_knob": "monsters"). The kit's own parts read some too:
 ## causes heat up faster and plots recruit more with "groups".
 ##
+## A side's own value in data wins over the rule in the engine (the continent's sides each march every 30 days), so a
+## slider's "faction_scales" { field: power } also scales that field on every side that has it, from the value in the
+## world's data (kept aside, so moving a slider again never compounds).
 ## Rules a world has its own setting slider for (data "settings") are left to that slider: the GM's own wins.
 ## data "macros": {} (the built-in sliders at 1), or { id: value } to start them elsewhere, or { id: { label, min,
 ##   max, default, scales { rule: [power, base] } } } to change one or add a world's own.
@@ -20,12 +23,15 @@ const BUILT_IN := {
 	"lethality": { "label": "Lives matter", "help": "Deaths in battle, heroes falling, sieges that sicken", "min": 0.2, "max": 2.0, "default": 1.0,
 		"scales": { "hero_death_chance": [1.0, 0.35], "fight_luck": [0.5, 0.3], "siege_sickness": [1.0, 0.01] } },
 	"war": { "label": "War", "help": "How often armies march, people change sides, towns revolt", "min": 0.2, "max": 2.0, "default": 1.0,
-		"scales": { "march_every": [-1.0, 12.0], "defect_chance": [0.5, 0.15], "revolt_chance": [0.5, 0.3] } },
+		"scales": { "march_every": [-1.0, 12.0], "defect_chance": [0.5, 0.15], "revolt_chance": [0.5, 0.3] },
+		"faction_scales": { "march_every": -1.0 } },
 	"chaos": { "label": "Chaos", "help": "Laws come and go, price shocks, unrest in stretched realms", "min": 0.2, "max": 2.0, "default": 1.0,
 		"scales": { "law_every": [-1.0, 30.0], "spike_ratio": [-0.3, 1.8], "overextension_unrest": [1.0, 0.004] } },
 	"gossip": { "label": "Gossip", "help": "How fast news travels by word of mouth", "min": 0.25, "max": 3.0, "default": 1.0,
 		"scales": { "news_speed": [1.0, 1.0] } },
 	"groups": { "label": "Groups", "help": "How fast causes catch fire and plots draw people in", "min": 0.2, "max": 3.0, "default": 1.0,
+		"scales": {} },
+	"magic": { "label": "Magic", "help": "How many places hold old power, how strong, how often it stirs, how often spells misfire there", "min": 0.2, "max": 2.0, "default": 1.0,
 		"scales": {} },
 	"monsters": { "label": "Monsters", "help": "Rising and lair rules that name the \"monsters\" knob", "min": 0.2, "max": 2.0, "default": 1.0,
 		"scales": {} },
@@ -78,6 +84,9 @@ func set_values(values: Dictionary) -> Dictionary:
 
 
 ## Puts every slider's rules and knob into the engine's settings.
+var _side_base := {}   # "side|field" -> the value in the world's data before any slider moved it
+
+
 func apply() -> void:
 	if not s.has("settings"):
 		s.settings = {}
@@ -101,6 +110,23 @@ func apply() -> void:
 			if rule.ends_with("_chance") or rule == "fight_luck":
 				x = clampf(x, 0.0, 0.95)
 			s.settings[rule] = x
+		var sides = data.get("factions", {})
+		if not sides is Dictionary:
+			continue
+		var fs: Dictionary = d[id].get("faction_scales", {})
+		for field: String in fs:
+			if own.has(field):
+				continue
+			for f: String in sides:
+				var fd = sides[f]
+				if not fd is Dictionary or not (fd.has(field) or _side_base.has(f + "|" + field)):
+					continue
+				var key := f + "|" + field
+				if not _side_base.has(key):
+					_side_base[key] = fd[field]
+				var base0 = _side_base[key]
+				var y := float(base0) * pow(v, float(fs[field]))
+				fd[field] = maxi(1, roundi(y)) if base0 is int else y
 
 
 ## For the GM: each slider, its value, and what it moves.

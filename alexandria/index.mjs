@@ -151,13 +151,18 @@ export async function sidecar(d, method, path, body) {
 // One sync at a time per world: a clock that moves twice fast must not advance the sim twice for the same days.
 const busy = new Map();
 
-/** Catch the living world up with the world clock: whole days passed since it was last synced. */
-export function sync(d, worldId) {
-  const prev = busy.get(worldId) ?? Promise.resolve();
-  const next = prev.then(() => syncNow(d, worldId)).catch(() => null);
+/** Anything that moves a world's days waits its turn: a catch-up, days by hand, a rewind. */
+function inTurn(worldId, fn) {
+  const mine = (busy.get(worldId) ?? Promise.resolve()).then(fn);
+  const next = mine.catch(() => null);
   busy.set(worldId, next);
   next.finally(() => { if (busy.get(worldId) === next) busy.delete(worldId); });
-  return next;
+  return mine;
+}
+
+/** Catch the living world up with the world clock: whole days passed since it was last synced. */
+export function sync(d, worldId) {
+  return inTurn(worldId, () => syncNow(d, worldId)).catch(() => null);
 }
 
 async function syncNow(d, worldId) {
@@ -175,7 +180,7 @@ async function syncNow(d, worldId) {
   try {
     // The Architect (architect.mjs) lives the days in steps and looks at the world between them; off, it's one step.
     const out = await architect().live(d, worldId, row, days, (n) => sidecar(d, 'POST', `/w/${row.life_id}/advance`, { days: n }));
-    run(d, 'UPDATE auto_life_worlds SET synced_minutes = ?, last_error = NULL WHERE world_id = ?', row.synced_minutes + days * MINUTES_PER_DAY, worldId);
+    run(d, 'UPDATE auto_life_worlds SET synced_minutes = synced_minutes + ?, last_error = NULL WHERE world_id = ?', days * MINUTES_PER_DAY, worldId);
     gmNote(d, worldId, `Auto-Life: the world lived ${days} day${days === 1 ? '' : 's'} (${out.events ?? 0} things happened${out.looks ? `; the Architect looked ${out.looks} time${out.looks === 1 ? '' : 's'}` : ''}). See the living world's news.`);
     void refreshMarkets(d, worldId);
     return { days, ...out };
@@ -234,7 +239,8 @@ async function marketAt(d, worldId, place) {
   if (!row || !place) return null;
   try {
     const m = await sidecar(d, 'GET', `/w/${row.life_id}/market?place=${q(place)}`);
-    marketCache.set(`${worldId}|${place}`, Number(m.relative ?? m.index) || 1);
+    // The town's merchants' feeling for the party (standing "folk") moves their prices too, 1% a point.
+    marketCache.set(`${worldId}|${place}`, (Number(m.relative ?? m.index) || 1) * (1 + (Number(m.party_pct) || 0) / 100));
     return m;
   } catch { marketCache.delete(`${worldId}|${place}`); return null; }
 }
@@ -299,6 +305,17 @@ function freshWorld(d, worldId) {
   run(d, 'UPDATE auto_life_architect SET last_day = NULL WHERE world_id = ?', worldId);
   placesCache.delete(worldId);
   for (const k of [...marketCache.keys()]) if (k.startsWith(worldId + '|')) marketCache.delete(k);
+}
+
+/** The world went back (or the rewind was undone): what was kept about days and events that are no longer so. */
+function forgetAfter(d, worldId, out) {
+  const day = Number(out.day);
+  // Event ids are used again from here: a "show" mark on an old one would show players whatever takes its number.
+  if (Number.isInteger(out.events_from)) run(d, 'DELETE FROM auto_life_news_marks WHERE world_id = ? AND event_id >= ?', worldId, out.events_from);
+  run(d, 'UPDATE auto_life_visits SET day = MIN(day, ?) WHERE world_id = ?', day, worldId);
+  // Made, waiting or refused on a day that hasn't come yet: the Architect will look at those days again.
+  run(d, "UPDATE auto_life_moves SET state = 'rewound', note = 'the world went back to before this' WHERE world_id = ? AND day > ? AND state IN ('waiting', 'done', 'failed')", worldId, day);
+  run(d, 'UPDATE auto_life_architect SET last_day = MIN(last_day, ?) WHERE world_id = ? AND last_day IS NOT NULL', day, worldId);
 }
 
 // --- Routes ---------------------------------------------------------------------------------------------------------
@@ -463,6 +480,225 @@ function routes(d) {
     return sidecar(d, 'GET', `/w/${row.life_id}/realms?limit=${q(Math.max(1, Math.min(300, Number(req.query?.limit) || 30)))}`);
   }));
 
+  // ---- the party's standing with each side; the after-session form (what the party did) ----
+  const sideOrPerson = async (row, given) => {
+    const v = await sidecar(d, 'GET', `/w/${row.life_id}/director?all=1`);
+    const low = String(given ?? '').trim().toLowerCase();
+    const side = (v.factions ?? []).find((f) => f.id === given || String(f.name).toLowerCase() === low);
+    if (side) return side.id;
+    const place = (v.towns ?? []).find((p) => p.id === given || String(p.name).toLowerCase() === low);
+    if (place) return place.id;
+    return personId(d, row, given);
+  };
+  r.get('/standing', handler(async (_req, res) => {
+    needPlugin(d, res, 'standing');
+    const row = needLink(d, res);
+    const party = d.env.ALX_AUTO_LIFE_PARTY || 'main';
+    const out = await sidecar(d, 'GET', `/w/${row.life_id}/standing?party=${q(party)}`);
+    // Players see how each side feels about them, not the GM's reasons.
+    // Players see how sides feel, and a Wanted level only once notices are up (level 1 and over: they're public).
+    if (!isGM(res)) return { party, renown: out.renown ? { tier: out.renown.tier, label: out.renown.label } : undefined, rival: out.rival?.name ? { name: out.rival.name } : undefined, sides: out.sides.map((x) => ({ side_name: x.side_name, band: x.band, ...(x.wanted > 0 ? { wanted: x.label } : {}) })) };
+    return out;
+  }));
+  r.post('/standing/deeds', handler(async (req, res) => {
+    needGM(res);
+    needPlugin(d, res, 'standing', true);
+    const row = needLink(d, res);
+    const list = Array.isArray(req.body?.deeds) ? req.body.deeds : [req.body ?? {}];
+    if (!list.length || list.length > 30) throw fail(400, 'Give 1 to 30 deeds');
+    const deeds = [];
+    for (const x of list) {
+      const where = x.where ? (await placeOf(d, worldOf(res), x.where)) || '' : '';
+      const folk = (Array.isArray(x.folk) ? x.folk : x.folk ? [x.folk] : []).map(String).filter((f) => ['commoners', 'soldiers', 'merchants'].includes(f));
+      deeds.push({ target: await sideOrPerson(row, x.target ?? x.side), size: x.size ?? 'minor', good: x.good !== false, why: String(x.why ?? '').slice(0, 200), crime: x.crime === true, ...(where ? { where } : {}), ...(folk.length ? { folk } : {}) });
+    }
+    const out = await sidecar(d, 'POST', `/w/${row.life_id}/standing/deeds`, { party: d.env.ALX_AUTO_LIFE_PARTY || 'main', deeds });
+    gmNote(d, worldOf(res), `Auto-Life standing: ${out.moved.map((m) => Object.entries(m.moved).map(([k, v]) => `${k} ${v > 0 ? '+' : ''}${v}`).join(', ')).filter(Boolean).join('; ') || 'no change'}`);
+    return out;
+  }));
+
+  // ---- clocks (the world's threats as Blades-style clocks) and "since last session" (GM) ----
+  r.get('/clocks', handler(async (_req, res) => {
+    const row = needLink(d, res);
+    return sidecar(d, 'GET', `/w/${row.life_id}/clocks?who=${q(whoOf(d, res))}`);
+  }));
+  r.get('/since', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const sd = req.query?.since_day;
+    return sidecar(d, 'GET', `/w/${row.life_id}/since?count=${q(Math.max(1, Math.min(50, Number(req.query?.count) || 7)))}${sd !== undefined && sd !== '' ? `&since_day=${q(Number(sd))}` : ''}`);
+  }));
+  r.post('/session', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const out = await sidecar(d, 'POST', `/w/${row.life_id}/session`, { note: String(req.body?.note ?? '').slice(0, 300) });
+    gmNote(d, worldOf(res), `Auto-Life: session marked on ${out.date}${req.body?.note ? ` (${String(req.body.note).slice(0, 80)})` : ''}; "since last session" starts here`);
+    return out;
+  }));
+
+  // ---- a session prep sheet (GM): since, fronts, clocks, hooks, standing, and the party's town's rumours ----
+  r.get('/prep', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const place = (req.query?.place ? await placeOf(d, worldOf(res), req.query.place) : await partyPlaceNow(d, worldOf(res))) || '';
+    return sidecar(d, 'GET', `/w/${row.life_id}/prep?place=${q(place)}&party=${q(d.env.ALX_AUTO_LIFE_PARTY || 'main')}`);
+  }));
+
+  // ---- "Meanwhile..." (players: what reached the party since the last session; the GM sees the same text to read) ----
+  r.get('/meanwhile', handler(async (req, res) => {
+    const row = needLink(d, res);
+    let here = (isGM(res) && req.query?.place ? await placeOf(d, worldOf(res), req.query.place) : await partyPlaceNow(d, worldOf(res))) ?? '';
+    // The GM with the party in no known town: what the party could have heard anywhere (never the GM's secrets).
+    if (!here && isGM(res)) here = '*';
+    // The GM gets what the players would get, so it can be read aloud: always as the party hears it.
+    const who = isGM(res) ? (d.env.ALX_AUTO_LIFE_PARTY || 'main') : whoOf(d, res);
+    const out = await sidecar(d, 'GET', `/w/${row.life_id}/meanwhile?who=${q(who)}&place=${q(here)}&count=${q(Math.max(1, Math.min(20, Number(req.query?.count) || 7)))}`);
+    if (!isGM(res) && pluginOn(d, worldOf(res), 'review')) {
+      // "News you approve": players get only what the GM showed.
+      const shown = new Set(all(d, "SELECT event_id FROM auto_life_news_marks WHERE world_id = ? AND state = 'shown'", worldOf(res)).map((m) => m.event_id));
+      out.lines = out.lines.filter((l) => shown.has(l.id));
+      out.text = out.lines.length ? `Meanwhile...\n${out.lines.map((l) => `- ${l.text}`).join('\n')}` : '';
+    }
+    return out;
+  }));
+
+  // ---- a rumour table for a town (players get the lines only, for the party's town) ----
+  r.get('/rumours', handler(async (req, res) => {
+    const row = needLink(d, res);
+    const place = (await placeOf(d, worldOf(res), req.query?.place)) || (await partyPlaceNow(d, worldOf(res))) || '';
+    if (!place) throw fail(409, 'The party is not in a town the living world knows: match the town to a place first, or give ?place');
+    if (!isGM(res) && req.query?.place && place !== (await partyPlaceNow(d, worldOf(res)))) throw fail(403, 'Players hear the talk of the town the party is in');
+    const t = await sidecar(d, 'GET', `/w/${row.life_id}/rumours?place=${q(place)}&die=${q(Number(req.query?.die) === 8 ? 8 : 6)}`);
+    if (!isGM(res)) t.lines = t.lines.map((l) => ({ roll: l.roll, text: l.text }));
+    return t;
+  }));
+
+  // ---- snapshots and rewind (GM): back to a session mark, then the days are lived again on the next catch-up ----
+  r.get('/snapshots', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    return sidecar(d, 'GET', `/w/${row.life_id}/snapshots`);
+  }));
+  r.post('/rewind', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const to = req.body?.day === 'undo' ? 'undo' : Number(req.body?.day);
+    if (to !== 'undo' && !Number.isInteger(to)) throw fail(400, 'day: a session mark\'s day, or "undo"');
+    return inTurn(worldOf(res), async () => {
+      const out = await sidecar(d, 'POST', `/w/${row.life_id}/rewind`, { day: to });
+      // The world is back_days younger: the next catch-up lives those days again (same dice, plus whatever the GM
+      // changed meanwhile: sliders, denied moves, the Architect's notes).
+      run(d, 'UPDATE auto_life_worlds SET synced_minutes = synced_minutes - ? WHERE world_id = ?', Number(out.back_days || 0) * MINUTES_PER_DAY, worldOf(res));
+      gmNote(d, worldOf(res), `Auto-Life: ${to === 'undo' ? 'the rewind was undone' : `the world went back ${out.back_days} day${out.back_days === 1 ? '' : 's'} to ${out.date}`}. ${Number(out.back_days) > 0 ? 'The next catch-up lives those days again.' : ''}`.trim());
+      forgetAfter(d, worldOf(res), out);
+      return out;
+    });
+  }));
+
+  // ---- fronts (GM): the top threats, and one click to make a portent come true ----
+  r.get('/fronts', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    return sidecar(d, 'GET', `/w/${row.life_id}/fronts?count=${q(Math.max(1, Math.min(10, Number(req.query?.count) || 3)))}`);
+  }));
+  r.post('/front', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const out = await sidecar(d, 'POST', `/w/${row.life_id}/front`, { id: String(req.body?.id ?? '') });
+    gmNote(d, worldOf(res), `Auto-Life front: ${out.note}`);
+    return out;
+  }));
+
+  // ---- dooms wait for the GM: a plot about to strike or a group about to rise stops at the brink ----
+  r.get('/dooms', handler(async (_req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    return sidecar(d, 'GET', `/w/${row.life_id}/dooms`);
+  }));
+  r.post('/dooms', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    return sidecar(d, 'POST', `/w/${row.life_id}/dooms`, { hold: req.body?.hold === true });
+  }));
+  r.post('/doom', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const out = await sidecar(d, 'POST', `/w/${row.life_id}/doom`, { id: String(req.body?.id ?? ''), go: req.body?.go === true });
+    gmNote(d, worldOf(res), `Auto-Life: ${out.note}`);
+    return out;
+  }));
+
+  // ---- the GM's locks: the world can't kill a locked person or ruin a locked town ----
+  // A name or an id: "Valiell Wynald" or "valiell_wynald", "Sevania" or its id.
+  const lockTarget = async (row, b) => {
+    const raw = String(b.who ?? b.place ?? b.id ?? '').trim();
+    if (!raw) return {};
+    const v = await sidecar(d, 'GET', `/w/${row.life_id}/director?all=1`).catch(() => ({}));
+    const low = raw.toLowerCase();
+    const find = (xs) => (xs ?? []).find((x) => x.id === raw) ?? (xs ?? []).find((x) => String(x.name ?? '').toLowerCase() === low);
+    const p = b.place === undefined ? find(v.people) : null;
+    if (p) return { who: p.id };
+    const t = find(v.towns);
+    if (t) return { place: t.id };
+    return b.place !== undefined ? { place: raw, unknown: true } : { who: raw, unknown: true };
+  };
+  r.get('/locks', handler(async (_req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    return sidecar(d, 'GET', `/w/${row.life_id}/locks`);
+  }));
+  r.post('/lock', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const b = req.body ?? {};
+    const t = await lockTarget(row, b);
+    if (t.unknown && !/^[a-z0-9_]+$/.test(t.who ?? t.place ?? '')) throw fail(400, `No one and no town called "${t.who ?? t.place}" is in the living world now: nothing was locked. Check the name (auto_life_director lists the living).`);
+    delete t.unknown;
+    const out = await sidecar(d, 'POST', `/w/${row.life_id}/lock`, { ...t, mode: b.mode ?? 'law', ...(Array.isArray(b.against) ? { against: b.against } : {}), text: String(b.text ?? '').slice(0, 200) || 'the Game Master locked this' });
+    return out;
+  }));
+  r.post('/unlock', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const t = await lockTarget(row, req.body ?? {});
+    return sidecar(d, 'POST', `/w/${row.life_id}/unlock`, { id: t.who ?? t.place ?? '' });
+  }));
+
+  // ---- magic in the world (GM): auras, and whether a spell cast somewhere misfires ----
+  r.get('/pacts', handler(async (_req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    return sidecar(d, 'GET', `/w/${row.life_id}/pacts`);
+  }));
+  r.get('/magic', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const place = req.query?.place ? await placeOf(d, worldOf(res), req.query.place) : '';
+    return sidecar(d, 'GET', `/w/${row.life_id}/magic${place ? `?place=${q(place)}` : ''}`);
+  }));
+  r.post('/misfire', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const place = (await placeOf(d, worldOf(res), req.body?.place)) || (await partyPlaceNow(d, worldOf(res))) || '';
+    if (!place) throw fail(409, 'Give a place, or match the party\'s town to a place first');
+    return sidecar(d, 'POST', `/w/${row.life_id}/misfire`, { place, who: String(req.body?.who ?? '').slice(0, 60) });
+  }));
+
+  // ---- ready hooks (GM): relics sides want, lost and plundered items, claimants; and what locals say about a town ----
+  r.get('/hooks', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const kind = String(req.query?.kind ?? '');
+    return sidecar(d, 'GET', `/w/${row.life_id}/hooks${kind ? `?kind=${q(kind)}` : ''}`);
+  }));
+  r.get('/history', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const place = (await placeOf(d, worldOf(res), req.query?.place)) || (await partyPlaceNow(d, worldOf(res))) || '';
+    if (!place) throw fail(409, 'Give ?place (a town of the living world), or match the party\'s town to a place first');
+    return sidecar(d, 'GET', `/w/${row.life_id}/history?place=${q(place)}&limit=${q(Math.max(1, Math.min(200, Number(req.query?.limit) || 20)))}`);
+  }));
+
   // ---- feel sliders: each moves many of the sim's rules at once (lives matter, war, chaos, gossip, groups, monsters) ----
   r.get('/macros', handler(async (req, res) => {
     needGM(res);
@@ -601,7 +837,7 @@ function routes(d) {
     const days = Number(req.body?.days);
     if (!Number.isInteger(days) || days < 1 || days > MAX_DAYS) throw fail(400, `days must be a whole number from 1 to ${MAX_DAYS}`);
     // Days by hand are lived like any others: the Architect looks between steps when it's on.
-    return architect().live(d, worldOf(res), row, days, (n) => sidecar(d, 'POST', `/w/${row.life_id}/advance`, { days: n }));
+    return inTurn(worldOf(res), () => architect().live(d, worldOf(res), row, days, (n) => sidecar(d, 'POST', `/w/${row.life_id}/advance`, { days: n })));
   }));
 
   r.get('/news', handler(async (req, res) => {
@@ -612,7 +848,7 @@ function routes(d) {
     const limit = Math.max(1, Math.min(500, Number(req.query?.limit) || 30));
     const review = !isGM(res) && pluginOn(d, worldOf(res), 'review');
     // With "News you approve" on, players get only what the GM showed: ask for more, keep the shown ones.
-    const out = await sidecar(d, 'GET', `/w/${row.life_id}/events?who=${q(whoOf(d, res))}&limit=${q(review ? 500 : limit)}&since_day=${q(req.query?.since_day ?? 0)}&place=${q(here)}&min_salience=${q(Math.max(0, Math.min(1, Number(req.query?.min) || 0)))}`);
+    const out = await sidecar(d, 'GET', `/w/${row.life_id}/events?who=${q(whoOf(d, res))}&limit=${q(review ? 500 : limit)}&since_day=${q(req.query?.since_day ?? 0)}&place=${q(here)}&min_salience=${q(Math.max(0, Math.min(1, Number(req.query?.min) || 0)))}${!review && Number(req.query?.budget) > 0 ? `&budget=${q(Math.min(50, Number(req.query.budget)))}` : ''}`);
     if (review) {
       const shown = new Set(all(d, "SELECT event_id FROM auto_life_news_marks WHERE world_id = ? AND state = 'shown'", worldOf(res)).map((m) => m.event_id));
       out.events = (out.events ?? []).filter((e) => shown.has(e.id)).slice(0, limit);
@@ -740,8 +976,12 @@ export default {
     assistant: {
       // Always: the world's people live in the sim, so every talk with an NPC may need it (minds, sway).
       always: true,
-      words: ['living world', 'auto-life', 'news', 'rumour', 'rumor', 'persuade', 'persuasion', 'intimidate', 'deceive', 'bribe', 'npc'],
-      gm: 'Auto-Life is on: the world lives on as the clock moves. Use auto_life_news, auto_life_digest and auto_life_arcs for what the simulation did; never invent world events it did not report. Before you voice a living-world NPC, read auto_life_mind and play them as they really feel. When the party persuades, threatens, lies to, inspires, bribes or gifts an NPC and a check was rolled, record it with auto_life_sway (the total and the DC); the world remembers. auto_life_architect shows what the Architect saw and wants to do.',
+      words: ['living world', 'auto-life', 'news', 'rumour', 'rumor', 'persuade', 'persuasion', 'intimidate', 'deceive', 'bribe', 'npc',
+        'prep', 'next session', 'threat', 'front', 'doom', 'wanted', 'bounty', 'protect', 'alive', "can't die", 'plot armo', 'lock'],
+      // Offered whenever one of those words comes up (the toolbox is big; these are the GM's everyday living-world tools).
+      // Alexandria takes at most 24 words and 12 tools here (features/mods/format.ts), or the whole rule is refused.
+      tools: ['auto_life_prep', 'auto_life_fronts', 'auto_life_lock', 'auto_life_dooms', 'auto_life_standing'],
+      gm: 'Auto-Life is on: the world lives on as the clock moves. To keep an NPC alive (or a town standing) for the story, lock them with auto_life_lock, not a house rule; to prep a session, read auto_life_prep. Use auto_life_news, auto_life_digest and auto_life_arcs for what the simulation did; never invent world events it did not report. Before you voice a living-world NPC, read auto_life_mind and play them as they really feel. When the party persuades, threatens, lies to, inspires, bribes or gifts an NPC and a check was rolled, record it with auto_life_sway (the total and the DC); the world remembers. auto_life_architect shows what the Architect saw and wants to do.',
       player: 'At this table the world lives on between sessions. auto_life_news says what you have heard; it can be wrong, as rumours are.',
     },
   }],
@@ -773,8 +1013,8 @@ export default {
   __arrived: arrived,
   mcpTools: [
     { name: 'auto_life_news', description: 'What has happened in the living world (Auto-Life) that the caller may know, newest first. For a player, only what reached them, as it is told.',
-      props: { limit: { type: 'integer', description: 'How many (default 30)' }, since_day: { type: 'integer', description: 'Only from this sim day on' }, min: { type: 'number', description: 'Leave out the small things below this weight, 0..1 (default 0.3; 0 for everything)' } },
-      call: (a) => ({ method: 'GET', path: path(`news?limit=${q(a.limit ?? 30)}&since_day=${q(a.since_day ?? 0)}&min=${q(a.min ?? 0.3)}`) }) },
+      props: { limit: { type: 'integer', description: 'How many (default 30)' }, since_day: { type: 'integer', description: 'Only from this sim day on' }, min: { type: 'number', description: 'Leave out the small things below this weight, 0..1 (default 0.3; 0 for everything)' }, budget: { type: 'integer', description: 'At most this many lines a day (the same news merged, a quarter from any one region): 6 is a good read for a busy world; leave out for everything' } },
+      call: (a) => ({ method: 'GET', path: path(`news?limit=${q(a.limit ?? 30)}&since_day=${q(a.since_day ?? 0)}&min=${q(a.min ?? 0.3)}${a.budget ? `&budget=${q(a.budget)}` : ''}`) }) },
     { name: 'auto_life_digest', description: 'Since you were last at a place: what happened there, the most important first (only what the caller may know).',
       props: { place: { type: 'string', description: "The sim's place id" }, since_day: { type: 'integer', description: 'The sim day they were last there' } }, required: ['place'],
       call: (a) => ({ method: 'GET', path: path(`digest?place=${q(a.place)}&since_day=${q(a.since_day ?? 0)}`) }) },
@@ -818,6 +1058,51 @@ export default {
     { name: 'auto_life_realms', description: "The living world at a glance (GM): every side with its lord, towns, lairs, people, wars, laws and relics; the chronicle of big events (wars, towns taken, lords dying); the stories people tell (the rise of a nobody, a turncoat, a fallen hero); and any monster risings. Read this before planning a session or answering 'what is going on in the world'.", gmOnly: true,
       props: { limit: { type: 'integer', description: 'How many chronicle lines (default 30)' } },
       call: (a) => ({ method: 'GET', path: path(`realms?limit=${q(a.limit ?? 30)}`) }) },
+    { name: 'auto_life_standing', description: "The party's standing with each side of the living world, from -50 to 50 in bands (hunted, hated, disliked, ignored, liked, admired, revered), with the reason for every change. op view. op record { deeds: [ { target (a side, person or town), size minor|major|huge, good (true: for them), why, crime (true when it broke a side's law: heat, and each 9 heat is a Wanted level 1-4: notices, bounty, squads, taken on sight), where (the town it happened in: whose law, and its folk see it), folk (commoners, soldiers or merchants, or a list: who in that town it touched; merchants move the town's prices for the party) } ] }: what the party did at the table, after a session or as it happens; small deeds only go so far, enemies at war with a side feel the opposite by half. Sides that hate the party send hunters, sides that admire it send offers (news for the GM). Record only what really happened at the table.", write: true, gmOnly: true,
+      props: { op: { type: 'string', enum: ['view', 'record'] }, deeds: { type: 'array', items: { type: 'object' } } }, required: ['op'],
+      call: (a) => (a.op === 'record' ? { method: 'POST', path: path('standing/deeds'), body: { deeds: a.deeds ?? [] } } : { method: 'GET', path: path('standing') }) },
+    { name: 'auto_life_since', description: "Since last session (GM): what to read before the next session. coming: bangs that will come looking for the party (clocks at 3/4 or more, story beats due within two weeks, plots near striking); news: the few things that mattered most since the last session mark, the same kind at the same place merged, with a count; places: per town, changes of hands and big events; moved: clocks that moved since the mark. op view (default) or mark { note } to mark a session (start or end) so the next view starts there. since_day looks from a day instead of the mark.", write: true, gmOnly: true,
+      props: { op: { type: 'string', enum: ['view', 'mark'] }, note: { type: 'string' }, since_day: { type: 'integer' }, count: { type: 'integer' } },
+      call: (a) => (a.op === 'mark' ? { method: 'POST', path: path('session'), body: { note: a.note ?? '' } }
+        : { method: 'GET', path: path(`since?count=${q(a.count ?? 7)}${a.since_day !== undefined ? `&since_day=${q(a.since_day)}` : ''}`) }) },
+    { name: 'auto_life_clocks', description: "The living world's threats as progress clocks (4, 6 or 8 parts, named for what happens when they fill): plots striking and being found out, story arcs, monster risings uniting, causes about to form a group in a town, GM goals' deadlines. The GM sees all; players only the ones that aren't secret. Use it to say how close something is without numbers.",
+      props: {},
+      call: () => ({ method: 'GET', path: path('clocks') }) },
+    { name: 'auto_life_prep', description: "A session prep sheet (GM), the living world's side of prep in one call: what is coming for the party and what changed since the last session, the top threats (fronts), clocks, ready hooks, the party's standing, rival and wanted levels, and for the party's town (or place) its rumour table and \"Meanwhile...\". Use it when the GM asks to prep a session; build only on what it says.", gmOnly: true,
+      props: { place: { type: 'string', description: "a town; default the party's" } },
+      call: (a) => ({ method: 'GET', path: path(`prep${a.place ? `?place=${q(a.place)}` : ''}`) }) },
+    { name: 'auto_life_meanwhile', description: "\"Meanwhile...\": what reached the party since the last session mark, a few lines, oldest first, as the party heard it (never the GM's secrets). Read it at the start of a session or after a time skip.",
+      props: { count: { type: 'integer', description: 'How many lines (default 7)' } },
+      call: (a) => ({ method: 'GET', path: path(`meanwhile?count=${q(a.count ?? 7)}`) }) },
+    { name: 'auto_life_rumours', description: "A rumour table (d6 or d8) for a town, from what that town has really heard: each line is true, partial (told wrong: the doer lost, the place moved, the numbers grown) or false (just talk), with a note for the GM on what is off. Roll for the party when they ask around. Players only ever get the lines, for the party's own town.",
+      props: { place: { type: 'string', description: 'a town (name or id); default the party\'s town' }, die: { type: 'integer', enum: [6, 8] } },
+      call: (a) => ({ method: 'GET', path: path(`rumours?${a.place ? `place=${q(a.place)}&` : ''}die=${q(a.die ?? 6)}`) }) },
+    { name: 'auto_life_rewind', description: "Snapshots (GM): the living world keeps a save at each session mark (the last 5). op list. op rewind { day }: take the world back to that mark (only when the GM asks, for an off-screen turn they don't want); the next catch-up lives the days again with the same dice plus whatever the GM changed (locks, feel sliders and 'dooms wait' stay as they are; deeds recorded since the mark must be told again). op undo: put back the world from before the last rewind.", write: true, gmOnly: true,
+      props: { op: { type: 'string', enum: ['list', 'rewind', 'undo'] }, day: { type: 'integer' } }, required: ['op'],
+      call: (a) => (a.op === 'list' ? { method: 'GET', path: path('snapshots') } : { method: 'POST', path: path('rewind'), body: { day: a.op === 'undo' ? 'undo' : a.day } }) },
+    { name: 'auto_life_fronts', description: "Fronts (GM): the top threats the living world runs (plots, monster risings, groups set on a town or a person, wars, a side hunting the party), each with its impulse (what it wants), cast, next portents in order, doom (what happens if no one stops it) and a stakes question. Read before a session to pick what to put in the party's way. op view { count }. op advance { id }: a portent comes true, the threat moves a step on (only when the GM asks).", write: true, gmOnly: true,
+      props: { op: { type: 'string', enum: ['view', 'advance'] }, id: { type: 'string' }, count: { type: 'integer' } }, required: ['op'],
+      call: (a) => (a.op === 'advance' ? { method: 'POST', path: path('front'), body: { id: a.id ?? '' } } : { method: 'GET', path: path(`fronts?count=${q(a.count ?? 3)}`) }) },
+    { name: 'auto_life_pacts', description: "Patron pacts (GM, secret): which cult groups have bound themselves to a power (arcane, fey, holy or infernal; who it is, is yours to say), how deep the pact runs (rank 0-4: bolder, the patron's mark as an aura at their home, strange signs, the patron calls in its due) and when it deepens next. People going missing at a cult's home is the patron's due.", gmOnly: true, props: {},
+      call: () => ({ method: 'GET', path: path('pacts') }) },
+    { name: 'auto_life_dooms', description: "Dooms that wait for the GM: with hold on, a plot about to strike or a group about to rise for its town stops at the brink until the GM lets it happen or holds it back (the plot loses its moment, the group backs down). op view: whether hold is on and what waits. op hold { on }: turn it on or off (off lets whatever waits go ahead). op go { id } / op stop { id }: only when the GM says so.", write: true, gmOnly: true,
+      props: { op: { type: 'string', enum: ['view', 'hold', 'go', 'stop'] }, on: { type: 'boolean' }, id: { type: 'string' } }, required: ['op'],
+      call: (a) => (a.op === 'view' ? { method: 'GET', path: path('dooms') } : a.op === 'hold' ? { method: 'POST', path: path('dooms'), body: { hold: a.on === true } }
+        : { method: 'POST', path: path('doom'), body: { id: a.id ?? '', go: a.op === 'go' } }) },
+    { name: 'auto_life_lock', description: "Locks (GM): keep a person or a town safe from the living world until the GM lifts it: plot armour for an NPC the story needs alive (to face the party at the finale, to survive until a scene), so they can't die or be killed off-screen. A locked person can't die or be killed by the world (or the Architect); a locked town can't be ruined (it can still change hands). Mode law (default): no one, players included; players_only: only the players' own hands can; fate_bound: holds in 99 of 100 worlds. op list: every protection, the world's own and the GM's. op lock { who | place, mode, text }: who and place take a name or an id. op unlock { who | place }. The GM's own Director can still force a death past a lock.", write: true, gmOnly: true,
+      props: { op: { type: 'string', enum: ['list', 'lock', 'unlock'] }, who: { type: 'string', description: 'a person (name or id)' }, place: { type: 'string', description: 'a town (name or id)' }, mode: { type: 'string', enum: ['law', 'players_only', 'fate_bound'] }, text: { type: 'string', description: 'why, for the GM' } }, required: ['op'],
+      call: (a) => (a.op === 'list' ? { method: 'GET', path: path('locks') }
+        : { method: 'POST', path: path(a.op === 'unlock' ? 'unlock' : 'lock'), body: { ...(a.who ? { who: a.who } : { place: a.place ?? '' }), mode: a.mode, text: a.text } }) },
+    { name: 'auto_life_magic', description: "Magic in the living world (GM): places that hold old power (auras: arcane, fey, holy, infernal, level 1 to 7; the Magic feel slider sets how many and how strong). op view: every aura. op at { place }: the aura at or near a place and the chance a spell cast there misfires (as a d20 of N or less). op misfire { place, who }: a spell was cast there at the table; the sim's dice say whether it misfired and how, from the kit's own table. Use it when a caster works magic somewhere strange.", write: true, gmOnly: true,
+      props: { op: { type: 'string', enum: ['view', 'at', 'misfire'] }, place: { type: 'string' }, who: { type: 'string' } }, required: ['op'],
+      call: (a) => (a.op === 'misfire' ? { method: 'POST', path: path('misfire'), body: { place: a.place ?? '', who: a.who ?? '' } }
+        : { method: 'GET', path: path(a.op === 'at' && a.place ? `magic?place=${q(a.place)}` : 'magic') }) },
+    { name: 'auto_life_hooks', description: "Ready adventure hooks from the living world (GM), each with its place, who is in it and the stakes: relic (a relic sides want and don't hold: a race, a theft or a siege the party can join on any side), lost (a notable item lying where its owner fell), plunder (an item a side took from a beaten owner, whose kin want it back), claimant (a living person whose blood gives a claim on a realm or town someone else holds). All of it is what the sim already holds, not invented. kind narrows to one kind.", gmOnly: true,
+      props: { kind: { type: 'string', enum: ['relic', 'lost', 'plunder', 'claimant'] } },
+      call: (a) => ({ method: 'GET', path: path(a.kind ? `hooks?kind=${q(a.kind)}` : 'hooks') }) },
+    { name: 'auto_life_town_history', description: "What locals say about a town (GM): its lore, every change of hands (who took it, from whom, how), the big events there, and notable items made there. place: a town name or id (default: where the party is). Use it when the party asks about a town's past, or to seed an NPC's gossip with what really happened.", gmOnly: true,
+      props: { place: { type: 'string' }, limit: { type: 'integer' } },
+      call: (a) => ({ method: 'GET', path: path(`history?${a.place ? `place=${q(a.place)}&` : ''}limit=${q(a.limit ?? 20)}`) }) },
     { name: 'auto_life_feel', description: "Feel sliders: each moves many of the living world's rules at once. lethality (Lives matter: heroes falling, deaths in battle), war (how often armies march, defections, revolts), chaos (laws, price shocks, unrest), gossip (how fast news travels), groups (how fast causes catch fire and plots recruit), monsters (rules that name it). 1 is the world as built; each has its own range. op view: the sliders and what they move. op set { values { slider: number } }. Only what the GM asked for.", write: true, gmOnly: true,
       props: { op: { type: 'string', enum: ['view', 'set'] }, values: { type: 'object' } }, required: ['op'],
       call: (a) => (a.op === 'set' ? { method: 'PUT', path: path('macros'), body: { values: a.values ?? {} } } : { method: 'GET', path: path('macros') }) },

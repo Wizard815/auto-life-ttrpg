@@ -203,7 +203,7 @@ func _tick(id: String) -> void:
 	p.progress = minf(1.0, float(p.progress) + (0.75 + 0.1 * size) / float(p.days))
 	if p.recruit and (w.day() - int(p.made)) % RECRUIT_EVERY == RECRUIT_EVERY - 1 and _roll(id, "recruit") < 0.6 * (w.knob("groups") if w.module("macros") != null else 1.0):
 		_recruit(id)
-	if p.progress >= 1.0:
+	if p.progress >= 1.0 and not LifeDooms.held(w, "plot:" + id, "plot", "%s strikes" % p.name, str(_alive(p.leader).get("at", ""))):
 		_strike(id)
 
 
@@ -317,7 +317,8 @@ func view(gm: bool, name_of: Callable) -> Array:
 				"goal": { "kind": p.goal.kind, "target": name_of.call(p.goal.target), "target_id": p.goal.target },
 				"members": p.members.map(func(m): return { "id": m.id, "name": name_of.call(m.id), "how": m.how }),
 				"progress": snappedf(p.progress, 0.01), "exposure": snappedf(p.exposure, 0.01), "state": p.state, "note": p.note,
-				"secret": p.secret, "days_left": int(ceil((1.0 - float(p.progress)) * float(p.days))) if p.state == "plotting" else 0, "leads": leads })
+				"secret": p.secret, "days_left": int(ceil((1.0 - float(p.progress)) * float(p.days))) if p.state == "plotting" else 0, "leads": leads,
+				"clues_left": clues_left(id), "few_clues": p.state == "plotting" and clues_left(id) < 3 })
 			continue
 		if found.is_empty() and p.state != "exposed":
 			continue
@@ -328,6 +329,23 @@ func view(gm: bool, name_of: Callable) -> Array:
 			label = "a plot against %s" % name_of.call(p.goal.target)
 		out.append({ "id": id, "label": label, "own_name": p.state == "exposed" and p.get("own_name", false), "exposed": p.state == "exposed", "leads": leads })
 	return out
+
+
+## The Three Clue Rule (the Alexandrian): how many leads the party could still find for a plot: not found yet, at a
+## place that is still there, pointing at someone or something still around. Under 3, the GM should plant more.
+func clues_left(id: String) -> int:
+	var p: Dictionary = s.conspiracies.plots.get(id, {})
+	if p.is_empty():
+		return 0
+	var n := 0
+	for l: Dictionary in p.leads:
+		if l.found or not w.map.places.has(str(l.place)):
+			continue
+		var to := str(l.get("points_to", ""))
+		if to != "" and not w.agents.agent(to).is_empty() and not w.agents.alive(to):
+			continue
+		n += 1
+	return n
 
 
 ## Leads not found yet at a place (for the GM when the party arrives there).

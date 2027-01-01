@@ -27,7 +27,6 @@
 				"personality"
 			]
 		},
-
 		"arcs": {
 			"label": "Arcs, plots and quests",
 			"script": "life_arcs.gd",
@@ -39,6 +38,20 @@
 		"macros": {
 			"label": "Feel sliders",
 			"script": "life_macros.gd",
+			"requires": [],
+			"uses": []
+		},
+		"magic": {
+			"label": "Magic in the world (auras, surges, misfires)",
+			"script": "life_magic.gd",
+			"requires": [],
+			"uses": [
+				"macros"
+			]
+		},
+		"standing": {
+			"label": "The party's standing with each side",
+			"script": "life_standing.gd",
 			"requires": [],
 			"uses": []
 		},
@@ -67,6 +80,16 @@
 			],
 			"uses": [
 				"canon"
+			]
+		},
+		"pacts": {
+			"label": "Patron pacts for cult groups",
+			"script": "life_pacts.gd",
+			"requires": [
+				"causes"
+			],
+			"uses": [
+				"magic"
 			]
 		}
 	}

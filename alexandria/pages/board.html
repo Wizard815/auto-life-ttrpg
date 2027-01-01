@@ -16,8 +16,11 @@
 <body>
 <section><h2>The date</h2><div id="date" class="muted">…</div></section>
 <section id="here-box" hidden><h2>Where you are</h2><div id="here"></div></section>
+<section id="mw-box" hidden><h2>Meanwhile...</h2><div id="mw"></div><p class="small muted">Since your last session, as you heard it.</p></section>
 <section id="news-box"><h2>What you have heard</h2><div id="news" class="muted">…</div><p class="small muted">Rumours travel and change on the way. Not all of it is true.</p></section>
 <section id="leads-box" hidden><h2>Your leads</h2><div id="leads"></div><p class="small muted">What the party has found that hints at a plot. Piece it together.</p></section>
+<section id="stand-box" hidden><h2>How the world sees you</h2><div id="stand"></div></section>
+<section id="clock-box" hidden><h2>What is building</h2><div id="clocks"></div><p class="small muted">Things everyone can see coming. When a clock fills, it happens.</p></section>
 <section id="jobs-box"><h2>The job board here</h2><div id="jobs" class="muted">…</div></section>
 <script>
 const MOD = 'auto-life';
@@ -56,12 +59,21 @@ async function load() {
       h.dungeons?.length ? `<p class="small">Dungeons: ${h.dungeons.map((x) => `${esc(x.id)} (${esc(x.rank || x.type)}, ${x.floors_cleared}/${x.floors} floors cleared)`).join(', ')}</p>` : '',
       h.hidden_near?.length ? `<p class="small">You know the way to ${h.hidden_near.map((x) => esc(x.name)).join(', ')}.</p>` : ''].join('');
   }
-  const got = await call('GET', 'news?limit=20').catch((e) => { $('news-box').hidden = /off in this world/.test(e.message); return { events: [] }; });
+  const mw = await call('GET', 'meanwhile').catch(() => null);
+  $('mw-box').hidden = !(mw && mw.lines.length);
+  if (mw) $('mw').innerHTML = `<ul>${mw.lines.map((l) => `<li>${esc(l.text)}</li>`).join('')}</ul>`;
+  const got = await call('GET', 'news?limit=20&budget=6').catch((e) => { $('news-box').hidden = /off in this world/.test(e.message); return { events: [] }; });
   const n = got.events || [];
   $('news').innerHTML = n.length ? `<ul>${n.map((e) => `<li>${esc(e.text)}</li>`).join('')}</ul>` : esc(got.note || 'No news has reached you here yet.');
   const pl = await call('GET', 'plots').catch(() => ({ plots: [] }));
   $('leads-box').hidden = !(pl.plots || []).length;
   $('leads').innerHTML = (pl.plots || []).map((p) => `<p><strong>${esc(p.label ?? p.name)}</strong>${p.exposed ? ' <span class="small muted">(exposed)</span>' : ''}</p><ul>${p.leads.map((l) => `<li>${esc(l.text)} <span class="small muted">(${esc(l.place)}, ${esc(l.how)})</span></li>`).join('')}</ul>`).join('');
+  const sd = await call('GET', 'standing').catch(() => ({ sides: [] }));
+  $('stand-box').hidden = !(sd.sides || []).length;
+  $('stand').innerHTML = (sd.renown && sd.renown.tier > 0 ? `<p class="small">The party is <strong>${esc(sd.renown.label)}</strong>.</p>` : '') + (sd.rival ? `<p class="small">A rival band: <strong>${esc(sd.rival.name)}</strong>.</p>` : '') + (sd.sides || []).map((x) => `<p class="small">${esc(x.side_name)}: <strong>${esc(x.band)}</strong>${x.wanted ? ` · wanted (${esc(x.wanted)})` : ""}</p>`).join('');
+  const cl = await call('GET', 'clocks').catch(() => ({ clocks: [] }));
+  $('clock-box').hidden = !(cl.clocks || []).length;
+  $('clocks').innerHTML = (cl.clocks || []).map((c) => `<p class="small">${esc(c.name)} <span style="letter-spacing:1px">${'■'.repeat(c.filled)}${'□'.repeat(c.segments - c.filled)}</span></p>`).join('');
   const j = await call('GET', 'jobs').catch((e) => { $('jobs-box').hidden = /off in this world/.test(e.message); return { jobs: [] }; });
   $('jobs').innerHTML = j.jobs.length ? `<ul>${j.jobs.map((x) => `<li>${esc(x.kind.replace(/_/g, ' '))}: ${esc(x.target_name || x.target)} · reward ${x.reward}</li>`).join('')}</ul>` : esc(j.note || 'Nothing posted here.');
   fit();

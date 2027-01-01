@@ -9,7 +9,7 @@ extends RefCounted
 ##   POST /w/<id>/create   { world: "continent" | "vale", seed } or { data: {...world data...} }   (replaces any world)
 ##   GET  /w/<id>/status                          { day, date, report (the kit's features), arcs (GM view) }
 ##   POST /w/<id>/advance  { days }               { day, date, events (how many happened) }
-##   GET  /w/<id>/events   ?since_day&who&limit&place   newest first, only what "who" may know (a player: what reached place)
+##   GET  /w/<id>/events   ?since_day&who&limit&place&budget   newest first, only what "who" may know (a player: what reached place)
 ##   GET  /w/<id>/digest   ?place&since_day&who&count   the engine's "since you were here", by importance
 ##   POST /w/<id>/push     { arc, beat, deed, relevance, by, why, against }   (a players' deed bending a beat)
 ##   POST /w/<id>/complete { arc, beat, deed, by } (a quest the players did)
@@ -27,10 +27,34 @@ extends RefCounted
 ##   GET  /w/<id>/mind     ?agent&who&about       a person's mind (LifeMinds.mind): the GM sees traits, drives, opinions, memory
 ##   POST /w/<id>/sway     { of, about, approach, margin, coins, why, by, toward }   the table works on someone's mind
 ##   GET  /w/<id>/brief    ?since_day&count       what an architect model reads to steer the world (LifeMinds.brief)
+##   GET  /w/<id>/pacts                       cults' patron pacts: patron kind, rank 0..4, next rank (GM)
+##   GET  /w/<id>/dooms                       dooms waiting for the GM, and whether they wait (hold)
+##   POST /w/<id>/dooms   { hold }                                 dooms wait for the GM (true) or not
+##   POST /w/<id>/doom    { id, go }                               let it happen (go: true) or hold it back
+##   GET  /w/<id>/locks                       every protection: the world's own and the GM's locks (GM)
+##   POST /w/<id>/lock    { who | place, mode, against, text }   the GM locks a person (death) or place (ruin)
+##   POST /w/<id>/unlock  { id }                                 lifts the GM's lock
+##   GET  /w/<id>/magic    ?place              every aura (GM), or the aura at a place and a spell's misfire chance there
+##   POST /w/<id>/misfire  { place, who }      a spell cast there: did it misfire, and how (the kit's own table)
+##   POST /w/<id>/preview/<act> {…}          a dry run of a Director move: what would happen, then put back (GM)
+##   GET  /w/<id>/snapshots                  the saves kept at each session mark (GM)
+##   POST /w/<id>/rewind   { day | "undo" }   back to a session mark, or undo the last rewind (GM)
+##   GET  /w/<id>/prep     ?place&party        a session prep sheet: since, fronts, clocks, hooks, standing (+ rumours
+##                                          and "Meanwhile..." for place)
+##   GET  /w/<id>/meanwhile ?who&place&since_day&count   "Meanwhile..." for the players since the last session mark
+##   GET  /w/<id>/rumours  ?place&die (6|8)   a rumour table for a town: true, partial or false lines
+##   GET  /w/<id>/fronts   ?count               the top threats (GM): impulse, cast, portents, doom, stakes
+##   POST /w/<id>/front    { id }              a portent comes true: that threat moves a step on (GM)
+##   GET  /w/<id>/clocks   ?who                 the world as clocks: plots, arcs, risings, causes, GM goals (a party: not secret)
+##   GET  /w/<id>/since    ?since_day&count     since last session (GM): coming, news, places, clocks moved
+##   POST /w/<id>/session  { note }             the GM marks a session: "since last session" compares with it
+##   GET  /w/<id>/hooks    ?kind                ready hooks (GM): relics sides want, lost and plundered items, claimants
+##   GET  /w/<id>/history  ?place&limit         what locals say about a town (GM): lore, changes of hands, big events
 ##   POST /w/<id>/delete
 ## "who": "gm" (everything), or a comma list of ids the asker is (a party id, an account id): an event is theirs when
 ## its vis has "all", "party:<id>" or "agent:<id>" for one of them. Empty: only what everyone may know.
 
+const SNAPS := 5  # session snapshots kept per world
 const BUILTIN := { "continent": "res://worlds/continent", "vale": "res://tests/data/fantasy_vale.json" }
 const MAX_DAYS := 3650
 
@@ -95,6 +119,39 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 		if method == "POST" and out[0] == 200:
 			_save(parts[1], dw)
 		return out
+	if parts.size() == 4 and parts[0] == "w" and parts[2] == "preview" and method == "POST":
+		# A dry run of a Director move (the Architect's approval cards): the move is made on the world, what it did is
+		# read out, and the world is put back exactly as it was (its own save). Nothing is saved; no one sees it.
+		if not _ok_id(parts[1]):
+			return [400, { "error": "a world id is letters, digits, - and _" }]
+		var pw := _world(parts[1])
+		if pw == null:
+			return [404, { "error": "no world '%s' yet: create it first" % parts[1] }]
+		var was := pw.to_bytes()
+		var first := int(pw.s.next_event)
+		var owners := {}
+		for t in pw.map.places:
+			owners[t] = pw.factions.owner_of(t)
+		var alive: Array = pw.s.agents.keys().filter(func(a): return pw.agents.alive(a))
+		var po: Array
+		if parts[3] == "front":
+			var fa := LifeFronts.advance(pw, str(body.get("id", "")))
+			po = [200 if fa.ok else 400, fa]
+		else:
+			po = _director(pw, "POST", parts[3], query, body)
+		var nm := _names(pw)
+		var happens: Array = pw.s.events.filter(func(e): return int(e.id) >= first).map(func(e): return _named(nm, str(e.text)))
+		var changes := []
+		for t in owners:
+			if pw.factions.owner_of(t) != owners[t]:
+				changes.append("%s passes to %s" % [_name_of(nm, t), _name_of(nm, pw.factions.owner_of(t))])
+		for a in alive:
+			if not pw.agents.alive(a):
+				changes.append("%s dies" % _name_of(nm, a))
+		pw.from_bytes(was)
+		var res: Dictionary = po[1] if po[1] is Dictionary else {}
+		return [po[0], { "ok": po[0] == 200 and res.get("ok", true) != false, "note": _named(nm, str(res.get("note", res.get("error", "")))),
+			"happens": happens.slice(0, 12), "changes": changes, "dry_run": true }]
 	if parts.size() == 3 and parts[0] == "w" and parts[2] == "macros":
 		if not _ok_id(parts[1]):
 			return [400, { "error": "a world id is letters, digits, - and _" }]
@@ -131,6 +188,16 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 		if method == "POST" and pout[0] == 200:
 			_save(parts[1], pw)
 		return pout
+	if parts.size() >= 3 and parts.size() <= 4 and parts[0] == "w" and parts[2] == "standing":
+		if not _ok_id(parts[1]):
+			return [400, { "error": "a world id is letters, digits, - and _" }]
+		var stw := _world(parts[1])
+		if stw == null:
+			return [404, { "error": "no world '%s' yet: create it first" % parts[1] }]
+		var sout := _standing(stw, method, parts[3] if parts.size() == 4 else "", query, body)
+		if method == "POST" and sout[0] == 200:
+			_save(parts[1], stw)
+		return sout
 	if parts.size() != 3 or parts[0] != "w":
 		return [404, { "error": "no such request" }]
 	var id := parts[1]
@@ -144,6 +211,7 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 		used.erase(id)
 		for f in ["world.bin", "world.json", "save.bin"]:
 			DirAccess.remove_absolute(_dir(id).path_join(f))
+		_drop_snaps(id)
 		DirAccess.remove_absolute(_dir(id))
 		return [200, { "ok": true }]
 	var w := _world(id)
@@ -191,6 +259,232 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			return [200, { "day": w.day(), "date": w.date_string(), "sides": sides,
 				"chronicle": chron.slice(maxi(0, chron.size() - limit)).map(func(c): return { "date": c.date, "day": c.day, "text": _named(nm, str(c.text)), "place": _name_of(nm, str(c.get("place", ""))) }),
 				"stories": stories, "risings": risings }]
+		["GET", "pacts"]:
+			# Patron pacts (GM): which cults made one, with what kind of power, how deep it runs and when it deepens.
+			var pm := w.module("pacts") as LifePacts
+			if pm == null:
+				return [409, { "error": "this world has no pacts (data 'pacts')" }]
+			var nm := _names(w)
+			return [200, { "day": w.day(), "pacts": pm.view().map(func(p):
+				p.home_name = _name_of(nm, str(p.home))
+				return p) }]
+		["GET", "dooms"], ["POST", "dooms"], ["POST", "doom"]:
+			# Dooms wait for the GM (LifeDooms): with hold on, a plot about to strike or a group about to rise stops at the
+			# brink until the GM lets it happen or holds it back.
+			if method == "POST" and what == "dooms":
+				LifeDooms.set_hold(w, bool(body.get("hold", false)))
+				_save(id, w)
+			var dout := {}
+			if what == "doom":
+				dout = LifeDooms.answer(w, str(body.get("id", "")), bool(body.get("go", false)))
+				if not dout.ok:
+					return [400, { "error": dout.note }]
+				_save(id, w)
+			var dnm := _names(w)
+			return [200, { "day": w.day(), "hold": LifeDooms.on(w), "note": "" if dout.is_empty() else _named(dnm, str(dout.note)),
+				"waiting": LifeDooms.waiting(w).map(func(x): return { "id": x.key, "kind": x.kind, "text": _named(dnm, str(x.text)), "day": x.day, "place_name": _name_of(dnm, str(x.place)) }) }]
+		["GET", "locks"], ["POST", "lock"], ["POST", "unlock"]:
+			# The GM's locks (LifeCanon): the world can't kill a locked person or ruin a locked place; players can still,
+			# unless the mode is "law".
+			var cn := w.module("canon") as LifeCanon
+			if cn == null:
+				return [409, { "error": "this world has no world rules (data 'canon')" }]
+			if method == "POST":
+				if what == "lock":
+					var why := cn.lock(body)
+					if why != "":
+						return [400, { "error": why }]
+				elif not cn.unlock(str(body.get("id", ""))):
+					return [404, { "error": "no lock of the Game Master's on '%s'" % body.get("id", "") }]
+				_save(id, w)
+			var nm := _names(w)
+			return [200, { "day": w.day(), "locks": cn.locks().map(func(l):
+				l.name = _name_of(nm, str(l.get("who", l.get("place", ""))))
+				return l) }]
+		["GET", "magic"]:
+			# Magic in the world (GM): every aura, or the aura at a place and a spell's misfire chance there.
+			var mg := w.module("magic") as LifeMagic
+			if mg == null:
+				return [409, { "error": "this world has no magic (data 'magic')" }]
+			var nm := _names(w)
+			var place := str(query.get("place", ""))
+			if place != "":
+				if not _has_place(w, place):
+					return [400, { "error": "no place '%s'" % place }]
+				var at := mg.at(place)
+				at.place_name = _name_of(nm, place)
+				at.from_name = _name_of(nm, str(at.get("from", "")))
+				return [200, at]
+			return [200, { "magic": mg.magic(), "auras": mg.view().map(func(a):
+				a.place_name = _name_of(nm, str(a.place))
+				return a), "misfires": LifeMagic.MISFIRES }]
+		["POST", "misfire"]:
+			# A spell is cast at a place: does it misfire, and how (the kit's own table and dice).
+			var mg := w.module("magic") as LifeMagic
+			if mg == null:
+				return [409, { "error": "this world has no magic (data 'magic')" }]
+			var place := str(body.get("place", ""))
+			if not _has_place(w, place):
+				return [400, { "error": "no place '%s'" % place }]
+			var out := mg.misfire(place, str(body.get("who", "")).substr(0, 60))
+			out.place_name = _name_of(_names(w), place)
+			return [200, out]
+		["GET", "prep"]:
+			# A session prep sheet (the Alexandrian's campaign status document): one read before play, from the parts above.
+			var pp := str(query.get("place", ""))
+			var sections := {}
+			for part in [["since", "/since"], ["fronts", "/fronts"], ["dooms", "/dooms"], ["locks", "/locks"], ["clocks", "/clocks"], ["hooks", "/hooks"]]:
+				var r := handle("GET", "/w/%s%s" % [id, part[1]], {}, {})
+				sections[part[0]] = r[1] if r[0] == 200 else {}
+			if pp != "" and _has_place(w, pp):
+				sections.rumours = handle("GET", "/w/%s/rumours" % id, { "place": pp }, {})[1]
+				sections.meanwhile = handle("GET", "/w/%s/meanwhile" % id, { "who": str(query.get("party", "main")), "place": pp }, {})[1]
+			if w.module("standing") != null:
+				sections.standing = handle("GET", "/w/%s/standing" % id, { "party": str(query.get("party", "main")) }, {})[1]
+			return [200, { "day": w.day(), "date": w.date_string(), "sheet": sections }]
+		["GET", "meanwhile"]:
+			# "Meanwhile..." for the players: what reached them since the last session mark, a few lines, the same news
+			# merged, oldest first, ready to read aloud. Only what "who" may hear at "place" (never the GM's secrets).
+			var mw_who := _who(query.get("who", ""))
+			var mw_place := str(query.get("place", ""))
+			if mw_place != "" and mw_place != "*" and not _has_place(w, mw_place):
+				return [400, { "error": "no place '%s'" % mw_place }]
+			var mk := LifeClocks.last_mark(w)
+			var from := int(query.get("since_day", mk.get("day", 0)))
+			var heard := []
+			for i in range(w.s.events.size() - 1, -1, -1):
+				var e: Dictionary = w.s.events[i]
+				if int(e.day) < from:
+					break
+				if float(e.get("salience", 1.0)) >= 0.35 and not str(e.kind) in ["weather", "state", "price_high", "price_low", "standing"] and may_hear(w, e, mw_who, mw_place):
+					heard.append(_public(e, w))
+				if heard.size() >= 2000:
+					break
+			var nmw := _names(w)
+			for e: Dictionary in heard:
+				e.region_name = _name_of(nmw, str(e.get("region", ""))).capitalize()
+			var kept := LifeNewsBudget.trim(heard, 3)
+			kept.sort_custom(func(a, b): return float(a.get("salience", 0)) > float(b.get("salience", 0)))
+			kept = kept.slice(0, clampi(int(query.get("count", 7)), 1, 20))
+			kept.sort_custom(func(a, b): return int(a.id) < int(b.id))
+			var lines := kept.map(func(e): return { "id": int(e.id), "date": str(e.date), "text": str(e.text).left(1).to_upper() + str(e.text).substr(1), "place": str(e.get("place", "")) })
+			return [200, { "since_day": from, "day": w.day(), "date": w.date_string(), "lines": lines,
+				"text": "Meanwhile...\n" + "\n".join(lines.map(func(l): return "- " + l.text)) if not lines.is_empty() else "" }]
+		["GET", "rumours"]:
+			# A rumour table for a town (d6 or d8): what it has heard, true, told wrong, or just talk (marked for the GM).
+			var rp := str(query.get("place", ""))
+			if not w.map.places.has(rp):
+				return [400, { "error": "no place '%s'" % rp }]
+			var nm := _names(w)
+			var tb := LifeRumours.table(w, rp, int(query.get("die", 6)))
+			for l: Dictionary in tb.lines:
+				l.text = _named(nm, str(l.text))
+				l.text = str(l.text).left(1).to_upper() + str(l.text).substr(1)
+				l.note = _named(nm, str(l.note))
+			tb.place_name = _name_of(nm, rp)
+			return [200, tb]
+		["GET", "fronts"]:
+			# Fronts (GM): the top threats the world runs, each with its impulse, cast, next portents, doom and stakes.
+			var nm := _names(w)
+			var fr := LifeFronts.fronts(w, clampi(int(query.get("count", 3)), 1, 10)).map(func(f):
+				for k in ["name", "impulse", "doom", "stakes"]:
+					f[k] = _named(nm, str(f[k]))
+				f.portents = f.portents.map(func(x): return _named(nm, str(x)))
+				f.cast = f.cast.map(func(x): return _name_of(nm, str(x)))
+				return f)
+			return [200, { "day": w.day(), "fronts": fr }]
+		["POST", "front"]:
+			# The GM's one click: a portent comes true, the threat moves a step on.
+			var fo := LifeFronts.advance(w, str(body.get("id", "")))
+			if not fo.ok:
+				return [400, { "error": fo.note }]
+			fo.note = _named(_names(w), str(fo.note))
+			_save(id, w)
+			return [200, fo]
+		["GET", "clocks"]:
+			# The world as clocks (plots, arcs, risings, causes, GM goals). A party sees only the ones that aren't secret.
+			var nm := _names(w)
+			var gm_view := str(query.get("who", "gm")) == "gm"
+			var cl := LifeClocks.clocks(w).filter(func(c): return gm_view or not c.secret).map(func(c):
+				c.name = _named(nm, str(c.name))
+				return c)
+			return [200, { "day": w.day(), "clocks": cl }]
+		["GET", "since"]:
+			# Since last session (GM): bangs coming, news that mattered, what changed per town, clocks that moved.
+			var nm := _names(w)
+			var sn := LifeClocks.since(w, int(query.get("since_day", -1)), clampi(int(query.get("count", 7)), 1, 50))
+			for lane in ["coming", "moved"]:
+				for c in sn[lane]:
+					c.name = _named(nm, str(c.name))
+			for x in sn.warnings:
+				x.text = _named(nm, str(x.text))
+			for n in sn.news:
+				n.text = _named(nm, str(n.text))
+				n.place_name = _name_of(nm, str(n.place))
+			var per := []
+			for place: String in sn.places:
+				per.append({ "place": place, "place_name": _name_of(nm, place), "lines": sn.places[place].map(func(x): return { "date": x.date, "text": _named(nm, str(x.text)) }) })
+			sn.places = per
+			return [200, sn]
+		["POST", "session"]:
+			# The GM marks a session (start or end): the next "since last session" compares with this.
+			var mk := LifeClocks.mark(w, str(body.get("note", "")).substr(0, 300))
+			_save(id, w)
+			_snap(id, w, "snap-%d" % w.day())
+			return [200, { "day": mk.day, "date": mk.date, "clocks": mk.clocks.size() }]
+		["GET", "snapshots"]:
+			# The saves kept at each session mark (the last few), and the one from before the last rewind.
+			return [200, { "day": w.day(), "snapshots": _snaps(id), "undo": FileAccess.file_exists(_dir(id).path_join("undo.bin")) }]
+		["POST", "rewind"]:
+			# The GM takes the world back to a session mark (an off-screen turn they don't want), or undoes the last
+			# rewind. The world as it stood is kept as "undo" first. The same dice: living the days again gives the same
+			# days, unless the GM changes something first.
+			var to := str(body.get("day", ""))
+			var sf := _dir(id).path_join("undo.bin" if to == "undo" else "snap-%d.bin" % int(to))
+			if not FileAccess.file_exists(sf):
+				return [404, { "error": "no snapshot for day %s" % to }]
+			var from := w.day()
+			if to != "undo" and int(to) > from:
+				return [400, { "error": "day %d has not come yet: a rewind only goes back" % int(to) }]
+			var old: Dictionary = w.s
+			var kept := _gm_settings(w)
+			var bytes := FileAccess.get_file_as_bytes(sf)
+			_snap(id, w, "undo")
+			w.from_bytes(bytes)
+			if to != "undo":
+				_keep_gm_settings(w, kept)
+			_shelve(id, w.day(), to == "undo")
+			_save(id, w)
+			# From here on ids are used again for other things: whoever keeps marks by id drops theirs from these on.
+			return [200, { "day": w.day(), "date": w.date_string(), "from_day": from, "back_days": from - w.day(),
+				"events_from": _first_other(old.get("events", []), w.s.get("events", []), ["day", "text"], int(old.next_event), int(w.s.next_event)) }]
+		["GET", "hooks"]:
+			# Ready hooks for the GM from what the world keeps: relics sides want, lost and plundered items, claimants.
+			var nm := _names(w)
+			var hk := LifeHooks.hooks(w).map(func(h):
+				h.title = _named(nm, str(h.title))
+				h.text = _named(nm, str(h.text))
+				h.place_name = _name_of(nm, str(h.place))
+				h.who_names = h.who.map(func(x): return _name_of(nm, str(x)))
+				return h)
+			var kind := str(query.get("kind", ""))
+			if kind != "":
+				hk = hk.filter(func(h): return h.kind == kind)
+			return [200, { "day": w.day(), "hooks": hk }]
+		["GET", "history"]:
+			# What locals say about a town (GM): its lore, every change of hands, the big events there, what was made there.
+			var place := str(query.get("place", ""))
+			if not _has_place(w, place):
+				return [400, { "error": "no place '%s'" % place }]
+			var nm := _names(w)
+			var hs := LifeHooks.history(w, place, clampi(int(query.get("limit", 20)), 1, 200))
+			hs.place_name = _name_of(nm, place)
+			hs.owner = _name_of(nm, str(hs.owner))
+			hs.lore = hs.lore.map(func(l): return _named(nm, str(l)))
+			hs.changes_of_hands = hs.changes_of_hands.map(func(o): return { "date": o.date, "to": _name_of(nm, o.to), "from": _name_of(nm, o.from), "how": o.how })
+			hs.big_events = hs.big_events.map(func(c): return { "date": c.date, "day": c.day, "text": _named(nm, str(c.text)) })
+			hs.made_here = hs.made_here.map(func(x): return _named(nm, str(x)))
+			return [200, hs]
 		["POST", "advance"]:
 			var days := clampi(int(body.get("days", 1)), 0, MAX_DAYS)
 			var before := int(w.s.next_event)
@@ -209,6 +503,8 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			if here != "" and here != "*" and not _has_place(w, here):
 				return [400, { "error": "no place '%s'" % here }]
 			var out := []
+			# ?budget=N: at most N lines a day, a quarter of them from one region, the same news merged (LifeNewsBudget).
+			var budget := clampi(int(query.get("budget", 0)), 0, 50)
 			for i in range(w.s.events.size() - 1, -1, -1):
 				var e: Dictionary = w.s.events[i]
 				if int(e.day) < since:
@@ -216,9 +512,14 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 				if float(e.get("salience", 1.0)) < min_salience:
 					continue
 				if may_hear(w, e, who, here):
-					out.append(_public(e, w))
-					if out.size() >= limit:
+					out.append(_public(e, w, who.has("gm")))
+					if out.size() >= (limit if budget == 0 else 2000):
 						break
+			if budget > 0:
+				var nm := _names(w)
+				for e: Dictionary in out:
+					e.region_name = _name_of(nm, str(e.get("region", ""))).capitalize()
+				out = LifeNewsBudget.trim(out, budget).slice(0, limit)
 			return [200, { "events": out }]
 		["GET", "digest"]:
 			var who := _who(query.get("who", ""))
@@ -228,7 +529,7 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			var merged := {}
 			for one: String in (who if not who.is_empty() else [""]):
 				for e: Dictionary in w.history.digest(place, int(query.get("since_day", 0)), one, clampi(int(query.get("count", 10)), 1, 100)):
-					merged[e.id] = _public(e, w)
+					merged[e.id] = _public(e, w, who.has("gm"))
 			var out := merged.values()
 			out.sort_custom(func(x, y): return x.salience > y.salience or (x.salience == y.salience and int(x.id) > int(y.id)))
 			return [200, { "digest": out.slice(0, clampi(int(query.get("count", 10)), 1, 100)) }]
@@ -266,7 +567,9 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 				logs += log(here / base)
 				rel_logs += log(here) - (all / m if m > 0 else log(here))
 				n += 1
-			return [200, { "place": place, "index": snappedf(exp(logs / n), 0.001) if n > 0 else 1.0,
+			var stm := w.module("standing") as LifeStanding
+			var ppct := stm.price_pct(str(query.get("party", "main")), place) if stm != null else 0
+			return [200, { "place": place, "party_pct": ppct, "index": snappedf(exp(logs / n), 0.001) if n > 0 else 1.0,
 				"relative": snappedf(exp(rel_logs / n), 0.001) if n > 0 else 1.0, "goods": goods }]
 		["GET", "jobs"]:
 			var place := str(query.get("place", ""))
@@ -306,8 +609,11 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			return [200, out]
 		["GET", "brief"]:
 			var nm := _names(w)
-			return [200, LifeMinds.brief(w, int(query.get("since_day", maxi(0, w.day() - 7))), func(x): return _name_of(nm, str(x)),
-				func(e): return _public(e, w), clampi(int(query.get("count", 15)), 1, 50))]
+			var br := LifeMinds.brief(w, int(query.get("since_day", maxi(0, w.day() - 7))), func(x): return _name_of(nm, str(x)),
+				func(e): return _public(e, w), clampi(int(query.get("count", 15)), 1, 50))
+			for c in br.get("clocks", []):
+				c.name = _named(nm, str(c.name))
+			return [200, br]
 		["GET", "weather"]:
 			var nm := _names(w)
 			return [200, LifeWorldView.weather(w, func(x): return _name_of(nm, str(x)))]
@@ -568,6 +874,82 @@ static func may_know(e: Dictionary, who: Array) -> bool:
 	return false
 
 
+# --- The party's standing ----------------------------------------------------------------------------------------
+## GET  /w/<id>/standing?party=main        every side the party has a standing with: points, band, why (last 10)
+## POST /w/<id>/standing/deed              { party, target (a side, person or town), size minor|major|huge, good, why,
+##                                          crime (breaks the law of the side holding "where", else the target's side),
+##                                          where (a town: its folk see it), folk (commoners|soldiers|merchants, or a list) }
+## POST /w/<id>/standing/deeds             { party, deeds: [ { target, size, good, why } ] }   (the after-session form)
+
+func _rival_named(m: LifeStanding, party: String, nm: Dictionary) -> Dictionary:
+	var r := m.rival_of(party)
+	if r.is_empty():
+		return {}
+	r.name = _name_of(nm, str(r.agent))
+	r.at_name = _name_of(nm, str(r.at))
+	for j: Dictionary in r.jobs:
+		j.text = _named(nm, str(j.text))
+	return r
+
+
+func _standing(w: LifeWorld, method: String, op: String, query: Dictionary, body: Dictionary) -> Array:
+	var m := w.module("standing") as LifeStanding
+	if m == null:
+		return [409, { "error": "this world has no party standing (data 'standing')" }]
+	var nm := _names(w)
+	var party := str(body.get("party", query.get("party", "main")))
+	if not _ok_id(party):
+		return [400, { "error": "a party id is letters, digits, - and _" }]
+	if method == "GET" and op == "":
+		var v := m.view(party).map(func(x):
+			x.side_name = _name_of(nm, str(x.side))
+			x.hunter_name = _name_of(nm, str(x.hunter)) if str(x.get("hunter", "")) != "" else ""
+			for l in x.log:
+				l.why = str(l.why)
+				l.from_name = _name_of(nm, str(l.from)) if str(l.from) != "" else ""
+			return x)
+		return [200, { "party": party, "day": w.day(), "sides": v, "renown": m.renown(party), "rival": _rival_named(m, party, nm), "followers": m.followers(party).map(func(f):
+			f.name = _name_of(nm, str(f.agent))
+			f.at_name = _name_of(nm, str(f.at))
+			return f), "towns": m.towns_view(party).map(func(t):
+			t.town_name = _name_of(nm, str(t.town))
+			return t), "bands": LifeStanding.BANDS.map(func(b): return { "from": b[0], "band": b[1] }) }]
+	if method == "POST" and (op == "deed" or op == "deeds"):
+		var list: Array = body.get("deeds", []) if op == "deeds" else [body]
+		if list.is_empty() or list.size() > 30:
+			return [400, { "error": "give 1 to 30 deeds" }]
+		var moved := []
+		for dd in list:
+			if not dd is Dictionary:
+				return [400, { "error": "each deed is { target, size, good, why }" }]
+			var size := str(dd.get("size", "minor"))
+			if not LifeStanding.SIZE.has(size):
+				return [400, { "error": "size is minor, major or huge" }]
+			var target := str(dd.get("target", dd.get("side", "")))
+			var got := m.deed(party, target, size, dd.get("good", true) == true, str(dd.get("why", "")).substr(0, 200))
+			if got.is_empty() and m._side_of(target) == "":
+				return [400, { "error": "'%s' is no side, person or town of this world" % target }]
+			var where := str(dd.get("where", ""))
+			var folk := {}
+			if where != "" and w.s.settlements.has(where):
+				var fl = dd.get("folk", [])
+				folk = m.folk_deed(party, where, fl if fl is Array else [str(fl)], size, dd.get("good", true) == true, dd.get("crime", false) == true)
+			var heat := {}
+			if dd.get("crime", false) == true:
+				# A crime: against the law of the side that holds the place (where), else the target's side.
+				var law := w.place_owner(str(dd.where)) if str(dd.get("where", "")) != "" and w.map.places.has(str(dd.where)) else m._side_of(target)
+				heat = m.crime(party, law, size, str(dd.get("why", "")).substr(0, 200))
+				if not heat.is_empty():
+					heat.side_name = _name_of(nm, law)
+					heat.label = LifeStanding.WANTED[int(heat.wanted)]
+			var named := {}
+			for side: String in got:
+				named[_name_of(nm, side)] = got[side]
+			moved.append({ "target": target, "moved": named, "heat": heat, "folk": folk })
+		return [200, { "party": party, "moved": moved }]
+	return [404, { "error": "no such standing request" }]
+
+
 # --- Worlds ---------------------------------------------------------------------------------------------------------
 
 func _create(id: String, body: Dictionary) -> Array:
@@ -594,9 +976,20 @@ func _create(id: String, body: Dictionary) -> Array:
 		d.conspiracies = []
 	if not d.has("causes"):
 		d.causes = []
+		if not d.has("causes_rules"):
+			d.causes_rules = { "auto": true }
 	if not d.has("macros"):
 		d.macros = {}
+	if not d.has("standing"):
+		d.standing = {}
+	if not d.has("magic"):
+		d.magic = {}
+	if not d.has("pacts"):
+		d.pacts = {}
+	if not d.has("canon"):
+		d.canon = {}
 	DirAccess.make_dir_recursive_absolute(_dir(id))
+	_drop_snaps(id)   # a world made again in the old one's place: going back would bring the old one back
 	# world.bin is the exact copy the world is rebuilt from (Godot's JSON reader is off in the last digit for about a
 	# third of decimals, so a world rebuilt from JSON would drift); world.json is there for people to read.
 	var b := FileAccess.open(_dir(id).path_join("world.bin"), FileAccess.WRITE)
@@ -623,6 +1016,14 @@ func _make(d: Dictionary) -> LifeWorld:
 		d.causes = []
 	if d.has("arcs") and not d.has("macros"):
 		d.macros = {}
+	if d.has("arcs") and not d.has("standing"):
+		d.standing = {}
+	if d.has("arcs") and not d.has("magic"):
+		d.magic = {}
+	if d.has("arcs") and not d.has("pacts"):
+		d.pacts = {}
+	if d.has("arcs") and not d.has("canon"):
+		d.canon = {}
 	var w := LifeWorld.new(d)
 	w.set_meta("kit", LifeKit.attach(w))
 	return w
@@ -649,6 +1050,79 @@ func _save(id: String, w: LifeWorld) -> void:
 	f.store_buffer(w.to_bytes())
 	f.close()
 	DirAccess.rename_absolute(tmp, _dir(id).path_join("save.bin"))
+
+
+## A copy of the world's save under a name (snap-<day> at a session mark, or undo). Keeps the last SNAPS marks.
+func _snap(id: String, w: LifeWorld, name: String) -> void:
+	var f := FileAccess.open(_dir(id).path_join(name + ".bin"), FileAccess.WRITE)
+	f.store_buffer(w.to_bytes())
+	f.close()
+	var all := _snaps(id)
+	while all.size() > SNAPS:
+		DirAccess.remove_absolute(_dir(id).path_join("snap-%d.bin" % int(all.pop_front().day)))
+
+
+## Every session save of a world goes (the world was deleted, or another one takes its place).
+func _drop_snaps(id: String) -> void:
+	for f in DirAccess.get_files_at(_dir(id)):
+		if f.ends_with(".bin") and (f.begins_with("snap-") or f.begins_with("later-") or f == "undo.bin"):
+			DirAccess.remove_absolute(_dir(id).path_join(f))
+
+
+## After a rewind, marks from days that haven't come yet belong to days that will be lived again: they are set aside
+## ("later-"), and come back when the rewind is undone.
+func _shelve(id: String, day: int, undone: bool) -> void:
+	var dir := _dir(id)
+	var ahead := _snaps(id).filter(func(x): return int(x.day) > day)
+	for x: Dictionary in ahead:
+		DirAccess.rename_absolute(dir.path_join("snap-%d.bin" % int(x.day)), dir.path_join("ahead-%d.bin" % int(x.day)))
+	for f in DirAccess.get_files_at(dir):
+		if f.begins_with("later-"):
+			if undone and int(f.trim_prefix("later-").trim_suffix(".bin")) <= day:
+				DirAccess.rename_absolute(dir.path_join(f), dir.path_join(f.replace("later-", "snap-")))
+			else:
+				DirAccess.remove_absolute(dir.path_join(f))
+	for x: Dictionary in ahead:
+		DirAccess.rename_absolute(dir.path_join("ahead-%d.bin" % int(x.day)), dir.path_join("later-%d.bin" % int(x.day)))
+
+
+## The GM's own settings (locks, the feel sliders, "dooms wait for me") are the GM's, not the world's: a rewind keeps
+## them as they are now.
+func _gm_settings(w: LifeWorld) -> Dictionary:
+	return { "locks": w.s.get("canon", {}).get("locks", []).duplicate(true), "macros": w.s.get("macros", {}).duplicate(), "hold": LifeDooms.on(w) }
+
+
+func _keep_gm_settings(w: LifeWorld, kept: Dictionary) -> void:
+	var cn := w.module("canon") as LifeCanon
+	if cn != null and w.s.canon.get("locks", []) != kept.locks:
+		# Someone locked who doesn't live yet in the older world: that lock can't be kept.
+		w.s.canon.locks = kept.locks.filter(func(l): return w.s.agents.has(l.who) if l.has("who") else true)
+	var mc := w.module("macros") as LifeMacros
+	if mc != null and w.s.macros != kept.macros:
+		mc.set_values(kept.macros)
+	if LifeDooms.on(w) != bool(kept.hold):
+		LifeDooms.set_hold(w, bool(kept.hold))
+
+
+## The first id where two tellings of the same list part ways (ids count up in both).
+static func _first_other(a: Array, b: Array, keys: Array, next_a: int, next_b: int) -> int:
+	var by_id := {}
+	for e: Dictionary in b:
+		by_id[int(e.id)] = e
+	for e: Dictionary in a:
+		var o: Dictionary = by_id.get(int(e.id), {})
+		if not o.is_empty() and keys.any(func(k): return o.get(k) != e.get(k)):
+			return int(e.id)
+	return mini(next_a, next_b)
+
+
+func _snaps(id: String) -> Array:
+	var out := []
+	for f in DirAccess.get_files_at(_dir(id)):
+		if f.begins_with("snap-") and f.ends_with(".bin"):
+			out.append({ "day": int(f.trim_prefix("snap-").trim_suffix(".bin")) })
+	out.sort_custom(func(a, b): return a.day < b.day)
+	return out
 
 
 func _dir(id: String) -> String:
@@ -681,11 +1155,16 @@ func _who(v) -> Array:
 
 ## An event as it leaves the sidecar: everything but the engine's internal keys.
 ## The text says names, not ids ("Old Fort", not "old_fort"); the id text stays in text_ids.
-func _public(e: Dictionary, w: LifeWorld = null) -> Dictionary:
+## For players (gm false) the keys that say why it happened or who was behind it stay here too.
+const GM_KEYS := ["because", "hired_by", "group", "plot", "cause", "doom", "goal"]
+
+
+func _public(e: Dictionary, w: LifeWorld = null, gm := true) -> Dictionary:
 	var out := {}
 	for k: String in e:
-		if not k.begins_with("_"):
-			out[k] = e[k]
+		if not k.begins_with("_") and (gm or not k in GM_KEYS):
+			# The engine's stand-in marker never leaves, in any field (text, text_ids, tale...).
+			out[k] = (e[k] as String).replace("PLACEHOLDER ", "").replace("PLACEHOLDER", "") if e[k] is String else e[k]
 	if w != null and out.get("text") is String:
 		out.text_ids = out.text
 		out.text = _named(_names(w), out.text)
@@ -721,7 +1200,7 @@ func _names(w: LifeWorld) -> Dictionary:
 
 
 ## Things that read as proper names even with no "name" given (a goods id like "iron" stays a plain word).
-const NAMED_KINDS := ["places", "settlements", "factions", "agents", "sites", "lairs", "dungeons", "people", "houses", "realms"]
+const NAMED_KINDS := ["places", "settlements", "factions", "agents", "sites", "lairs", "dungeons", "people", "houses", "realms", "draws"]
 
 static func _add_name(out: Dictionary, id: String, name, proper: bool) -> void:
 	if id == "" or id.begins_with("@"):

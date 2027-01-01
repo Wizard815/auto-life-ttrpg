@@ -62,5 +62,14 @@ func _init() -> void:
 	var again := LifeService.new(sv.data_dir)
 	again.handle("GET", "/w/m1/status", {}, {})
 	check(is_equal_approx((again.worlds.m1 as LifeWorld).agents.opinion("reeve", "party:main"), w.agents.opinion("reeve", "party:main")), "a sway is kept on disk")
+	# The Architect's brief: news it can cite by id, and the plots, groups, clocks and standing the world runs.
+	sv.handle("POST", "/w/m1/plots/add", {}, { "leader": "reeve", "members": ["captain"], "goal": { "kind": "kill", "target": "king" }, "days": 20, "recruit": false })
+	sv.handle("POST", "/w/m1/standing/deeds", {}, { "deeds": [{ "target": "goblins", "size": "huge", "good": false, "why": "burned the warren" }, { "target": "goblins", "size": "huge", "good": false, "why": "and the chief" }] })
+	sv.handle("POST", "/w/m1/advance", {}, { "days": 12 })
+	var br2: Dictionary = sv.handle("GET", "/w/m1/brief", { "since_day": "0" }, {})[1]
+	check(br2.news.all(func(n): return str(n.id).begins_with("e")), "every news line has an id to cite")
+	check(br2.plots.size() == 1 and str(br2.plots[0].id).begins_with("plot:") and not str(br2.plots[0].leader).contains("_"), "the brief has the plot, by name: %s" % [br2.plots])
+	check(br2.groups is Array and br2.clocks.any(func(c): return str(c.id).begins_with("plot:")), "and the groups, and the clocks past half: %s" % [br2.clocks])
+	check(br2.standing.any(func(x): return x.band == "disliked"), "and how the sides feel about the party: %s" % [br2.standing])
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
