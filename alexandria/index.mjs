@@ -151,13 +151,18 @@ export async function sidecar(d, method, path, body) {
 // One sync at a time per world: a clock that moves twice fast must not advance the sim twice for the same days.
 const busy = new Map();
 
-/** Catch the living world up with the world clock: whole days passed since it was last synced. */
-export function sync(d, worldId) {
-  const prev = busy.get(worldId) ?? Promise.resolve();
-  const next = prev.then(() => syncNow(d, worldId)).catch(() => null);
+/** Anything that moves a world's days waits its turn: a catch-up, days by hand, a rewind. */
+function inTurn(worldId, fn) {
+  const mine = (busy.get(worldId) ?? Promise.resolve()).then(fn);
+  const next = mine.catch(() => null);
   busy.set(worldId, next);
   next.finally(() => { if (busy.get(worldId) === next) busy.delete(worldId); });
-  return next;
+  return mine;
+}
+
+/** Catch the living world up with the world clock: whole days passed since it was last synced. */
+export function sync(d, worldId) {
+  return inTurn(worldId, () => syncNow(d, worldId)).catch(() => null);
 }
 
 async function syncNow(d, worldId) {
@@ -175,7 +180,7 @@ async function syncNow(d, worldId) {
   try {
     // The Architect (architect.mjs) lives the days in steps and looks at the world between them; off, it's one step.
     const out = await architect().live(d, worldId, row, days, (n) => sidecar(d, 'POST', `/w/${row.life_id}/advance`, { days: n }));
-    run(d, 'UPDATE auto_life_worlds SET synced_minutes = ?, last_error = NULL WHERE world_id = ?', row.synced_minutes + days * MINUTES_PER_DAY, worldId);
+    run(d, 'UPDATE auto_life_worlds SET synced_minutes = synced_minutes + ?, last_error = NULL WHERE world_id = ?', days * MINUTES_PER_DAY, worldId);
     gmNote(d, worldId, `Auto-Life: the world lived ${days} day${days === 1 ? '' : 's'} (${out.events ?? 0} things happened${out.looks ? `; the Architect looked ${out.looks} time${out.looks === 1 ? '' : 's'}` : ''}). See the living world's news.`);
     void refreshMarkets(d, worldId);
     return { days, ...out };
@@ -300,6 +305,19 @@ function freshWorld(d, worldId) {
   run(d, 'UPDATE auto_life_architect SET last_day = NULL WHERE world_id = ?', worldId);
   placesCache.delete(worldId);
   for (const k of [...marketCache.keys()]) if (k.startsWith(worldId + '|')) marketCache.delete(k);
+}
+
+/** The world went back (or the rewind was undone): what was kept about days and events that are no longer so. */
+function forgetAfter(d, worldId, out) {
+  const day = Number(out.day);
+  // Event ids are used again from here: a "show" mark on an old one would show players whatever takes its number.
+  if (Number.isInteger(out.events_from)) run(d, 'DELETE FROM auto_life_news_marks WHERE world_id = ? AND event_id >= ?', worldId, out.events_from);
+  run(d, 'UPDATE auto_life_visits SET day = MIN(day, ?) WHERE world_id = ?', day, worldId);
+  // Made, waiting or refused on a day that hasn't come yet: the Architect will look at those days again.
+  run(d, "UPDATE auto_life_moves SET state = 'rewound', note = 'the world went back to before this' WHERE world_id = ? AND day > ? AND state IN ('waiting', 'done', 'failed')", worldId, day);
+  // Moves made on the same day but after the mark: their log numbers belong to other acts from now on.
+  if (Number.isInteger(out.log_from)) run(d, "UPDATE auto_life_moves SET state = 'rewound', note = 'the world went back to before this' WHERE world_id = ? AND state IN ('done', 'undone') AND id IN (SELECT move_id FROM auto_life_move_log WHERE log_id >= ?)", worldId, out.log_from);
+  run(d, 'UPDATE auto_life_architect SET last_day = MIN(last_day, ?) WHERE world_id = ? AND last_day IS NOT NULL', day, worldId);
 }
 
 // --- Routes ---------------------------------------------------------------------------------------------------------
@@ -570,12 +588,15 @@ function routes(d) {
     const row = needLink(d, res);
     const to = req.body?.day === 'undo' ? 'undo' : Number(req.body?.day);
     if (to !== 'undo' && !Number.isInteger(to)) throw fail(400, 'day: a session mark\'s day, or "undo"');
-    const out = await sidecar(d, 'POST', `/w/${row.life_id}/rewind`, { day: to });
-    // The world is back_days younger: the next catch-up lives those days again (same dice, plus whatever the GM
-    // changed meanwhile: sliders, denied moves, the Architect's notes).
-    run(d, 'UPDATE auto_life_worlds SET synced_minutes = MAX(0, synced_minutes - ?) WHERE world_id = ?', Number(out.back_days || 0) * MINUTES_PER_DAY, worldOf(res));
-    gmNote(d, worldOf(res), `Auto-Life: ${to === 'undo' ? 'the rewind was undone' : `the world went back ${out.back_days} day${out.back_days === 1 ? '' : 's'} to ${out.date}`}. ${Number(out.back_days) > 0 ? 'The next catch-up lives those days again.' : ''}`.trim());
-    return out;
+    return inTurn(worldOf(res), async () => {
+      const out = await sidecar(d, 'POST', `/w/${row.life_id}/rewind`, { day: to });
+      // The world is back_days younger: the next catch-up lives those days again (same dice, plus whatever the GM
+      // changed meanwhile: sliders, denied moves, the Architect's notes).
+      run(d, 'UPDATE auto_life_worlds SET synced_minutes = synced_minutes - ? WHERE world_id = ?', Number(out.back_days || 0) * MINUTES_PER_DAY, worldOf(res));
+      gmNote(d, worldOf(res), `Auto-Life: ${to === 'undo' ? 'the rewind was undone' : `the world went back ${out.back_days} day${out.back_days === 1 ? '' : 's'} to ${out.date}`}. ${Number(out.back_days) > 0 ? 'The next catch-up lives those days again.' : ''}`.trim());
+      forgetAfter(d, worldOf(res), out);
+      return out;
+    });
   }));
 
   // ---- fronts (GM): the top threats, and one click to make a portent come true ----
@@ -820,7 +841,7 @@ function routes(d) {
     const days = Number(req.body?.days);
     if (!Number.isInteger(days) || days < 1 || days > MAX_DAYS) throw fail(400, `days must be a whole number from 1 to ${MAX_DAYS}`);
     // Days by hand are lived like any others: the Architect looks between steps when it's on.
-    return architect().live(d, worldOf(res), row, days, (n) => sidecar(d, 'POST', `/w/${row.life_id}/advance`, { days: n }));
+    return inTurn(worldOf(res), () => architect().live(d, worldOf(res), row, days, (n) => sidecar(d, 'POST', `/w/${row.life_id}/advance`, { days: n })));
   }));
 
   r.get('/news', handler(async (req, res) => {
@@ -1060,7 +1081,7 @@ export default {
     { name: 'auto_life_rumours', description: "A rumour table (d6 or d8) for a town, from what that town has really heard: each line is true, partial (told wrong: the doer lost, the place moved, the numbers grown) or false (just talk), with a note for the GM on what is off. Roll for the party when they ask around. Players only ever get the lines, for the party's own town.",
       props: { place: { type: 'string', description: 'a town (name or id); default the party\'s town' }, die: { type: 'integer', enum: [6, 8] } },
       call: (a) => ({ method: 'GET', path: path(`rumours?${a.place ? `place=${q(a.place)}&` : ''}die=${q(a.die ?? 6)}`) }) },
-    { name: 'auto_life_rewind', description: "Snapshots (GM): the living world keeps a save at each session mark (the last 5). op list. op rewind { day }: take the world back to that mark (only when the GM asks, for an off-screen turn they don't want); the next catch-up lives the days again with the same dice plus whatever the GM changed. op undo: put back the world from before the last rewind.", write: true, gmOnly: true,
+    { name: 'auto_life_rewind', description: "Snapshots (GM): the living world keeps a save at each session mark (the last 5). op list. op rewind { day }: take the world back to that mark (only when the GM asks, for an off-screen turn they don't want); the next catch-up lives the days again with the same dice plus whatever the GM changed (locks, feel sliders and 'dooms wait' stay as they are; deeds recorded since the mark must be told again). op undo: put back the world from before the last rewind.", write: true, gmOnly: true,
       props: { op: { type: 'string', enum: ['list', 'rewind', 'undo'] }, day: { type: 'integer' } }, required: ['op'],
       call: (a) => (a.op === 'list' ? { method: 'GET', path: path('snapshots') } : { method: 'POST', path: path('rewind'), body: { day: a.op === 'undo' ? 'undo' : a.day } }) },
     { name: 'auto_life_fronts', description: "Fronts (GM): the top threats the living world runs (plots, monster risings, groups set on a town or a person, wars, a side hunting the party), each with its impulse (what it wants), cast, next portents in order, doom (what happens if no one stops it) and a stakes question. Read before a session to pick what to put in the party's way. op view { count }. op advance { id }: a portent comes true, the threat moves a step on (only when the GM asks).", write: true, gmOnly: true,

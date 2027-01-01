@@ -28,7 +28,8 @@ const SKIP := ["state", "happening", "weather", "price_high", "price_low"]
 ## The table for a place: { place, die, lines: [{ roll, text, truth, note, event }] }.
 static func table(w: LifeWorld, place: String, die := 6) -> Dictionary:
 	die = 8 if die >= 8 else 6
-	var heard: Array = w.news_at(place, 45.0).filter(func(e): return not str(e.kind) in SKIP and not str(e.text).contains("PLACEHOLDER"))
+	# Town talk is what anyone may know: nothing kept for the GM, and nothing told only to one party or person.
+	var heard: Array = w.news_at(place, 45.0).filter(func(e): return e.get("vis", ["all"]).has("all") and not str(e.kind) in SKIP and not str(e.text).contains("PLACEHOLDER"))
 	heard.sort_custom(func(a, b): return _worth(a) > _worth(b))
 	var lines := []
 	var n_false := 1 if die == 6 else 2

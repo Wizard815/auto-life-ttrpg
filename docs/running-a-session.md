@@ -42,7 +42,9 @@ read it, steer it a little, and tell it what the party did.
    healer got there in time". The world hears the opposite as news and goes on from there. Want the AI to do more by
    itself? Set the Architect to custom and tick what it may do; you read the log and undo what you don't like.
 4. **Didn't like the whole stretch?** Go back to the last mark (two clicks). The days are lived again with the
-   same dice plus whatever you changed.
+   same dice plus whatever you changed. Your locks, feel sliders and "Dooms wait for me" stay as you have them now.
+   Deeds you recorded since the mark go with those days: tell the world again. Marks made after that day are set aside
+   and come back if you undo the rewind.
 
 ## What goes wrong
 

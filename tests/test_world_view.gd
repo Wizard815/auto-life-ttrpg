@@ -78,6 +78,10 @@ func _init() -> void:
 	# Weather and states.
 	var wx: Dictionary = sv.handle("GET", "/w/c1/weather", {}, {})[1]
 	check(wx.on and wx.regions.size() > 0 and wx.closed is Array, "today's weather per region: %d regions" % wx.get("regions", {}).size())
+	check(wx.regions.values().all(func(x): return x.has("fall") and x.has("snow") and x.has("rain")), "each region says today's snowfall (fall) as well as the snow lying")
+	var w2: LifeWorld = sv.worlds["c1"]
+	var r0: String = wx.regions.keys()[0]
+	check(float(wx.regions[r0].fall) == snappedf(float(w2.weather.today(r0).get("fall", 0)), 0.1), "fall is the engine's snowfall today")
 	r = sv.handle("POST", "/w/c1/state", {}, { "target": town, "state": "boom", "why": "a fair" })
 	check(r[0] == 200 and r[1].states.any(func(x): return x.state == "boom"), "the GM starts a boom in the town: %s" % [r[1]])
 	r = sv.handle("POST", "/w/c1/state", {}, { "target": town, "state": "boom", "end": true })

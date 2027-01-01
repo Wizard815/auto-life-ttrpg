@@ -786,10 +786,18 @@ test('rewind: the GM takes the world back to a session mark, and the days are li
   await sync(d, 'wrw');
   assert.equal(at('wrw'), base + 10 * 1440);
   assert.equal((await r.call('GET', '/snapshots', { world: 'wrw', role: 'player' })).statusCode, 403);
+  const ids = (await r.call('GET', '/news', { world: 'wrw', query: { limit: '500' } })).body.events.map((e) => e.id);
+  const late = Math.max(...ids);
+  d.db.prepare("INSERT INTO auto_life_news_marks (world_id, event_id, state, at) VALUES ('wrw', ?, 'shown', ''), ('wrw', -1, 'shown', '')").run(late);
+  const made = await r.call('POST', '/director/act', { world: 'wrw', body: { kind: 'money', args: { agent: 'king', coins: 5 } } });
+  d.db.prepare("INSERT INTO auto_life_moves (id, world_id, day, op, body, size, state, at) VALUES (901, 'wrw', ?, 'act', '{}', 'small', 'done', ''), (902, 'wrw', ?, 'act', '{}', 'big', 'waiting', '')").run(day0, day0 + 3);
+  d.db.prepare('INSERT INTO auto_life_move_log (move_id, log_id) VALUES (901, ?)').run(made.body.log_id);
   const back = await r.call('POST', '/rewind', { world: 'wrw', body: { day: day0 } });
   assert.equal(back.statusCode, 200, JSON.stringify(back.body));
   assert.equal(back.body.back_days, 10);
   assert.equal(at('wrw'), base, 'the catch-up will live the ten days again');
+  assert.deepEqual(d.db.prepare("SELECT event_id FROM auto_life_news_marks WHERE world_id = 'wrw'").all().map((x) => x.event_id), [-1], 'a mark whose event never happened goes: its number will be something else');
+  assert.deepEqual(d.db.prepare("SELECT state FROM auto_life_moves WHERE world_id = 'wrw' ORDER BY id").all().map((x) => x.state), ['rewound', 'rewound'], 'moves after the mark are marked, and can no longer be undone');
   assert.ok(d.notes.some((n) => /went back 10 days/.test(n.data.text)));
   await sync(d, 'wrw');
   assert.equal((await r.call('GET', '/snapshots', { world: 'wrw' })).body.day, day0 + 10, 'and it does');

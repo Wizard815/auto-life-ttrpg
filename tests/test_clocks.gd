@@ -31,6 +31,8 @@ func _init() -> void:
 	check(cl.any(func(c): return c.kind == "cause" and c.name.contains("Millbrook")), "a cause heating up in a town is a clock: %s" % [cl.filter(func(c): return c.kind == "cause")])
 	var party: Array = sv.handle("GET", "/w/k1/clocks", { "who": "main" }, {})[1].clocks
 	check(party.all(func(c): return not c.secret) and party.size() < cl.size(), "a party sees only the clocks that aren't secret")
+	sv.handle("POST", "/w/k1/director/goal", {}, { "agent": "captain", "kind": "go", "target": "millbrook" })
+	check(sv.handle("GET", "/w/k1/clocks", {}, {})[1].clocks.filter(func(c): return c.kind == "goal").all(func(c): return c.secret), "the GM's goals are no clock a party sees")
 	# Mark a session, run on, look at what changed.
 	var mk := sv.handle("POST", "/w/k1/session", {}, { "note": "session 1" })
 	check(mk[0] == 200 and mk[1].day == 0, "the GM marks a session")

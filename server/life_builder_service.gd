@@ -23,7 +23,7 @@ extends RefCounted
 
 var service  # LifeService (for the world's folder and making the world)
 
-const DEFAULT := { "systems": "standard", "km_per_px": 0.5, "km_per_day": 30.0, "peak_m": 3000.0, "near": 3, "max_km": 250.0, "dm": false, "kinds": {}, "labels_are_regions": true,
+const DEFAULT := { "conflict": "quiet", "systems": "standard", "km_per_px": 0.5, "km_per_day": 30.0, "peak_m": 3000.0, "near": 3, "max_km": 250.0, "dm": false, "kinds": {}, "labels_are_regions": true,
 	"north_c": 4.0, "south_c": 17.0, "weather": true }
 
 
@@ -279,11 +279,41 @@ func world_data(d: Dictionary, seed: int) -> Dictionary:
 		"markets": markets, "settlements": settlements, "factions": factions, "agents": agents,
 		"weather": _climate(d, layers) if d.settings.get("weather", true) else {},
 	}
+	_conflict(out, str(d.settings.get("conflict", "quiet")))
 	if not lore.get("names", {}).is_empty():
 		out.names = lore.names
 	if str(d.settings.get("systems", "standard")) == "standard":
 		out.merge(_systems(), false)
 	return out
+
+
+## How far rival factions (a side's Rivals in the lore) go, per world (owner, approved 2026-12-24: quiet is the default):
+##   quiet   rivals stay rivals: no war starts by itself (the DM can still start one with the Director)
+##   tense   rivals may come to blows: a war can break out when the stronger side feels strong enough, and wars end in
+##           peace by weariness
+##   war     every pair of rivals is at war when the world starts, and more can break out
+const CONFLICT := {
+	"quiet": { "aggression": 0.1, "war_chance": 0.0 },
+	"tense": { "aggression": 0.3, "war_chance": 0.01 },
+	"war": { "aggression": 0.5, "war_chance": 0.02 },
+}
+
+
+static func _conflict(world: Dictionary, level: String) -> void:
+	var c: Dictionary = CONFLICT.get(level, CONFLICT.quiet)
+	world.diplomacy.war_chance = c.war_chance
+	var wars := []
+	for f in world.factions:
+		var fd: Dictionary = world.factions[f]
+		if str(fd.get("kind", "")) != "kingdom":
+			continue
+		fd.aggression = c.aggression
+		if level == "war":
+			for r in fd.get("rivals", []):
+				if world.factions.has(r) and not wars.any(func(p): return p.has(f) and p.has(r)):
+					wars.append([f, r])
+	if not wars.is_empty():
+		world.wars = wars
 
 
 ## The engine's standard living-world rules (classes of people and named notables, personalities, talk and rumour,

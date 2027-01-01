@@ -64,6 +64,30 @@ func _init() -> void:
 	check(gu[0] == 200 and w.s.director.goals[g[1].goal].state == "failed", "a goal taken back stops (%s)" % [gu])
 	var gl: Array = sv.handle("GET", "/w/u1/director", {}, {})[1].log
 	check(gl.any(func(l): return l.kind == "goal:go" and l.by == "architect" and l.get("undone", false)), "the goal's log row says the Architect and taken back")
+	# An undo never steps on what came after the act.
+	o = _act(sv, "owner", { "place": town, "faction": other })
+	var third: String = w.s.factions.keys().filter(func(f): return f != was and f != other)[0]
+	_act(sv, "owner", { "place": town, "faction": third })
+	check(sv.handle("POST", "/w/u1/director/undo", {}, { "id": o[1].log_id })[0] == 400 and w.factions.owner_of(town) == third, "a town that changed hands again stays")
+	var ag := _act(sv, "aggression", { "faction": other, "value": 0.9 })
+	_act(sv, "aggression", { "faction": other, "value": 0.2 })
+	check(sv.handle("POST", "/w/u1/director/undo", {}, { "id": ag[1].log_id })[0] == 400 and absf(float(w.s.factions[other].aggression) - 0.2) < 0.001, "a later value stays")
+	w.agents.add_opinion("reeve", "king", 10.0, "a good harvest", 365)
+	before = w.agents.opinion("reeve", "king")
+	t = _act(sv, "thought", { "of": "reeve", "about": "king", "value": -40 }, "a rumour")
+	check(sv.handle("POST", "/w/u1/director/undo", {}, { "id": t[1].log_id })[0] == 200 and absf(w.agents.opinion("reeve", "king") - before) < 0.01, "only that reason goes")
+	var towns: Array = w.s.settlements.keys()
+	var was_unrest := float(w.s.settlements[towns[0]].get("unrest", 0.0))
+	var un := _act(sv, "unrest", { "place": towns[0], "value": 0.9 })
+	w.s.settlements[towns[1]].unrest = 0.33
+	sv.handle("POST", "/w/u1/director/undo", {}, { "id": un[1].log_id })
+	check(absf(float(w.s.settlements[towns[0]].unrest) - was_unrest) < 0.001 and absf(float(w.s.settlements[towns[1]].unrest) - 0.33) < 0.001, "unrest: that town only")
+	var purse := float(w.agents.agent("king").get("money", 0))
+	var hi := _act(sv, "assassinate", { "target": "jarl", "hired_by": "king", "fee": 50 })
+	var hu := sv.handle("POST", "/w/u1/director/undo", {}, { "id": hi[1].log_id, "why": "cold feet" })
+	check(hi[0] == 200 and hu[0] == 200 and absf(float(w.agents.agent("king").money) - purse) < 1.0 and w.s.director.goals[hi[1].goal].state == "failed", "an assassin called off, the fee back: %s %s" % [hi, hu])
+	var bt := sv.handle("POST", "/w/u1/director/beat", {}, { "text": "a storm", "in_days": 9, "by": "architect" })
+	check(bt[0] == 200 and str(w.s.director.log[-1].by) == "architect", "a story beat says who made it")
 	# The world goes on afterwards.
 	check(sv.handle("POST", "/w/u1/advance", {}, { "days": 20 })[0] == 200 and w.agents.alive("trader_2"), "the world lives on after the undos")
 	print("test_undo: %d passed, %d failed" % [passed, failed])

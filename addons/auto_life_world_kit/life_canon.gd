@@ -129,6 +129,9 @@ func lock(e: Dictionary) -> String:
 	against = against.filter(func(a): return a in LOCK_AGAINST[key])
 	if against.is_empty():
 		return "against is some of %s" % [LOCK_AGAINST[key]]
+	if key == "who" and "death" in against:
+		# Someone nobody remembers fades out of a crowded world: a person the story needs is known from now on.
+		s.agents[id].fame = maxf(float(s.agents[id].get("fame", 0.0)), 1.0)
 	unlock(id)
 	_st().locks = _st().get("locks", []) + [{ key: id, "mode": mode, "against": against,
 		"text": str(e.get("text", "the Game Master locked this")).substr(0, 200), "day": w.day() }]

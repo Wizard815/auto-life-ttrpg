@@ -9,7 +9,7 @@ extends RefCounted
 ##   arc       a story arc's beats done
 ##   rising    a monster rising's fury toward uniting under a warlord
 ##   cause     a cause's heat in its hottest town, until a group forms there
-##   goal      a GM-set goal, by the days left to its deadline
+##   goal      a GM-set goal, by the days left to its deadline (always secret: it is the GM's plan)
 ##   pact      a cult's patron pact (LifePacts), by its rank: 4 segments, secret
 ##   uprising  a group's demand for its town, by the days left before it rises
 ##
@@ -104,7 +104,7 @@ static func clocks(w: LifeWorld) -> Array:
 			var span := maxf(1.0, float(int(g.by_day) - int(g.made)))
 			var x := float(w.day() - int(g.made)) / span
 			out.append({ "id": "goal:" + gid, "kind": "goal", "name": "%s's deadline to %s %s" % [g.agent, g.kind, g.target], "segments": 6,
-				"filled": _fill(x, 6), "value": snappedf(x, 0.01), "secret": bool(g.get("secret", false)), "source": gid, "fills": "the deadline passes" })
+				"filled": _fill(x, 6), "value": snappedf(x, 0.01), "secret": true, "source": gid, "fills": "the deadline passes" })
 	var pm := w.module("pacts") as LifePacts
 	if pm != null:
 		for p: Dictionary in pm.view():
