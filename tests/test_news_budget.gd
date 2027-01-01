@@ -41,6 +41,10 @@ func _init() -> void:
 			top_day[e.day] = e
 	check(top_day.keys().all(func(d): return cut.any(func(e): return e.day == d and float(e.salience) >= float(top_day[d].salience))), "each day's biggest news is kept")
 	check(sv.handle("GET", "/w/c1/events", { "who": "gm", "since_day": "10", "limit": "3", "budget": "6" }, {})[1].events.size() == 3, "limit still counts")
+	# The same line day after day gives way to other news; with nothing else to say it is still said.
+	var raid := func(d: int, i: int) -> Dictionary: return { "id": i, "day": d, "kind": "raid", "region": "west", "text": "wolves raid Oakby", "salience": 0.6 }
+	var few := LifeNewsBudget.trim([raid.call(3, 5), { "id": 4, "day": 2, "kind": "feast", "region": "east", "text": "a feast at Elmby", "salience": 0.5 }, raid.call(2, 3), raid.call(1, 1)], 1)
+	check(few.map(func(e): return e.kind) == ["raid", "feast", "raid"] and not few[0].has("_line"), "a stale line gives way: %s" % [few])
 	# "Meanwhile...": what reached the party since the session mark, a few lines, never the GM's secrets.
 	sv.handle("POST", "/w/c1/session", {}, {})
 	sv.handle("POST", "/w/c1/advance", {}, { "days": 15 })

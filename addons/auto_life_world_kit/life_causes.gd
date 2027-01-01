@@ -34,7 +34,9 @@ extends LifeModule
 ##              they leave with every member who likes them better than the leader (two at least), same cause, their
 ##              own name. data "causes_rules" { merge: false } / { split: false } / { spread: 0 } turn each off.
 ##   6. End     won (who it is against is dead, or a side with no towns and no lairs left), lost (fewer members than
-##              its line), or the leader dies and nobody steps up. Members go home with the memory.
+##              its line), or the leader dies and nobody steps up. A group of the world's own making (not one the GM
+##              lit) whose cause stays cool in its home for "rest_days" (60) goes home too: rested, unless it has made
+##              its demand. data "causes_rules" { rest_days: 0 } turns that off. Members go home with the memory.
 ##
 ## Causes of the world's own (data "causes_rules" { auto: true }; on in new worlds): with no hand-made cause, what
 ## happens lights plain ones, so groups rise in any world:
@@ -49,7 +51,7 @@ extends LifeModule
 ##   weight }, roles [] }, forms (company, militia, warband, cult, guild, gang, crusade), min_members (3),
 ##   members_below (2), spark (heat it takes, 4), places [] (only there; default anywhere), name } ]
 ## State s.causes: { heat: { cause: { place: heat } }, groups: { id: { cause, name, kind, leader, members [ids], home,
-##   formed, state: active | won | lost | broken | merged, note, ended, guards } }, seq, made: { cause id: data } }
+##   formed, state: active | won | lost | broken | merged | rested, note, ended, guards } }, seq, made: { cause id: data } }
 
 const WANTS := ["defend", "protect", "revenge", "rebel", "conquer", "profit", "faith", "explore", "survive", "stop"]
 const KINDS := ["company", "militia", "warband", "cult", "guild", "gang", "crusade"]
@@ -406,6 +408,13 @@ func _tend(gid: String) -> void:
 		g.erase("beaten_since")
 	if g.members.size() + 1 < int(c.get("members_below", 2)):
 		_end(gid, "lost", "too few are left")
+		return
+	var rest := int(_rules().get("rest_days", 60))
+	if rest > 0 and str(g.cause).begins_with("auto_") and not g.has("ultimatum") and _pact_of(gid).is_empty():
+		if float(s.causes.heat.get(g.cause, {}).get(g.home, 0.0)) >= 1.0:
+			g.hot = w.day()
+		elif w.day() - int(g.get("hot", g.formed)) >= rest:
+			_end(gid, "rested", "it has been quiet about %s, and they go home" % g.home)
 
 
 ## Who it is against is beaten: a person dead; a side with no towns, lairs, bands or people left, once the cause has
@@ -636,7 +645,7 @@ func _end(gid: String, state: String, note: String) -> void:
 		g.guards = 0.0
 	for m in [g.leader] + g.members:
 		if w.agents.alive(m):
-			w.agents.remember(w.agents.agent(m), "%s %s" % [g.name, { "won": "won", "lost": "fell apart", "broken": "broke up", "merged": "joined another group" }.get(state, state)])
+			w.agents.remember(w.agents.agent(m), "%s %s" % [g.name, { "won": "won", "lost": "fell apart", "broken": "broke up", "merged": "joined another group", "rested": "went home" }.get(state, state)])
 	_event("group_" + state, g.home, "%s: %s" % [g.name, note], { "group": gid }, [])
 
 

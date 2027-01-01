@@ -83,8 +83,7 @@ func sweep(keep := "") -> void:
 	var now := Time.get_ticks_msec()
 	for id: String in worlds.keys():
 		if id != keep and now - int(used.get(id, 0)) > idle_ms:
-			worlds.erase(id)
-			used.erase(id)
+			_forget(id)
 	while worlds.size() > max_loaded:
 		var oldest := ""
 		for id: String in worlds.keys():
@@ -92,8 +91,25 @@ func sweep(keep := "") -> void:
 				oldest = id
 		if oldest == "":
 			break
-		worlds.erase(oldest)
-		used.erase(oldest)
+		_forget(oldest)
+
+
+## Lets a world go from memory. A world and its parts hold each other (the engine's name maker keeps its world), so
+## only forgetting it would keep all of it, tens of MB a time, for as long as the sidecar runs: take it apart.
+func _forget(id: String) -> void:
+	var w: LifeWorld = worlds.get(id)
+	worlds.erase(id)
+	used.erase(id)
+	if w == null:
+		return
+	_name_cache.erase(w.get_instance_id())
+	w.remove_meta("kit")
+	w.extra = {}
+	w._extra_list = []
+	w._gates.clear()
+	for p in w.get_property_list():
+		if int(p.usage) & PROPERTY_USAGE_SCRIPT_VARIABLE and w.get(p.name) is RefCounted:
+			w.set(p.name, null)
 
 
 ## [status, answer]
@@ -207,8 +223,7 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 	if method == "POST" and what == "create":
 		return _create(id, body)
 	if method == "POST" and what == "delete":
-		worlds.erase(id)
-		used.erase(id)
+		_forget(id)
 		for f in ["world.bin", "world.json", "save.bin"]:
 			DirAccess.remove_absolute(_dir(id).path_join(f))
 		_drop_snaps(id)
@@ -243,7 +258,7 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 				var lord := w.agents.lord_of(f)
 				sides.append({ "id": f, "name": _name_of(nm, f), "kind": w.factions.kind(f), "lord": _name_of(nm, lord) if lord != "" else "",
 					"lord_id": lord, "towns": towns.map(func(t): return _name_of(nm, t)), "lairs": lairs, "people": people,
-					"at_war_with": w.factions.enemies_of(f).map(func(x): return _name_of(nm, x)), "might": snappedf(w.factions.might(f), 0.01),
+					"at_war_with": w.factions.enemies_of(f).filter(w.faction_alive).map(func(x): return _name_of(nm, x)), "might": snappedf(w.factions.might(f), 0.01),
 					"laws": w.laws.laws_of(f).map(func(l): return str(w.data.get("laws", {}).get(l, {}).get("name", str(l).replace("_", " ")))),
 					"relics": w.relics.held_by(f) })
 			sides.sort_custom(func(a, b): return a.towns.size() > b.towns.size() or (a.towns.size() == b.towns.size() and a.people > b.people))
@@ -1014,6 +1029,7 @@ func _create(id: String, body: Dictionary) -> Array:
 	f.store_string(JSON.stringify(d, "\t"))
 	f.close()
 	var w := _make(d)
+	_forget(id)
 	worlds[id] = w
 	used[id] = Time.get_ticks_msec()
 	_save(id, w)
@@ -1241,7 +1257,31 @@ static func _named(names: Dictionary, text: String) -> String:
 		out += str(names[t]) if names.has(t) else (t.replace("_", " ") if "_" in t else t)
 		at = m.get_end()
 	# The engine marks stand-in prose and names "PLACEHOLDER " (text still to be written): never show the marker.
-	return (out + text.substr(at)).replace("PLACEHOLDER ", "")
+	return _said((out + text.substr(at)).replace("PLACEHOLDER ", ""))
+
+
+## The engine writes some news as a note ("Orow Venwen: exterminated (Outlaws)", "Karand passes levy"): said the way
+## people would say it. A feat the kit has no words for stays as it is.
+const FEATS := { "exterminated": "%s drives the last of the %s from the land about", "cleared against odds": "%s clears a lair of the %s against the odds",
+	"cleared great lair": "%s clears a great lair of the %s", "commander kill": "%s kills %s in battle", "warlord slain": "%s slays the warlord %s",
+	"held the town": "%s holds the town against %s" }
+
+static var _feat := RegEx.create_from_string("^(.+?): ([a-z ]+) \\((.*)\\)$")
+static var _law := RegEx.create_from_string("^(.+?) (passes|repeals) (?!to |a |the )([a-z ]+)$")
+
+static func _said(text: String) -> String:
+	var f := _feat.search(text)
+	if f != null:
+		var kind := f.get_string(2)
+		if FEATS.has(kind) and f.get_string(3) != "":
+			return FEATS[kind] % [f.get_string(1), f.get_string(3).trim_prefix("the ")]
+		if kind.begins_with("won the "):
+			return "%s %s" % [f.get_string(1), kind]
+		return text
+	var l := _law.search(text)
+	if l != null:
+		return "%s %s: %s" % [l.get_string(1), "passes a new law" if l.get_string(2) == "passes" else "repeals a law", l.get_string(3)]
+	return text
 
 
 func _kit_version() -> String:

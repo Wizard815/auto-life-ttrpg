@@ -77,6 +77,8 @@ func _bad_args(kind: String, args: Dictionary) -> String:
 			var b := str(args.get("b", ""))
 			if a == b or not w.s.factions.has(a) or not w.s.factions.has(b):
 				return "two sides of this world are needed (a and b)"
+			if kind == "war" and not (w.faction_alive(a) and w.faction_alive(b)):
+				return "%s has fallen: there is no one to fight" % _place_or_side(a if not w.faction_alive(a) else b)
 			if kind == "war" and w.factions.enemies_of(a).has(b):
 				return "they are at war already"
 			if kind == "peace" and not w.factions.enemies_of(a).has(b):
@@ -88,6 +90,8 @@ func _bad_args(kind: String, args: Dictionary) -> String:
 		"set_lord":
 			if not w.s.factions.has(str(args.get("faction", ""))) or _alive(args.get("agent", "")).is_empty():
 				return "a faction and a living person are needed"
+			if w.factions.kind(str(args.faction)) == "free":
+				return "the free folk follow no one: give the crown of a side"
 		"unrest":
 			if not w.s.settlements.has(str(args.get("place", ""))) or not args.has("value"):
 				return "a town and a value (0 to 1) are needed"
@@ -120,6 +124,7 @@ func act(kind: String, args: Dictionary, why := "", secret := false, by := "gm")
 				var cause := str(args.get("why", why))
 				if cause == "" and str(args.get("by", "")) != "":
 					cause = "killed by %s" % _name(str(args.by))
+				var stood := _standing_of(a)
 				var die := func(): w.agents.kill(a.id, cause if cause != "" else "dies", because)
 				if cn != null and args.get("force", false):
 					cn.forced(die)
@@ -130,7 +135,9 @@ func act(kind: String, args: Dictionary, why := "", secret := false, by := "gm")
 				else:
 					_tag_since(first_event, vis, because)
 					undo = { "op": "revive", "agent": a.id }
-					if str(args.get("by", "")) != "":
+					undo.merge(_passed_on(a, stood))
+					if str(args.get("by", "")) not in ["", a.id]:
+						undo.killer = str(args.by)
 						_killed_by(a, str(args.by))
 		"assassinate":
 			out = _hire(args, why, secret, by)
@@ -139,7 +146,7 @@ func act(kind: String, args: Dictionary, why := "", secret := false, by := "gm")
 			var b := _alive(args.get("b", ""))
 			if a.is_empty() or b.is_empty() or a.id == b.id:
 				out = { "ok": false, "note": "two living people are needed" }
-			elif str(a.get("spouse", "")) != "" or str(b.get("spouse", "")) != "":
+			elif w.agents.alive(str(a.get("spouse", ""))) or w.agents.alive(str(b.get("spouse", ""))):
 				out = { "ok": false, "note": "one of them is married already" }
 			elif not args.get("force", false) and not w.allows("marry", { "a": a.id, "b": b.id }):
 				out = { "ok": false, "note": "the world's rules forbid it" }
@@ -165,6 +172,8 @@ func act(kind: String, args: Dictionary, why := "", secret := false, by := "gm")
 			else:
 				var was := str(a.faction)
 				undo = { "op": "faction", "agent": a.id, "faction": was, "after": f }
+				if was != f:
+					undo.crowns = _leave_crown(a, f)
 				a.faction = f
 				w.agents.changed()
 				_event("joins", str(a.get("at", "")), "%s leaves %s for %s" % [a.name, was, f], { "agent": a.id, "from": was, "to": f, "major": true }, vis, because)
@@ -176,6 +185,8 @@ func act(kind: String, args: Dictionary, why := "", secret := false, by := "gm")
 			else:
 				undo = { "op": "owner", "place": place, "faction": w.factions.owner_of(place), "after": f }
 				w.set_owner(place, f)
+				if f != "" and not w.faction_alive(f):
+					w.set_alive(f, true)   # a fallen side that holds a town again is back
 				_event("town_taken", place, "%s is now held by %s" % [place, f if f != "" else "nobody"], { "faction": f, "major": true }, vis, because)
 		"war", "peace", "aggression", "set_lord":
 			var a2: Dictionary = args.duplicate()
@@ -187,6 +198,9 @@ func act(kind: String, args: Dictionary, why := "", secret := false, by := "gm")
 					undo = { "op": "act", "kind": "war", "args": { "a": args.get("a", ""), "b": args.get("b", "") } }
 				"set_lord":
 					undo = { "op": "act", "kind": "set_lord", "args": { "faction": args.get("faction", ""), "agent": w.agents.lord_of(str(args.faction)) }, "after": str(args.agent) }
+					var nl := _alive(args.agent)
+					undo.args.back = { "agent": nl.id, "faction": str(nl.faction), "role": str(nl.role) }
+					_take_crown(nl, str(args.faction))
 				"aggression":
 					undo = { "op": "act", "kind": "aggression", "args": { "faction": args.get("faction", ""), "value": float(w.s.factions.get(str(args.get("faction", "")), {}).get("aggression", 0.5)) }, "after": float(args.value) }
 			w.history.do_action(a2)
@@ -268,11 +282,77 @@ func act(kind: String, args: Dictionary, why := "", secret := false, by := "gm")
 	return _log(kind, args, why, secret, out, by)
 
 
+## Who leads what: one lord leads a side and serves it. Someone who changes side lays down the crown they wore (the
+## engine's own succession picks the next: an heir, a usurper, the blood), and someone given a crown serves that side.
+## Returns { side: who leads it now } for the sides they led.
+func _leave_crown(a: Dictionary, to: String) -> Dictionary:
+	var out := {}
+	for f: String in w.s.factions:
+		if f == to or w.agents.lord_of(f) != a.id:
+			continue
+		w.s.lords[f] = ""
+		if str(a.get("title", "")) == "lord of " + f:
+			a.title = ""
+		if w.faction_alive(f) and w.factions.kind(f) == "kingdom":
+			var side := str(a.faction)
+			var role := str(a.role)
+			a.faction = f
+			a.role = "lord"
+			w.history.on_death(a)   # the engine's succession; nobody dies
+			a.faction = side
+			a.role = role
+		out[f] = w.agents.lord_of(f)
+	return out
+
+
+func _take_crown(a: Dictionary, f: String) -> void:
+	var old := w.agents.agent(w.agents.lord_of(f))
+	if not old.is_empty() and old.id != a.id and str(old.get("title", "")) == "lord of " + f:
+		old.title = ""
+	if str(a.faction) != f:
+		_leave_crown(a, f)
+		a.faction = f
+	a.role = "lord"   # the engine finds the next lord only for one whose role it was
+	w.agents.changed()
+
+
+## Gives a crown back to someone when the one who got it then still wears it.
+func _crown_back(a: Dictionary, crowns: Dictionary) -> void:
+	for f: String in crowns:
+		if w.faction_alive(f) and w.agents.lord_of(f) == str(crowns[f]) and str(crowns[f]) != a.id:
+			_take_crown(a, f)
+			w.history.set_lord(f, a.id, "undo")
+
+
+## What someone has and leads, before they die; and where it went, after: so a death taken back takes that back too.
+func _standing_of(a: Dictionary) -> Dictionary:
+	var kin := {}
+	for k: String in a.get("children", []) + [str(a.get("spouse", ""))]:
+		if w.agents.alive(k):
+			kin[k] = w.s.agents[k].get("money", 0)
+	return { "led": w.s.factions.keys().filter(func(f): return w.agents.lord_of(f) == a.id), "kin": kin,
+		"items": w.items.of(a.id).map(func(it): return it.id) }
+
+
+func _passed_on(a: Dictionary, was: Dictionary) -> Dictionary:
+	var out := { "crowns": {}, "items": {} }
+	for f: String in was.led:
+		out.crowns[f] = w.agents.lord_of(f)
+	for k: String in was.kin:
+		var got = w.s.agents[k].get("money", 0) - was.kin[k]
+		if got > 0:
+			out.heir = k
+			out.money = got
+	for id: String in was.items:
+		out.items[id] = str(w.items.item(id).get("owner", ""))
+	return out
+
+
 ## A death the GM says someone caused (death { by }): those who cared for the dead turn on the killer, and the killer
 ## remembers it. The world takes it from there (heirs, feuds, plots of revenge are the sim's own).
 func _killed_by(a: Dictionary, by: String) -> void:
 	var killer := w.agents.agent(by)
-	if killer.is_empty():
+	if killer.is_empty() or by == a.id:
 		return
 	w.agents.remember(killer, "killed %s" % a.get("name", a.id))
 	for id: String in w.s.agents:
@@ -310,6 +390,7 @@ func undo(log_id: int, reason: String, by := "gm") -> Dictionary:
 				a.erase("died")
 				w.agents.remember(a, "lived after all: %s" % reason)
 				w.agents.changed()
+				_take_back_death(a, u)
 				_event("revived", str(a.get("at", "")), "%s lives after all: %s" % [a.get("name", a.id), reason if reason != "" else "the tale of the death was wrong"], { "agent": a.id, "major": true }, vis, why)
 		"divorce":
 			var a := w.agents.agent(str(u.a))
@@ -334,11 +415,14 @@ func undo(log_id: int, reason: String, by := "gm") -> Dictionary:
 			else:
 				a.faction = str(u.faction)
 				w.agents.changed()
+				_crown_back(a, u.get("crowns", {}))
 				_event("joins", str(a.get("at", "")), "%s goes back to %s: %s" % [a.name, u.faction, reason], { "agent": a.id, "to": u.faction }, vis, why)
 		"owner":
 			if w.factions.owner_of(str(u.place)) != str(u.after):
 				return { "ok": false, "note": "%s has changed hands again since: give it to someone with a new act" % u.place }
 			w.set_owner(str(u.place), str(u.faction))
+			if str(u.faction) != "" and not w.faction_alive(str(u.faction)):
+				w.set_alive(str(u.faction), true)
 			_event("town_taken", str(u.place), "%s is held by %s again: %s" % [u.place, u.faction if str(u.faction) != "" else "nobody", reason], { "faction": u.faction, "major": true }, vis, why)
 		"unrest":
 			if not w.s.settlements.has(str(u.place)):
@@ -377,18 +461,60 @@ func undo(log_id: int, reason: String, by := "gm") -> Dictionary:
 		"act":
 			var args: Dictionary = (u.args as Dictionary).duplicate()
 			args.force = true
+			var back: Dictionary = args.get("back", {})
+			args.erase("back")
 			if u.has("after") and _now(str(u.kind), args) != u.after:
 				return { "ok": false, "note": "that has changed again since: make a new act instead" }
-			if str(u.kind) == "set_lord" and _alive(args.agent).is_empty():
+			if str(u.kind) == "set_lord" and str(args.agent) == "":
+				# No one led them before: the seat is empty again.
+				var f := str(args.faction)
+				var now := w.agents.agent(w.agents.lord_of(f))
+				w.s.lords[f] = ""
+				if str(now.get("title", "")) == "lord of " + f:
+					now.title = ""
+				_event("lord_gone", str(now.get("at", "")), "%s no longer leads %s: %s" % [now.get("name", now.get("id", "")), f, reason], { "faction": f, "major": true }, vis, why)
+				_log("undo", { "of": log_id }, why, e.get("secret", false), { "ok": true, "note": "took back the set_lord" }, by)
+			elif str(u.kind) == "set_lord" and _alive(args.agent).is_empty():
 				return { "ok": false, "note": "the lord before is dead or gone: name a new one instead" }
-			out = act(str(u.kind), args, why, e.get("secret", false), by)
-			s.director.log[-1].erase("undo")
+			else:
+				out = act(str(u.kind), args, why, e.get("secret", false), by)
+				s.director.log[-1].erase("undo")
+			if out.ok and not back.is_empty() and w.agents.alive(str(back.agent)):
+				# The one who had the crown for a while goes back to who they were.
+				var b := w.agents.agent(str(back.agent))
+				if str(b.faction) == str(args.faction) and w.s.factions.has(str(back.faction)):
+					b.faction = str(back.faction)
+				b.role = str(back.role)
+				w.agents.changed()
 	if out.ok:
 		e.undone = true
 		e.undone_why = reason
 		if str(u.op) != "act":
 			_log("undo", { "of": log_id }, why, e.get("secret", false), { "ok": true, "note": "took back the %s" % e.kind }, by)
 	return out
+
+
+## What a death set off that is not true any more: the crown the heir still wears, what they inherited and still have,
+## and the hate for the killing. A widow or widower who has wed again since stays with their new spouse.
+func _take_back_death(a: Dictionary, u: Dictionary) -> void:
+	_crown_back(a, u.get("crowns", {}))
+	var heir := _alive(u.get("heir", ""))
+	if not heir.is_empty():
+		w.pay(heir, "money", a, "money", mini(int(u.get("money", 0)), int(heir.get("money", 0))))
+	var got: Dictionary = u.get("items", {})
+	for id: String in got:
+		if not w.items.item(id).is_empty() and str(w.items.item(id).get("owner", "")) == str(got[id]):
+			w.items.give(id, a.id)
+	var sp := _alive(a.get("spouse", ""))
+	if not sp.is_empty() and str(sp.get("spouse", "")) != a.id:
+		a.spouse = ""
+	var killer := str(u.get("killer", ""))
+	if killer == "":
+		return
+	for id: String in w.s.agents:
+		var ops: Dictionary = w.s.agents[id].get("opinions", {})
+		if ops.has(killer):
+			ops[killer] = ops[killer].filter(func(m): return str(m.get("why", "")) != "killed %s" % a.get("name", a.id))
 
 
 ## The value an act with one value left behind, as it is now.

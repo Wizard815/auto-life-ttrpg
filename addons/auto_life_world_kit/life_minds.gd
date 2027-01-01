@@ -156,6 +156,8 @@ static func brief(w: LifeWorld, since_day: int, name_of: Callable, public: Calla
 	top.sort_custom(func(x, y): return int(x.day) < int(y.day))
 	var wars := []
 	for pair: Array in w.s.get("wars", []):
+		if not (w.faction_alive(str(pair[0])) and w.faction_alive(str(pair[1]))):
+			continue   # a fallen side fights no one, though the engine keeps the war until it peters out
 		wars.append([name_of.call(str(pair[0])), name_of.call(str(pair[1]))])
 	var out := { "day": w.day(), "date": w.date_string(), "since_day": since_day, "happened": news.size(), "news": top, "wars": wars,
 		"moods": w.reactions.on() }
