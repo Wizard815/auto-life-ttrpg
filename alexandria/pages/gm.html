@@ -7,6 +7,7 @@
 <style>
   :root { --bg: Canvas; --fg: CanvasText; --card: transparent; --line: color-mix(in srgb, var(--fg) 18%, transparent); --accent: #6a8; --input: var(--bg);
     color-scheme: light dark; font: 14px/1.45 var(--font, system-ui, sans-serif); }
+  ul.plain { list-style: none; padding-left: 0; }
   body { margin: 0; padding: 4px 2px 16px; color: var(--fg); background: transparent; }
   section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
   h2 { font-size: 15px; margin: 0 0 8px; }
@@ -24,6 +25,7 @@
 <div id="err" class="err" role="alert"></div>
 <section id="link-box"><h2>Living world</h2><div id="link">Loading…</div></section>
 <section id="arch-box" hidden><h2>The Architect</h2><p class="small muted">A model looks at the world every few days and steers it with your story notes, only through the Director. Small nudges happen at once in Half mode; big moves wait for you here.</p><div id="arch"></div></section>
+<section id="feel-box" hidden><h2>Feel sliders</h2><p class="small muted">Each slider moves many of the world's rules at once. 1 is the world as it was built.</p><div id="feel"></div></section>
 <section id="feat-box" hidden><h2>What the world runs</h2><div id="features"></div></section>
 <section id="arcs-box" hidden><h2>Arcs, plots and quests</h2><div id="arcs"></div></section>
 <section id="towns-box" hidden><h2>Towns and places</h2><p class="small muted">Match your towns to the living world's places. Matched towns get living prices, a job board and "since you were here".</p><div id="towns"></div></section>
@@ -31,6 +33,7 @@
 <section id="dun-box" hidden><h2>Dungeons</h2><p class="small muted">Record what the party did: floors cleared, a boss beaten.</p><div id="dun"></div></section>
 <section id="wx-box" hidden><h2>Weather today</h2><div id="wx"></div></section>
 <section id="jobs-box" hidden><h2>Job board where the party is</h2><div id="jobs"></div></section>
+<section id="review-box" hidden><h2>News waiting for you</h2><p class="small muted">Players hear these only after you show them. Hide what should stay secret for now.</p><div id="review"></div></section>
 <section id="news-box" hidden><h2>Latest news (everything)</h2><div id="news"></div></section>
 <script>
 const MOD = 'auto-life';
@@ -68,7 +71,7 @@ async function load() {
       <label class="small">Seed <input id="seed" type="number" value="1" style="width:6em"></label><button id="go">Start the living world</button></div>
       <p class="small muted">It starts at today's world date and lives every day the clock passes from now on.</p>`;
     el('go').onclick = () => act(() => call('POST', 'link', { world: el('w').value, seed: Number(el('seed').value) || 1 }));
-    ['arch-box', 'feat-box', 'arcs-box', 'towns-box', 'jobs-box', 'news-box'].forEach((x) => show(x, false));
+    ['arch-box', 'feel-box', 'feat-box', 'arcs-box', 'towns-box', 'jobs-box', 'review-box', 'news-box'].forEach((x) => show(x, false));
     return fit();
   }
   const behind = Math.floor((st.clockMinutes - st.syncedMinutes) / 1440);
@@ -82,7 +85,7 @@ async function load() {
   el('unlink').onclick = () => act(() => call('POST', 'unlink', {}));
   show('feat-box', true);
   el('features').innerHTML = `<ul>${(st.report || []).map((f) => `<li><span class="tag">${esc(f.state)}</span> <strong>${esc(f.label || f.feature)}</strong>${f.state === 'off' && f.missing?.length ? ` <span class="small muted">needs ${esc(f.missing.join(', '))}</span>` : ''}${f.state === 'partly on' && f.without?.length ? ` <span class="small muted">works without ${esc(f.without.join(', '))}</span>` : ''}</li>`).join('')}</ul>`;
-  await Promise.all([architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), news()]);
+  await Promise.all([feel(), architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), review(), news()]);
   fit();
 }
 
@@ -93,6 +96,20 @@ function moveText(m) {
   if (m.op === 'beat') return `Story beat in ${b.in_days ?? '?'} days: ${b.text}`;
   const parts = Object.entries(a).map(([k, v]) => `${k} ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(', ');
   return `${b.kind}: ${parts}`;
+}
+async function feel() {
+  if (plugins.feel === false) return show('feel-box', false);
+  const v = await call('GET', 'macros').catch((e) => ({ error: e.message }));
+  if (v.error) { show('feel-box', !/no feel sliders/.test(v.error)); el('feel').innerHTML = `<p class="err small">${esc(v.error)}</p>`; return; }
+  show('feel-box', true);
+  el('feel').innerHTML = `<table>${v.sliders.map((x) => `<tr><td><strong>${esc(x.label)}</strong><div class="small muted">${esc(x.help)}</div></td>
+    <td><input type="range" data-feel="${esc(x.id)}" min="${x.min}" max="${x.max}" step="0.05" value="${x.value}" aria-label="${esc(x.label)}"></td>
+    <td><span data-feelv="${esc(x.id)}">${x.value}</span>${x.value !== x.default ? ` <button class="small" data-reset="${esc(x.id)}" data-d="${x.default}">back to ${x.default}</button>` : ''}</td></tr>`).join('')}</table>`;
+  el('feel').querySelectorAll('[data-feel]').forEach((r) => {
+    r.oninput = () => { el('feel').querySelector(`[data-feelv="${r.dataset.feel}"]`).textContent = Number(r.value).toFixed(2); };
+    r.onchange = () => act(() => call('PUT', 'macros', { values: { [r.dataset.feel]: Number(r.value) } }));
+  });
+  el('feel').querySelectorAll('[data-reset]').forEach((b) => { b.onclick = () => act(() => call('PUT', 'macros', { values: { [b.dataset.reset]: Number(b.dataset.d) } })); });
 }
 async function architect() {
   if (plugins.architect === false) return show('arch-box', false);
@@ -173,6 +190,24 @@ async function jobs() {
   if (plugins.jobs === false) return;
   const j = await call('GET', 'jobs').catch((e) => ({ jobs: [], note: e.message }));
   el('jobs').innerHTML = j.jobs.length ? `<ul>${j.jobs.map((x) => `<li><strong>${esc(x.kind.replace(/_/g, ' '))}</strong>: ${esc(x.target_name || x.target)} (${esc(x.faction_name || x.faction)}) · reward ${x.reward}</li>`).join('')}</ul>` : `<p class="small muted">${esc(j.note || 'No jobs posted here right now.')}</p>`;
+}
+
+async function review() {
+  show('review-box', plugins.review === true);
+  if (plugins.review !== true) return;
+  const v = await call('GET', 'news/review?limit=100').catch((e) => ({ waiting: [], shown: [], note: e.message }));
+  const row = (e) => `<li><label><input type="checkbox" class="rv" value="${e.id}"> <span class="small muted">day ${e.day}</span> ${esc(e.text)}</label></li>`;
+  el('review').innerHTML = (v.note ? `<p class="err small">${esc(v.note)}</p>` : '')
+    + (v.waiting.length ? `<ul class="plain">${v.waiting.slice(0, 40).map(row).join('')}</ul>
+      <div class="row"><button id="rv-show">Show checked</button><button id="rv-hide">Hide checked</button><button id="rv-all">Show all ${v.waiting.length}</button></div>`
+      : '<p class="small muted">Nothing waiting.</p>')
+    + (v.shown.length ? `<details><summary class="small">Shown to players (${v.shown.length})</summary><ul>${v.shown.map((e) => `<li class="small">${esc(e.text)}</li>`).join('')}</ul></details>` : '')
+    + (v.hidden.length ? `<details><summary class="small">Hidden (${v.hidden.length})</summary><ul>${v.hidden.map((e) => `<li class="small">${esc(e.text)} <button class="rv-un" data-id="${e.id}">Back to waiting</button></li>`).join('')}</ul></details>` : '');
+  const checked = () => [...document.querySelectorAll('.rv:checked')].map((x) => Number(x.value));
+  if (el('rv-show')) el('rv-show').onclick = () => act(() => call('POST', 'news/review', { state: 'shown', ids: checked() }));
+  if (el('rv-hide')) el('rv-hide').onclick = () => act(() => call('POST', 'news/review', { state: 'hidden', ids: checked() }));
+  if (el('rv-all')) el('rv-all').onclick = () => act(() => call('POST', 'news/review', { state: 'shown', all: true }));
+  document.querySelectorAll('.rv-un').forEach((b) => { b.onclick = () => act(() => call('POST', 'news/review', { state: 'waiting', ids: [Number(b.dataset.id)] })); });
 }
 
 async function news() {

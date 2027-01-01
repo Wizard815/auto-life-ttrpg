@@ -36,7 +36,7 @@ const CONDITIONS := ["between", "peoples", "people", "faction", "tags", "ids", "
 const LOG_KEEP := 50
 
 var _player := 0
-var _rng := RandomNumberGenerator.new()
+var _rng := LifeRng.new()   # the kit's own dice (LifeKitDice keys), never the world's
 
 
 func setup() -> void:
@@ -193,7 +193,7 @@ func acting_player() -> bool:
 ## try), so it holds in fate_bound_hold of worlds however often the world tries. Its own dice, so the world's own dice
 ## (and so its whole future) are untouched by asking.
 func _holds(action: String, p: Dictionary) -> bool:
-	_rng.seed = hash([int(data.get("seed", 1)), action, str(p.get("who", "")), str(p.get("place", ""))])
+	_rng.seed = LifeKitDice.key([int(data.get("seed", 1)), action, str(p.get("who", "")), str(p.get("place", ""))])
 	return _rng.randf() < float(_cfg().get("fate_bound_hold", 0.99))
 
 

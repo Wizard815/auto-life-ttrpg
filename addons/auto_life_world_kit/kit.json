@@ -27,20 +27,7 @@
 				"personality"
 			]
 		},
-		"causes": {
-			"label": "Causes and groups",
-			"script": "",
-			"requires": [
-				"people",
-				"factions"
-			],
-			"uses": [
-				"gossip",
-				"renown",
-				"personality",
-				"plans"
-			]
-		},
+
 		"arcs": {
 			"label": "Arcs, plots and quests",
 			"script": "life_arcs.gd",
@@ -51,16 +38,35 @@
 		},
 		"macros": {
 			"label": "Feel sliders",
-			"script": "",
+			"script": "life_macros.gd",
 			"requires": [],
 			"uses": []
 		},
 		"director": {
-			"label": "The DM's hand (Director)",
+			"label": "The GM's hand (Director)",
 			"script": "life_director.gd",
 			"requires": [],
 			"uses": [
 				"reactions"
+			]
+		},
+		"causes": {
+			"label": "Causes and groups",
+			"script": "life_causes.gd",
+			"requires": [],
+			"uses": [
+				"director",
+				"canon"
+			]
+		},
+		"conspiracies": {
+			"label": "Conspiracies and leads",
+			"script": "life_conspiracies.gd",
+			"requires": [
+				"director"
+			],
+			"uses": [
+				"canon"
 			]
 		}
 	}

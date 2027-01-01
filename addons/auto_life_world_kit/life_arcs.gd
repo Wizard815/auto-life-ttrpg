@@ -70,7 +70,7 @@ signal arc_changed(arc_id: String, beat_id: String, what: String)
 const CURVE := { 1: 0.1, 2: 0.25, 3: 0.4, 4: 0.55, 5: 0.7, 6: 0.8, 7: 0.88, 8: 0.95, 9: 0.975, 10: 0.99 }
 const RESOLVED := ["done", "rerouted", "echoed", "turned", "by_players"]
 
-var _rng := RandomNumberGenerator.new()
+var _rng := LifeRng.new()   # the kit's own dice (LifeKitDice keys), never the world's
 
 
 func _list() -> Array:
@@ -473,7 +473,7 @@ func _gather_of(a: Dictionary, b: Dictionary, who: Dictionary) -> Dictionary:
 
 ## Its own dice for drivers, seeded from the world, the beat and the day: the world's own dice are untouched.
 func _roll(arc_id: String, beat_id: String, day: int) -> float:
-	_rng.seed = hash([int(data.get("seed", 1)), arc_id, beat_id, day])
+	_rng.seed = LifeKitDice.key([int(data.get("seed", 1)), arc_id, beat_id, day])
 	return _rng.randf()
 
 

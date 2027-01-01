@@ -34,6 +34,7 @@ func _init() -> void:
 	_save_load()
 	_same_world()
 	_lore_run()
+	_kit_dice()
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
 
@@ -57,14 +58,20 @@ func _hooks() -> void:
 
 
 func _report() -> void:
-	var w := LifeWorld.new(vale_data({ "canon": { "law": [{ "never": "fly", "text": "bad" }, { "never": "war", "colour": "red" }] }, "causes": {} }))
-	var kit := LifeKit.attach(w)
+	var w := LifeWorld.new(vale_data({ "canon": { "law": [{ "never": "fly", "text": "bad" }, { "never": "war", "colour": "red" }] }, "macros": {} }))
+	# Every feature is built now: a copy of the manifest with one unbuilt shows how the report says so.
+	var man := LifeWorld.load_json(LifeKit.MANIFEST)
+	man.features.macros.script = ""
+	var mf := FileAccess.open("user://kit_unbuilt.json", FileAccess.WRITE)
+	mf.store_string(JSON.stringify(man))
+	mf.close()
+	var kit := LifeKit.attach(w, "user://kit_unbuilt.json")
 	var rows := {}
 	for r: Dictionary in kit.report():
 		rows[r.feature] = r
 	check(rows.canon.state == "partly on", "canon is on, partly (some modules it uses are missing): %s" % rows.canon.state)
 	check(rows.canon.without.has("people"), "the report names what canon works without")
-	check(rows.causes.state == "not built", "a feature the world asks for but the kit lacks says so")
+	check(rows.macros.state == "not built", "a feature the world asks for but the kit lacks says so")
 	check(rows.peoples.state == "unused", "a feature the world doesn't ask for is unused")
 	check(kit.is_on("canon") and w.module("canon") is LifeCanon, "canon is a module of the world")
 	var text := kit.report_text()
@@ -232,3 +239,14 @@ func _lore_run() -> void:
 		check(w.factions.at_war(pair[0]) and pair.all(func(f): return w.factions.enemies_of(pair[0] if f == pair[1] else pair[1]).has(f)), "seed %d: the feud goes on" % sd)
 		check(c.refused() > 0, "seed %d: the rules were tested (%d refusals: %s)" % [sd, c.refused(), c.s.canon.refused])
 		print("  lore run seed %d: %s" % [sd, c.s.canon.refused])
+
+
+## The kit's dice keys are FNV-1a 64 (pinned vectors, so a port can match them) and feed the engine's LifeRng.
+func _kit_dice() -> void:
+	check(LifeKitDice.key(["a"]) == -5808556873153909620, "dice key: FNV-1a 64 of \"a\"")
+	check(LifeKitDice.key([1, "name", 1]) == -3907059471980266636, "dice key: parts joined by |")
+	check(LifeKitDice.key([7, "age", "ag_3", 1200]) == -5508631844514174936, "dice key: mixed parts")
+	var a := LifeKitDice.rng([3, "people", "ag_1"])
+	var b := LifeKitDice.rng([3, "people", "ag_1"])
+	check(a is LifeRng and a.randi() == b.randi() and a.randf() == b.randf(), "the same key gives the same dice")
+	check(LifeKitDice.rng([3, "people", "ag_2"]).randi() != LifeKitDice.rng([3, "people", "ag_1"]).randi(), "another key, other dice")

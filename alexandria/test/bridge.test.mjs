@@ -139,6 +139,34 @@ test('news: the GM sees a secret plot, players do not until they learn of it', a
   assert.ok(Array.isArray(digest.body.digest));
 });
 
+test('news you approve: players hear only what the GM showed; off, they hear it at once', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'w9');
+  assert.equal((await r.call('POST', '/link', { world: 'w9', body: { world: 'vale', seed: 3 } })).statusCode, 200);
+  await r.call('POST', '/advance', { world: 'w9', body: { days: 30 } });
+  d.db.prepare("INSERT INTO shop_towns (id, world_id, name) VALUES ('t9', 'w9', 'Kingsreach')").run();
+  d.db.prepare("INSERT OR REPLACE INTO shop_here (world_id, town_id) VALUES ('w9', 't9')").run();
+  const heard = (await r.call('GET', '/news', { world: 'w9', role: 'player', query: { limit: 200 } })).body.events;
+  assert.ok(heard.length > 0, 'off: players hear what reached them');
+  plugin(d, 'w9', 'review', true);
+  assert.equal((await r.call('GET', '/news', { world: 'w9', role: 'player' })).body.events.length, 0, 'on: nothing until the GM shows it');
+  assert.equal((await r.call('GET', '/news/review', { world: 'w9', role: 'player' })).statusCode, 403);
+  const v = (await r.call('GET', '/news/review', { world: 'w9' })).body;
+  assert.ok(v.on && v.waiting.length > 0 && v.shown.length === 0);
+  const [a, b] = v.waiting;
+  assert.equal((await r.call('POST', '/news/review', { world: 'w9', body: { state: 'shown', ids: [a.id] } })).body.count, 1);
+  await r.call('POST', '/news/review', { world: 'w9', body: { state: 'hidden', ids: [b.id] } });
+  const now = (await r.call('GET', '/news', { world: 'w9', role: 'player', query: { limit: 200 } })).body.events.map((e) => e.id);
+  assert.ok(!now.includes(b.id), 'a hidden one stays away');
+  assert.ok(now.every((id) => id === a.id), JSON.stringify(now));
+  const after = (await r.call('GET', '/news/review', { world: 'w9' })).body;
+  assert.ok(after.shown.some((e) => e.id === a.id) && after.hidden.some((e) => e.id === b.id));
+  await r.call('POST', '/news/review', { world: 'w9', body: { state: 'shown', all: true } });
+  assert.equal((await r.call('GET', '/news/review', { world: 'w9' })).body.waiting.length, 0, 'show all');
+  assert.equal((await r.call('POST', '/news/review', { world: 'w9', body: { state: 'shown' } })).statusCode, 400);
+});
+
 test('a sidecar that is down is a clear 502, not a crash', async () => {
   const d = deps('http://127.0.0.1:1');
   const r = mod.worldRoutes(d);
@@ -150,7 +178,7 @@ test('a sidecar that is down is a clear 502, not a crash', async () => {
 
 test('the MCP tools call the mod routes', () => {
   const names = mod.mcpTools.map((t) => t.name);
-  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
+  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
   const b = mod.mcpTools.find((t) => t.name === 'auto_life_builder');
   assert.ok(b.write && b.gmOnly);
   assert.deepEqual(b.call({ op: 'view' }), { method: 'GET', path: '/codemods/auto-life/builder' });
@@ -174,9 +202,17 @@ test('towns match places; the party arriving tells the GM what changed; prices a
   assert.equal((await r.call('POST', '/places/map', { world: 'w5', body: { town: 't2', place: 'nowhere' } })).statusCode, 400);
   assert.equal((await r.call('POST', '/places/map', { world: 'w5', body: { town: 't2', place: 'kingsreach' } })).body.place, 'kingsreach');
   const hooks = mod.hooks(d, { chat() {}, gmNote() {} });
-  // First visit: noted; then the world lives a while; the second visit gets what happened since.
-  await mod.__arrived(d, 'w5', { id: 't1', name: 'Millbrook' });
-  assert.ok(d.notes.some((n) => /party is in Millbrook/.test(n.data.text)));
+  // A GM names places as they read: a place or town name in any case works, a wrong one lists the places.
+  assert.equal((await r.call('GET', '/here', { world: 'w5', query: { place: 'Millbrook' } })).body.place, 'millbrook');
+  assert.equal((await r.call('GET', '/market', { world: 'w5', query: { place: 'MILLBROOK' } })).body.place, 'millbrook');
+  const bad = await r.call('GET', '/digest', { world: 'w5', query: { place: 'Nowhere' } });
+  assert.equal(bad.statusCode, 400);
+  assert.match(bad.body.error, /places: .*millbrook/);
+  // First visit: what happened there before the party came; then the world lives a while; the second visit gets
+  // what happened since.
+  const first = await mod.__arrived(d, 'w5', { id: 't1', name: 'Millbrook' });
+  assert.equal(first.first, true);
+  assert.ok(d.notes.some((n) => /before the party's first visit/.test(n.data.text)), JSON.stringify(d.notes.map((n) => n.data.text)));
   await r.call('POST', '/advance', { world: 'w5', body: { days: 40 } });
   const again = await mod.__arrived(d, 'w5', { id: 't1', name: 'Millbrook' });
   assert.equal(again.place, 'millbrook');
@@ -264,7 +300,7 @@ test('the engine\'s newer parts: a place card, dungeons, weather, the GM\'s leve
   assert.equal((await r.call('POST', '/reveal', { world: 'wv', body: { place: town } })).statusCode, 404, 'a town is not hidden');
 });
 
-test('the DM\'s hand: GM only; acts, goals and beats reach the sim; the GM gets a note', async () => {
+test('the GM\'s hand: GM only; acts, goals and beats reach the sim; the GM gets a note', async () => {
   const d = deps();
   const r = mod.worldRoutes(d);
   ruleOnFor(d, 'wd');
@@ -348,4 +384,82 @@ test("minds: Minerva reads an NPC and records the party swaying them", async () 
   assert.equal(b.statusCode, 200, 'a bribe needs only coins');
   d.db.prepare('INSERT INTO codemod_plugins (world_id, mod, plugin, enabled) VALUES (?, ?, ?, 0)').run('wm', 'auto-life', 'minds');
   assert.equal((await r.call('GET', '/mind', { world: 'wm', query: { person: 'reeve' } })).statusCode, 409, 'off with its plugin');
+});
+
+test('conspiracies: the GM starts a plot by names, the party finds leads, players see only their ledger', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wp');
+  assert.equal((await r.call('POST', '/link', { world: 'wp', body: { world: 'vale', seed: 4 } })).statusCode, 200);
+  assert.equal((await r.call('POST', '/plots/add', { world: 'wp', role: 'player', body: {} })).statusCode, 403, 'players cannot start plots');
+  const add = await r.call('POST', '/plots/add', { world: 'wp', body: { name: 'The Mill Oath', leader: 'Reeve', members: ['captain'], goal: { kind: 'take', target: 'MILLBROOK' }, days: 90, secret: 'for his son' } });
+  assert.equal(add.statusCode, 200, JSON.stringify(add.body));
+  const plot = add.body.plot;
+  assert.equal((await r.call('POST', '/plots/add', { world: 'wp', body: { leader: 'reeve', goal: { kind: 'take', target: 'Atlantis' } } })).statusCode, 400, 'an unknown town is refused');
+  const gm = (await r.call('GET', '/plots', { world: 'wp' })).body.plots;
+  assert.equal(gm[0].goal.target_id, 'millbrook');
+  assert.equal(gm[0].secret, 'for his son');
+  const lead = await r.call('POST', '/plots/lead', { world: 'wp', body: { plot, text: 'A sealed letter in the mill', place: 'Millbrook', how: 'document', points_to: 'reeve' } });
+  assert.equal(lead.statusCode, 200, JSON.stringify(lead.body));
+  assert.equal((await r.call('GET', '/plots', { world: 'wp', role: 'player' })).body.plots.length, 0, 'players see nothing before a lead is found');
+  // The party arrives in Millbrook: the GM hears which leads wait there.
+  plugin(d, 'wp', 'arrivals', true);
+  d.db.prepare("INSERT INTO shop_towns (id, world_id, name) VALUES ('tp', 'wp', 'Millbrook')").run();
+  d.db.prepare("INSERT OR REPLACE INTO shop_here (world_id, town_id) VALUES ('wp', 'tp')").run();
+  const arr = await mod.__arrived(d, 'wp', { id: 'tp', name: 'Millbrook' });
+  assert.ok(arr.leads.some((l) => l.lead === lead.body.lead.id), JSON.stringify(arr.leads));
+  assert.ok(d.notes.some((n) => /leads in Millbrook/.test(n.data.text)));
+  const here = (await r.call('GET', '/plots/here', { world: 'wp' })).body;
+  assert.equal(here.place, 'millbrook');
+  const found = await r.call('POST', '/plots/find', { world: 'wp', body: { plot, lead: lead.body.lead.id } });
+  assert.equal(found.statusCode, 200, JSON.stringify(found.body));
+  assert.ok(found.body.exposure > 0.4);
+  const led = (await r.call('GET', '/plots', { world: 'wp', role: 'player' })).body.plots;
+  assert.equal(led.length, 1);
+  assert.equal(led[0].leads.length, 1);
+  assert.ok(!('secret' in led[0]) && !('members' in led[0]) && !('points_to' in led[0].leads[0]), 'players never see who is behind it');
+  plugin(d, 'wp', 'plots', false);
+  assert.equal((await r.call('GET', '/plots', { world: 'wp', role: 'player' })).statusCode, 409, 'off: players get no ledger');
+  assert.equal((await r.call('POST', '/plots/expose', { world: 'wp', body: { plot } })).statusCode, 200, 'the GM still can');
+  assert.equal((await r.call('POST', '/plots/nope', { world: 'wp' })).statusCode, 404);
+  const t = mod.mcpTools.find((x) => x.name === 'auto_life_plots');
+  assert.ok(t.write && t.gmOnly);
+  assert.deepEqual(t.call({ op: 'add', leader: 'reeve', kind: 'kill', target: 'king' }).body.goal, { kind: 'kill', target: 'king' });
+});
+
+test('causes: the GM sets a cause by names and lights it; players are kept out', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wc');
+  assert.equal((await r.call('POST', '/link', { world: 'wc', body: { world: 'vale', seed: 4 } })).statusCode, 200);
+  assert.equal((await r.call('GET', '/causes', { world: 'wc', role: 'player' })).statusCode, 403);
+  const add = await r.call('POST', '/causes/add', { world: 'wc', body: { want: 'defend', against: 'Goblins', fed_by: { raid: 3 }, draws: { roles: ['merchant'] } } });
+  assert.equal(add.statusCode, 200, JSON.stringify(add.body));
+  const add2 = await r.call('POST', '/causes/add', { world: 'wc', body: { want: 'revenge', against: 'Jarl' } });
+  assert.equal(add2.statusCode, 200, JSON.stringify(add2.body));
+  assert.equal((await r.call('POST', '/causes/spark', { world: 'wc', body: { cause: add.body.cause, place: 'MILLBROOK', heat: 9 } })).statusCode, 200);
+  assert.equal((await r.call('POST', '/causes/spark', { world: 'wc', body: { cause: add.body.cause, place: 'Atlantis' } })).statusCode, 400);
+  const v = (await r.call('GET', '/causes', { world: 'wc' })).body;
+  const c = v.causes.find((x) => x.id === add.body.cause);
+  assert.equal(c.against_id, 'goblins');
+  assert.equal(c.hot[0].place_id, 'millbrook');
+  assert.equal(v.causes.find((x) => x.id === add2.body.cause).against_id, 'jarl');
+  plugin(d, 'wc', 'causes', false);
+  assert.equal((await r.call('GET', '/causes', { world: 'wc' })).statusCode, 409, 'off with its plugin');
+});
+
+test('feel sliders: the GM moves one; players are kept out', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wf');
+  assert.equal((await r.call('POST', '/link', { world: 'wf', body: { world: 'vale', seed: 4 } })).statusCode, 200);
+  assert.equal((await r.call('GET', '/macros', { world: 'wf', role: 'player' })).statusCode, 403);
+  const v = (await r.call('GET', '/macros', { world: 'wf' })).body.sliders;
+  assert.ok(v.some((x) => x.id === 'war' && x.value === 1), JSON.stringify(v));
+  const set = await r.call('PUT', '/macros', { world: 'wf', body: { values: { war: 1.5 } } });
+  assert.equal(set.statusCode, 200, JSON.stringify(set.body));
+  assert.equal(set.body.sliders.find((x) => x.id === 'war').value, 1.5);
+  assert.equal((await r.call('PUT', '/macros', { world: 'wf', body: {} })).statusCode, 400);
+  assert.ok(d.notes.some((n) => /feel: war 1.5/.test(n.data.text)));
+  assert.deepEqual(mod.mcpTools.find((t) => t.name === 'auto_life_feel').call({ op: 'set', values: { war: 2 } }), { method: 'PUT', path: '/codemods/auto-life/macros', body: { values: { war: 2 } } });
 });

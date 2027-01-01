@@ -2,7 +2,7 @@ class_name LifeWorldView
 extends RefCounted
 ## What the table can see and do with the engine's newer parts (Auto-Life main: weather, hidden places, draws, dungeons
 ## v2, timed states, people and notables), for the sidecar's requests. Each part answers only when the world's data
-## turns it on, and players get only what they could see at the place: no hidden places, no dungeon timers, no DM state.
+## turns it on, and players get only what they could see at the place: no hidden places, no dungeon timers, no GM state.
 ##
 ##   here(w, place, gm, who)    a place card: weather, closed roads, states, people and notables, draws, dungeons,
 ##                              hidden places hinted at (GM: all of them; players: only ones they know the way to)

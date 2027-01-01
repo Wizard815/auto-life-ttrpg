@@ -14,7 +14,7 @@ extends RefCounted
 ##   POST /w/<id>/builder/road     { a, b, by, days } adds or changes one | { a, b, remove: true }
 ##   GET  /w/<id>/builder/lore                               the first guess of sides, people, towns and goods from the
 ##                                                           export's tags and Facts, with why ("notes")
-##   POST /w/<id>/builder/lore     { kind: side | person | town, id, set {...} | remove | reset }   the DM's change
+##   POST /w/<id>/builder/lore     { kind: side | person | town, id, set {...} | remove | reset }   the GM's change
 ##   GET  /w/<id>/builder/preview                            { png (base64) }: the layers, roads and places
 ##   POST /w/<id>/builder/build    { seed }                  makes the table world from the draft (replaces the world)
 ##
@@ -158,7 +158,7 @@ func handle(id: String, method: String, op: String, query: Dictionary, body: Dic
 			_save(id, d)
 			return [200, { "links": d.links.size() }]
 		["GET", "lore"]:
-			# The first guess from the export's pages (with the DM's changes), and why each was guessed.
+			# The first guess from the export's pages (with the GM's changes), and why each was guessed.
 			return [200, _lore(d)]
 		["POST", "lore"]:
 			# The DM changes a guess: { kind: side | person | town, id, set { field: value } } or { kind, id, remove: true }.
@@ -225,7 +225,7 @@ func world_data(d: Dictionary, seed: int) -> Dictionary:
 			if markets.has(pid):
 				var m: Dictionary = markets[pid]
 				m.produce.merge(lore.markets[pid].produce, true)
-		# A town held by a side that isn't a faction any more (the DM removed it) is nobody's.
+		# A town held by a side that isn't a faction any more (the GM removed it) is nobody's.
 		for pid in settlements:
 			if settlements[pid].has("owner") and not factions.has(settlements[pid].owner):
 				settlements[pid].erase("owner")
@@ -267,7 +267,7 @@ func world_data(d: Dictionary, seed: int) -> Dictionary:
 					if int(lore.get("goods", {}).get(g, 0)) >= 2 and not markets[pid].produce.has(g):
 						c[g] = 0.08
 	var out := {
-		"_read_me": "Built by the Auto-Life world builder from the GM's LegendKeeper map '%s' and its picture. Sides, people, town owners and goods are first guesses from the export's tags and Facts (the DM checks them); markets start as stand-ins by biome." % d.map.get("name", ""),
+		"_read_me": "Built by the Auto-Life world builder from the GM's LegendKeeper map '%s' and its picture. Sides, people, town owners and goods are first guesses from the export's tags and Facts (the GM checks them); markets start as stand-ins by biome." % d.map.get("name", ""),
 		"seed": seed,
 		"calendar": { "start": [1, 1, 1], "days_per_month": 30, "months": 12, "season_of_month": ["winter", "winter", "spring", "spring", "spring", "summer", "summer", "summer", "autumn", "autumn", "autumn", "winter"] },
 		"rules": { "siege_days_per_fort": 4, "allegiance_every": 10, "retake_cooldown": 20, "march_every": 12, "days_cover": 15, "transport_per_day": 0.15,
@@ -336,7 +336,7 @@ static func _systems() -> Dictionary:
 	return out
 
 
-## The first guess from the export's pages, with the DM's changes laid over ({} when there is no export yet).
+## The first guess from the export's pages, with the GM's changes laid over ({} when there is no export yet).
 func _lore(d: Dictionary) -> Dictionary:
 	if not (d.get("lore") is Dictionary) or d.lore.get("pages", []).is_empty():
 		return {}
