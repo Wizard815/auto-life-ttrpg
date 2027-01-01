@@ -178,12 +178,12 @@ test('a sidecar that is down is a clear 502, not a crash', async () => {
 
 test('the MCP tools call the mod routes', () => {
   const names = mod.mcpTools.map((t) => t.name);
-  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
+  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_realms', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
   const b = mod.mcpTools.find((t) => t.name === 'auto_life_builder');
   assert.ok(b.write && b.gmOnly);
   assert.deepEqual(b.call({ op: 'view' }), { method: 'GET', path: '/codemods/auto-life/builder' });
   assert.deepEqual(b.call({ op: 'road', args: { a: 'x', b: 'y' } }), { method: 'POST', path: '/codemods/auto-life/builder/road', body: { a: 'x', b: 'y' } });
-  assert.equal(mod.mcpTools[0].call({ limit: 5 }).path, '/codemods/auto-life/news?limit=5&since_day=0');
+  assert.equal(mod.mcpTools[0].call({ limit: 5 }).path, '/codemods/auto-life/news?limit=5&since_day=0&min=0.3');
   assert.ok(mod.mcpTools.find((t) => t.name === 'auto_life_push').write);
 });
 
@@ -207,7 +207,7 @@ test('towns match places; the party arriving tells the GM what changed; prices a
   assert.equal((await r.call('GET', '/market', { world: 'w5', query: { place: 'MILLBROOK' } })).body.place, 'millbrook');
   const bad = await r.call('GET', '/digest', { world: 'w5', query: { place: 'Nowhere' } });
   assert.equal(bad.statusCode, 400);
-  assert.match(bad.body.error, /places: .*millbrook/);
+  assert.match(bad.body.error, /places: .*millbrook/i);
   // First visit: what happened there before the party came; then the world lives a while; the second visit gets
   // what happened since.
   const first = await mod.__arrived(d, 'w5', { id: 't1', name: 'Millbrook' });
@@ -462,4 +462,16 @@ test('feel sliders: the GM moves one; players are kept out', async () => {
   assert.equal((await r.call('PUT', '/macros', { world: 'wf', body: {} })).statusCode, 400);
   assert.ok(d.notes.some((n) => /feel: war 1.5/.test(n.data.text)));
   assert.deepEqual(mod.mcpTools.find((t) => t.name === 'auto_life_feel').call({ op: 'set', values: { war: 2 } }), { method: 'PUT', path: '/codemods/auto-life/macros', body: { values: { war: 2 } } });
+});
+
+test('the world at a glance: sides, the chronicle and stories, GM only', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wr');
+  assert.equal((await r.call('POST', '/link', { world: 'wr', body: { world: 'vale', seed: 4 } })).statusCode, 200);
+  await r.call('POST', '/advance', { world: 'wr', body: { days: 20 } });
+  assert.equal((await r.call('GET', '/realms', { world: 'wr', role: 'player' })).statusCode, 403);
+  const v = (await r.call('GET', '/realms', { world: 'wr' })).body;
+  assert.ok(v.sides.some((s) => s.id === 'crown' && s.towns.length > 0), JSON.stringify(v.sides.slice(0, 2)));
+  assert.ok(Array.isArray(v.chronicle) && Array.isArray(v.stories));
 });

@@ -31,7 +31,8 @@ extends LifeModule
 const WANTS := ["defend", "protect", "revenge", "rebel", "conquer", "profit", "faith", "explore", "survive", "stop"]
 const KINDS := ["company", "militia", "warband", "cult", "guild", "gang", "crusade"]
 const WEEK := 7
-const FED := { "defend": { "raid": 3, "town_ruined": 5, "siege": 3, "riot": 1 }, "protect": { "raid": 2, "threat": 2, "siege": 2 },
+const FED := { "defend": { "raid": 3, "raid_failed": 1.5, "town_ruined": 5, "siege": 3, "riot": 1, "threat": 2 },
+	"protect": { "raid": 2, "raid_failed": 1, "threat": 2, "siege": 2 },
 	"revenge": { "death": 2, "town_taken": 3, "raid": 1 }, "rebel": { "law_passed": 2, "riot": 3, "price_high": 1, "town_taken": 2 },
 	"conquer": { "war": 2, "town_taken": 2 }, "profit": { "price_high": 1, "site_open": 1 }, "faith": { "omen": 3, "relic_rumour": 2 },
 	"explore": { "way_learned": 2, "sighting": 2 }, "survive": { "price_high": 2, "storm": 2, "swarm": 3 }, "stop": { "town_taken": 3, "siege": 2 } }
