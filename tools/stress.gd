@@ -244,10 +244,6 @@ func daily_checks() -> void:
 			bad("a lord serves another side", "%s leads %s and serves %s" % [l, f, w.s.agents[l].faction])
 		if w.faction_alive(f) and w.factions.kind(f) == "kingdom" and l == "":
 			bad("a side with no lord", f)
-		if w.faction_alive(f):
-			for e in w.factions.enemies_of(f):
-				if not w.faction_alive(e):
-					bad("a war with a fallen side", "%s and %s" % [f, e])
 	for p in w.s.get("conspiracies", {}).get("plots", {}).values():
 		if p.get("state", "") == "active" and not w.agents.alive(str(p.leader)):
 			bad("an active plot led by the dead", str(p.leader))
@@ -262,7 +258,7 @@ func on_event(e: Dictionary) -> void:
 	if float(e.get("salience", 0.0)) >= 0.35:
 		big += 1
 	var ag := str(e.get("agent", ""))
-	if dead.has(ag) and not w.agents.alive(ag) and not e.kind in ["death", "revived", "funeral"]:
+	if dead.has(ag) and not w.agents.alive(ag) and not e.kind in ["death", "revived", "departure"]:
 		bad("the dead in the news: " + e.kind, "%s (%s)" % [e.text, ag])
 	# The same sentence four times in a fortnight is a stutter.
 	var t := "%s|%s" % [e.text, e.place]

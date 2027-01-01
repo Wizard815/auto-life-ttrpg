@@ -194,7 +194,7 @@ Answer with JSON only:
              { "op": "goal", "agent": "<person id>", "kind": "go|meet|marry|join|kill", "target": "<place, person or side id>", "why": "...", "because": ["plot:p1"], "secret": false },
              { "op": "front", "id": "<a front id from the brief>", "why": "...", "because": ["<that front id>"], "secret": true },
              { "op": "beat", "text": "what will happen", "in_days": 14, "place": "<place id>", "roles": { "role": "<person id>" }, "why": "...", "because": ["e123"], "secret": true } ] }
-Act args: thought { of, about, value -100..100, why } · memory { agent, text } · mood { agent, value -1..1, why } · move { agent, to } · money { agent, coins } · trait { agent, trait: greed|bravery|loyalty|honor|ambition, value 0..1 } · aggression { faction, value 0..1 } · unrest { place, value 0..1 } · marry { a, b } · join { agent, faction } · war/peace { a, b } · owner { place, faction } · set_lord { faction, agent } · death { agent } · assassinate { target, hired_by? }`;
+Act args: thought { of, about, value -100..100, why } · memory { agent, text } · mood { agent, value -1..1, why } · move { agent, to } · money { agent, coins } · trait { agent, trait: greed|bravery|loyalty|honor|ambition, value 0..1 } · aggression { faction, value 0..1 } · unrest { place, value 0..1 } · marry { a, b } · join { agent, faction } · war/peace { a, b } · owner { place, faction } · set_lord { faction, agent } · death { agent, why: how they die, as the townsfolk would tell it } · assassinate { target, hired_by? }`;
 
 const JSON_SCHEMA = {
   name: 'architect',

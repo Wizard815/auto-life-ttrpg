@@ -68,6 +68,9 @@ func _init() -> void:
 	w.s.lords["crown"] = ""
 	l = act.call("set_lord", { "faction": "crown", "agent": "reeve" })
 	check(undo.call(l)[0] == 200 and w.agents.lord_of("crown") == "", "a crown given to an empty seat is taken back: empty again")
+	sv.handle("POST", "/w/c1/advance", {}, { "days": 17 })
+	check(w.agents.lord_of("crown") != "", "a seat left empty is filled in two weeks (%s)" % w.agents.lord_of("crown"))
+	check(act.call("role", { "agent": w.agents.lord_of("crown"), "role": "merchant" })[0] == 400, "a lord is no merchant while they lead")
 	w.set_alive("rebels", false)
 	sv.handle("POST", "/w/c1/director/act", {}, { "kind": "peace", "args": { "a": "crown", "b": "rebels" } })
 	check(act.call("war", { "a": "crown", "b": "rebels" })[0] == 400, "no war on a fallen side")

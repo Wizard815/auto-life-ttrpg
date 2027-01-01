@@ -43,6 +43,10 @@ const ACTS := ["death", "assassinate", "marry", "move", "join", "owner", "war", 
 const GOALS := ["go", "kill", "marry", "join", "meet"]
 
 
+## The ids the Architect cites at the end of a reason: " [e12, plot:p1]".
+static var _cites := RegEx.create_from_string("\\s*\\[[a-z]+[0-9:_][^\\]]*\\]\\s*$")
+
+
 func _cfg() -> Dictionary:
 	return data.get("director", {}) if data.get("director") is Dictionary else {}
 
@@ -77,6 +81,8 @@ func _bad_args(kind: String, args: Dictionary) -> String:
 			var b := str(args.get("b", ""))
 			if a == b or not w.s.factions.has(a) or not w.s.factions.has(b):
 				return "two sides of this world are needed (a and b)"
+			if kind == "war" and "free" in [w.factions.kind(a), w.factions.kind(b)]:
+				return "the free folk are no side to go to war with"
 			if kind == "war" and not (w.faction_alive(a) and w.faction_alive(b)):
 				return "%s has fallen: there is no one to fight" % _place_or_side(a if not w.faction_alive(a) else b)
 			if kind == "war" and w.factions.enemies_of(a).has(b):
@@ -121,11 +127,14 @@ func act(kind: String, args: Dictionary, why := "", secret := false, by := "gm")
 			else:
 				# The engine asks the world's rules again as it kills: a forced death goes past them (LifeCanon.forced).
 				var cn := w.module("canon") as LifeCanon
-				var cause := str(args.get("why", why))
+				# What people say of it: how it happened, never the Architect's reasoning or the ids it cites.
+				var cause := _cites.sub(str(args.get("why", why if by != "architect" else "")), "")
 				if cause == "" and str(args.get("by", "")) != "":
 					cause = "killed by %s" % _name(str(args.by))
+				if cause == "":
+					cause = "no one can say how"
 				var stood := _standing_of(a)
-				var die := func(): w.agents.kill(a.id, cause if cause != "" else "dies", because)
+				var die := func(): w.agents.kill(a.id, cause, because)
 				if cn != null and args.get("force", false):
 					cn.forced(die)
 				else:
@@ -151,9 +160,9 @@ func act(kind: String, args: Dictionary, why := "", secret := false, by := "gm")
 			elif not args.get("force", false) and not w.allows("marry", { "a": a.id, "b": b.id }):
 				out = { "ok": false, "note": "the world's rules forbid it" }
 			else:
+				undo = { "op": "divorce", "a": a.id, "b": b.id, "a_was": str(a.get("spouse", "")), "b_was": str(b.get("spouse", "")) }
 				a.spouse = b.id
 				b.spouse = a.id
-				undo = { "op": "divorce", "a": a.id, "b": b.id }
 				_event("marriage", str(a.get("at", "")), "%s marries %s" % [a.name, b.name], { "agent": a.id, "other": b.id }, vis, because)
 		"move":
 			var a := _alive(args.get("agent", ""))
@@ -261,6 +270,8 @@ func act(kind: String, args: Dictionary, why := "", secret := false, by := "gm")
 			var a := _alive(args.get("agent", ""))
 			if a.is_empty() or str(args.get("role", "")) == "":
 				out = { "ok": false, "note": "a living person and a role are needed" }
+			elif str(args.role) != "lord" and w.s.factions.keys().any(func(f): return w.agents.lord_of(f) == a.id):
+				out = { "ok": false, "note": "%s leads a side: give the crown to someone else first" % a.name }
 			else:
 				undo = { "op": "act", "kind": "role", "args": { "agent": a.id, "role": str(a.role) }, "after": str(args.role) }
 				a.role = str(args.role)
@@ -397,8 +408,9 @@ func undo(log_id: int, reason: String, by := "gm") -> Dictionary:
 			var b := w.agents.agent(str(u.b))
 			if str(a.get("spouse", "")) != str(u.b) or str(b.get("spouse", "")) != str(u.a):
 				return { "ok": false, "note": "they are not married to each other now" }
-			a.spouse = ""
-			b.spouse = ""
+			# Widowed before: widowed again (unless the one they lost came back since).
+			a.spouse = str(u.get("a_was", "")) if not w.agents.alive(str(u.get("a_was", ""))) else ""
+			b.spouse = str(u.get("b_was", "")) if not w.agents.alive(str(u.get("b_was", ""))) else ""
 			_event("marriage_ends", str(a.get("at", "")), "%s and %s are no longer wed: %s" % [a.get("name", u.a), b.get("name", u.b), reason], { "agent": u.a, "other": u.b }, vis, why)
 		"travel":
 			var a := _alive(u.agent)
@@ -413,6 +425,7 @@ func undo(log_id: int, reason: String, by := "gm") -> Dictionary:
 			elif str(a.faction) != str(u.after):
 				out = { "ok": false, "note": "they have changed side again since" }
 			else:
+				_leave_crown(a, str(u.faction))
 				a.faction = str(u.faction)
 				w.agents.changed()
 				_crown_back(a, u.get("crowns", {}))
@@ -505,7 +518,7 @@ func _take_back_death(a: Dictionary, u: Dictionary) -> void:
 	for id: String in got:
 		if not w.items.item(id).is_empty() and str(w.items.item(id).get("owner", "")) == str(got[id]):
 			w.items.give(id, a.id)
-	var sp := _alive(a.get("spouse", ""))
+	var sp := w.agents.agent(str(a.get("spouse", "")))
 	if not sp.is_empty() and str(sp.get("spouse", "")) != a.id:
 		a.spouse = ""
 	var killer := str(u.get("killer", ""))
@@ -578,9 +591,36 @@ func drop(gid: String) -> bool:
 
 
 func daily() -> void:
+	_seats()
 	for gid: String in s.director.goals.keys():
 		if s.director.goals[gid].state == "going":
 			_step(gid)
+
+
+## However it came about (an heir sworn elsewhere, a story beat, an undo), a lord serves the side they lead, and a side
+## that lost its lord without an heir finds one after two weeks.
+const SEAT_DAYS := 14
+
+func _seats() -> void:
+	for f: String in w.s.factions:
+		if not w.faction_alive(f) or w.factions.kind(f) != "kingdom":
+			continue
+		var empty: Dictionary = s.director.get("empty_seats", {})
+		var a := w.agents.agent(w.agents.lord_of(f))
+		if not a.is_empty():
+			if empty.has(f):
+				empty.erase(f)
+			if str(a.faction) != f and w.agents.lord_of(str(a.faction)) != a.id:
+				a.faction = f
+				w.agents.changed()
+		elif w.s.lords.has(f) and not w.factions.settlements_of(f).is_empty():
+			if not empty.has(f):
+				empty[f] = w.day()
+				s.director.empty_seats = empty
+			elif w.day() - int(empty[f]) >= SEAT_DAYS:
+				var was := w.agents.agent(str(w.s.lords[f]))
+				w.history.on_death({ "id": str(was.get("id", f)), "name": str(was.get("name", f)), "role": "lord", "faction": f,
+					"heir": str(was.get("heir", "")), "house": str(was.get("house", "")), "home": w.factions.settlements_of(f)[0] })
 
 
 # ---- goals, step by step ----------------------------------------------------------------------------------------------

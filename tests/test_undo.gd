@@ -32,6 +32,10 @@ func _init() -> void:
 	check(w.agents.opinion("trader_0", "captain") <= -50.0, "a friend of the dead turns on the killer (%.0f)" % w.agents.opinion("trader_0", "captain"))
 	var r2 := _act(sv, "death", { "agent": "trader_2" }, "a heart attack")
 	check(w.s.events.any(func(e): return e.kind == "death" and str(e.text).contains("a heart attack")), "a death with how")
+	# The Architect's reasoning (and the news it cites) is the GM's: the news only says how.
+	_act(sv, "death", { "agent": "trader_3" }, "it weakens the rebels [e12, plot:p1]", "architect")
+	_act(sv, "death", { "agent": "trader_4", "why": "drowned at the ford [e9]" }, "it weakens the rebels [e12]", "architect")
+	check(w.s.events.all(func(e): return not "[e" in str(e.text) and not "weakens" in str(e.text)) and w.s.events.any(func(e): return str(e.text).ends_with("drowned at the ford")), "the Architect's reasons stay out of the news")
 	# Take one back: they live after all, with the GM's reason as news.
 	var u := sv.handle("POST", "/w/u1/director/undo", {}, { "id": r2[1].log_id, "why": "the healer reached him in time" })
 	check(u[0] == 200 and w.agents.alive("trader_2"), "undo: trader_2 lives again: %s" % [u[1]])
