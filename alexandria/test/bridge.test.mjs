@@ -685,6 +685,59 @@ test('the party standing: the GM records deeds by names; players see bands only'
   assert.ok((await r.call('GET', '/standing', { world: 'ws', role: 'player' })).body.renown.tier >= 1, 'players know how famous they are');
 });
 
+test('deeds from the last approved recap: suggested, checked against the world, never recorded by themselves', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wr');
+  await r.call('POST', '/link', { world: 'wr', body: { world: 'vale', seed: 4 } });
+  const ask = (role = 'gm') => r.call('POST', '/standing/suggest', { world: 'wr', role });
+  assert.equal((await ask('player')).statusCode, 403);
+  assert.match((await ask()).body.error, /no model calls/, 'an older Alexandria');
+  let seen = null;
+  const rows = (...x) => { d.ai = { json: async (job, m) => { seen = { job, system: m[0].content, user: m[1].content }; return { deeds: x }; } }; };
+  rows();
+  assert.match((await ask()).body.error, /No approved session recap/, 'no Session log part at all');
+  // Alexandria's Session log tables (the columns read here).
+  d.db.exec(`CREATE TABLE sessionlog_entries (id TEXT, world_id TEXT, number INTEGER, title TEXT, draft_id TEXT, summary TEXT, session_at TEXT, published_at TEXT, unpublished_at TEXT);
+    CREATE TABLE sessionlog_drafts (id TEXT, world_id TEXT, title TEXT, from_at TEXT, current_version INTEGER, approved_at TEXT, gm_notes TEXT);
+    CREATE TABLE sessionlog_versions (draft_id TEXT, n INTEGER, markdown TEXT);
+    INSERT INTO sessionlog_drafts VALUES ('d2', 'wr', 'Session 2', '2027-01-02', 2, NULL, 'the king is a lich');
+    INSERT INTO sessionlog_versions VALUES ('d2', 1, 'old words'), ('d2', 2, 'The party burned the goblin warren near Millbrook and saved the Reeve.');
+    INSERT INTO sessionlog_drafts VALUES ('other', 'not-mine', 'Another world', '2027-02-02', 1, '2027-02-02', '');
+    INSERT INTO sessionlog_versions VALUES ('other', 1, 'Another table.');`);
+  assert.equal((await ask()).statusCode, 409, 'a draft nobody approved is not read');
+  d.db.exec("INSERT INTO sessionlog_entries VALUES ('e1', 'wr', 1, 'Session 1', 'd1', 'They met.', '2027-01-01', '2027-01-01', NULL)");
+  assert.equal((await ask()).body.recap.title, 'Session 1', 'the published one');
+  d.db.exec("UPDATE sessionlog_drafts SET approved_at = '2027-01-03' WHERE id = 'd2'");
+  d.db.exec("UPDATE sessionlog_entries SET session_at = '2027-01-02'");
+  assert.equal((await ask()).body.recap.title, 'Session 2', 'the same start: the one signed off last');
+  const before = (await r.call('GET', '/standing', { world: 'wr' })).body;
+  rows(
+    { target: 'goblins', good: false, size: 'huge', why: 'Burned the warren', where: 'Nowhere Town', folk: 'kings' },
+    { target: 'Reeve', good: true, size: 'enormous', why: 'Saved the reeve', crime: 'yes', where: 'millbrook' },
+    { target: 'Goblins', good: false, size: 'huge', why: 'burned the warren' },
+    { target: 'The Moon', good: true, size: 'minor', why: 'Sang to it' }, { target: 'Crown', size: 'minor', good: true }, null, 'x');
+  const out = (await ask()).body;
+  assert.equal(out.recap.title, 'Session 2');
+  assert.equal(seen.job, 'gm');
+  assert.ok(seen.user.includes('burned the goblin warren') && !seen.user.includes('old words') && !seen.user.includes('lich'), 'the current version, without the GM notes');
+  assert.match(seen.user, /People: .*reeve/i);
+  assert.equal(out.deeds.length, 2, JSON.stringify(out.deeds));
+  assert.deepEqual([out.deeds[0].target, out.deeds[0].where, out.deeds[0].folk, out.deeds[0].good], ['goblins', '', '', false]);
+  assert.deepEqual([out.deeds[1].kind, out.deeds[1].size, out.deeds[1].crime, out.deeds[1].where], ['person', 'minor', false, 'millbrook']);
+  assert.deepEqual(out.unknown, ['The Moon']);
+  assert.deepEqual((await r.call('GET', '/standing', { world: 'wr' })).body, before, 'nothing recorded');
+  // The rows go straight into the form's own route, and are not offered again.
+  assert.equal((await r.call('POST', '/standing/deeds', { world: 'wr', body: { deeds: out.deeds } })).statusCode, 200);
+  const again = (await ask()).body;
+  assert.match(seen.user, /Already recorded.*Burned the warren/);
+  assert.equal(again.deeds.length, 0, JSON.stringify(again.deeds));
+  d.ai = { json: async () => null };
+  assert.equal((await ask()).statusCode, 503);
+  d.ai = { json: async () => { throw new Error('out of credit'); } };
+  assert.match((await ask()).body.error, /out of credit/);
+});
+
 test('groups taking land: the causes view shows a group\'s strength against its town', async () => {
   const d = deps();
   const r = mod.worldRoutes(d);

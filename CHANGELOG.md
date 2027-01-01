@@ -9,6 +9,9 @@ On main to build on; not ready for a live table yet.
 The living world gets an LLM architect, and Minerva can read and sway NPC minds (needs Alexandria with `d.ai` for
 code mods; stacked on the Director).
 
+- **The world learns from your recap** (`alexandria/recap.mjs`, `POST standing/suggest`, GM only): "Suggest from the
+  last recap" on the Living world page reads the last recap you approved and fills in the "What the party did" rows.
+  It records nothing by itself; names the world doesn't have are listed, and deeds already recorded are left out.
 - **Long stress runs** (`tools/stress.gd`: a busy GM and an Architect acting alone, for years of world time, every
   act, undo and day checked) and what they found: one lord leads a side and serves it, whoever moves them
   (`test_crowns.gd`); a death taken back gives back the crown, the inheritance and the killer's good name; widows

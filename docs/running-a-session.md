@@ -36,6 +36,8 @@ read it, steer it a little, and tell it what the party did.
 1. **Tell the world what the party did**: "What the party did" under Standing, one row per deed (who, good or bad,
    how big, where, which folk saw it, tick "a crime" if it broke their law). Or tell Minerva: "last session the party
    robbed Talica's tax cart in Sevania and saved a Karand merchant" and approve the card.
+   **Suggest from the last recap** fills the rows from the last recap you approved in the Session log. Nothing is
+   recorded until you check the rows and press Record; empty the "who" box to leave one out. It uses your GM model.
 2. **Let days pass** on the world clock as the story says. The living world lives them; the Architect looks every
    few days in Half mode (small nudges at once, big moves wait for you).
 3. **Didn't like one thing?** Undo it in the Director log (or the Architect's "What it did"), and write why: "the

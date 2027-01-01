@@ -54,6 +54,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ARCHITECT_SCHEMA, makeArchitect } from './architect.mjs';
+import { lastRecap, suggestDeeds } from './recap.mjs';
 
 const ID = 'auto-life';
 const MINUTES_PER_DAY = 1440;
@@ -519,6 +520,21 @@ function routes(d) {
     const out = await sidecar(d, 'POST', `/w/${row.life_id}/standing/deeds`, { party: d.env.ALX_AUTO_LIFE_PARTY || 'main', deeds });
     gmNote(d, worldOf(res), `Auto-Life standing: ${out.moved.map((m) => Object.entries(m.moved).map(([k, v]) => `${k} ${v > 0 ? '+' : ''}${v}`).join(', ')).filter(Boolean).join('; ') || 'no change'}`);
     return out;
+  }));
+  // Rows for that form, read from the last recap the GM approved. Records nothing: the GM edits and sends them.
+  r.post('/standing/suggest', handler(async (_req, res) => {
+    needGM(res);
+    needPlugin(d, res, 'standing', true);
+    const row = needLink(d, res);
+    if (!d.ai?.json) throw fail(409, 'This Alexandria has no model calls for code mods (update Alexandria)');
+    const recap = lastRecap(d, worldOf(res));
+    if (!recap) throw fail(409, 'No approved session recap yet: approve one in the Session log first');
+    const view = await sidecar(d, 'GET', `/w/${row.life_id}/director?all=1`);
+    const st = await sidecar(d, 'GET', `/w/${row.life_id}/standing?party=${q(d.env.ALX_AUTO_LIFE_PARTY || 'main')}`);
+    const recorded = [...new Set((st.sides ?? []).flatMap((x) => (x.log ?? []).map((l) => String(l.why ?? ''))).filter(Boolean))];
+    let out;
+    try { out = await suggestDeeds(d, recap, view, recorded); } catch (e) { throw fail(503, `The model could not read the recap: ${e.message ?? e}`); }
+    return { recap: { title: recap.title, at: recap.at }, ...out };
   }));
 
   // ---- clocks (the world's threats as Blades-style clocks) and "since last session" (GM) ----

@@ -239,10 +239,33 @@ async function standing() {
   const rival = v.rival?.name ? `<p class="small">Rival: <strong>${esc(v.rival.name)}</strong> <span class="muted">at ${esc(v.rival.at_name)}${v.rival.jobs.length ? ` · ${esc(v.rival.jobs[0].text)}` : ''}</span></p>` : '';
   const fans = (v.followers || []).length ? `<p class="small">Might join if asked: ${v.followers.map((f) => `${esc(f.name)} <span class="muted">(${esc(f.role)}, ${esc(f.at_name)})</span>`).join(', ')}</p>` : '';
   el('stand').innerHTML = `${rival}${fans}${folk}${v.renown ? `<p class="small">Renown: <strong>${esc(v.renown.label)}</strong> <span class="muted">${v.renown.points}${v.renown.next > 0 ? ` of ${v.renown.next} for the next tier` : ''}</span></p>` : ''}${v.sides.length ? `<table class="small"><tr><th>Side</th><th>Standing</th><th>Last reason</th></tr>${v.sides.map((x) => `<tr><td>${esc(x.side_name)}</td><td><strong>${esc(x.band)}</strong> <span class="muted">${x.points > 0 ? '+' : ''}${x.points}</span>${x.wanted > 0 ? ` <span class="tag warn">wanted: ${esc(x.label)}</span>${x.hunter_name ? ` <span class="small">hunted by ${esc(x.hunter_name)}</span>` : ''}` : x.heat > 0 ? ` <span class="muted">heat ${x.heat}/9</span>` : ''}</td><td class="muted">${esc(x.log.length ? x.log[x.log.length - 1].why : '')}</td></tr>`).join('')}</table>` : '<p class="small muted">No side has an opinion of the party yet.</p>'}
-    <details><summary class="small">What the party did (after a session)</summary><div id="deeds">${row()}${row()}${row()}</div><div class="row"><button id="deed-more">Another</button> <button id="deed-save">Record</button> <span id="deed-out" class="small muted"></span></div></details>`;
+    <details><summary class="small">What the party did (after a session)</summary><div id="deeds">${row()}${row()}${row()}</div><div class="row"><button id="deed-read">Suggest from the last recap</button> <button id="deed-more">Another</button> <button id="deed-save">Record</button> <span id="deed-out" class="small muted"></span></div></details>`;
   el('deed-more').onclick = () => { el('deeds').insertAdjacentHTML('beforeend', row()); fit(); };
+  // The model only fills the rows in; the GM edits them (an emptied "who" is left out) and presses Record.
+  el('deed-read').onclick = async () => {
+    const say = (t) => { el('deed-out').textContent = t; fit(); };
+    el('deed-read').disabled = true; say('Reading the recap…');
+    const got = await call('POST', 'standing/suggest', {}).catch((e) => { say(e.message || 'That did not work.'); return null; });
+    el('deed-read').disabled = false;
+    if (!got) return;
+    // Rows the GM already started stay.
+    el('deeds').querySelectorAll('.deed').forEach((r) => { if (!r.querySelector('.d-target').value.trim() && !r.querySelector('.d-why').value.trim()) r.remove(); });
+    for (const x of got.deeds) {
+      el('deeds').insertAdjacentHTML('beforeend', row());
+      const r = el('deeds').lastElementChild;
+      const put = (c, name, id) => { const i = r.querySelector(c); i.value = name; i.dataset.name = name; i.dataset.id = id; };
+      put('.d-target', x.target_name, x.target); put('.d-where', x.where_name, x.where);
+      r.querySelector('.d-good').value = x.good ? '1' : '0'; r.querySelector('.d-size').value = x.size;
+      r.querySelector('.d-why').value = x.why; r.querySelector('.d-folk').value = x.folk; r.querySelector('.d-crime').checked = x.crime;
+    }
+    if (!el('deeds').children.length) el('deeds').insertAdjacentHTML('beforeend', row());
+    const from = got.recap.title ? ` from "${got.recap.title}"` : '';
+    say(`${got.deeds.length ? `${got.deeds.length} suggested${from}. Nothing is recorded yet: check them, then Record.` : `Nothing new to record${from}.`}${got.unknown.length ? ` Not in the living world: ${got.unknown.join(', ')}.` : ''}`);
+  };
+  // A suggested name keeps its id (two people can share a name), until the GM types another.
+  const pick = (i) => { const v = i.value.trim(); return v && v === i.dataset.name ? i.dataset.id : v; };
   el('deed-save').onclick = async () => {
-    const deeds = [...el('deeds').querySelectorAll('.deed')].map((r) => ({ target: r.querySelector('.d-target').value.trim(), good: r.querySelector('.d-good').value === '1', size: r.querySelector('.d-size').value, why: r.querySelector('.d-why').value.trim(), crime: r.querySelector('.d-crime').checked, where: r.querySelector('.d-where').value.trim(), folk: r.querySelector('.d-folk').value || undefined })).filter((x) => x.target);
+    const deeds = [...el('deeds').querySelectorAll('.deed')].map((r) => ({ target: pick(r.querySelector('.d-target')), good: r.querySelector('.d-good').value === '1', size: r.querySelector('.d-size').value, why: r.querySelector('.d-why').value.trim(), crime: r.querySelector('.d-crime').checked, where: pick(r.querySelector('.d-where')), folk: r.querySelector('.d-folk').value || undefined })).filter((x) => x.target);
     if (!deeds.length) return;
     const out = await call('POST', 'standing/deeds', { deeds }).catch(err);
     if (out) { el('deed-out').textContent = 'Recorded.'; standing(); }
