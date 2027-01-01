@@ -409,8 +409,8 @@ func undo(log_id: int, reason: String, by := "gm") -> Dictionary:
 			if str(a.get("spouse", "")) != str(u.b) or str(b.get("spouse", "")) != str(u.a):
 				return { "ok": false, "note": "they are not married to each other now" }
 			# Widowed before: widowed again (unless the one they lost came back since).
-			a.spouse = str(u.get("a_was", "")) if not w.agents.alive(str(u.get("a_was", ""))) else ""
-			b.spouse = str(u.get("b_was", "")) if not w.agents.alive(str(u.get("b_was", ""))) else ""
+			a.spouse = _lost(a.id, str(u.get("a_was", "")))
+			b.spouse = _lost(b.id, str(u.get("b_was", "")))
 			_event("marriage_ends", str(a.get("at", "")), "%s and %s are no longer wed: %s" % [a.get("name", u.a), b.get("name", u.b), reason], { "agent": u.a, "other": u.b }, vis, why)
 		"travel":
 			var a := _alive(u.agent)
@@ -507,6 +507,11 @@ func undo(log_id: int, reason: String, by := "gm") -> Dictionary:
 	return out
 
 
+## The dead spouse someone was widowed by, when the dead were still theirs ("" otherwise).
+func _lost(id: String, was: String) -> String:
+	return was if was != "" and not w.agents.alive(was) and str(w.agents.agent(was).get("spouse", "")) == id else ""
+
+
 ## What a death set off that is not true any more: the crown the heir still wears, what they inherited and still have,
 ## and the hate for the killing. A widow or widower who has wed again since stays with their new spouse.
 func _take_back_death(a: Dictionary, u: Dictionary) -> void:
@@ -597,14 +602,18 @@ func daily() -> void:
 			_step(gid)
 
 
-## However it came about (an heir sworn elsewhere, a story beat, an undo), a lord serves the side they lead, and a side
-## that lost its lord without an heir finds one after two weeks.
+## However it came about (an heir sworn elsewhere, a story beat, an undo), a lord serves the side they lead, a side
+## that lost its lord without an heir finds one after two weeks, and a fallen side whose last army takes a town is back.
 const SEAT_DAYS := 14
 
 func _seats() -> void:
 	for f: String in w.s.factions:
-		if not w.faction_alive(f) or w.factions.kind(f) != "kingdom":
+		if w.factions.kind(f) != "kingdom":
 			continue
+		if not w.faction_alive(f):
+			if w.factions.settlements_of(f).is_empty():
+				continue
+			w.set_alive(f, true)
 		var empty: Dictionary = s.director.get("empty_seats", {})
 		var a := w.agents.agent(w.agents.lord_of(f))
 		if not a.is_empty():

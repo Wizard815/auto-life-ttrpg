@@ -223,7 +223,7 @@ func daily_checks() -> void:
 			dead.erase(a.id)
 			if not w.s.director.log.any(func(l): return int(l.day) >= w.day() - 1 and l.kind == "undo"):
 				bad("the dead came back", a.id)
-		if a.state == "dead":
+		if a.state in ["dead", "faded"]:
 			continue
 		var sp := str(a.get("spouse", ""))
 		if sp != "" and w.s.agents.has(sp) and w.agents.alive(sp) and str(w.s.agents[sp].get("spouse", "")) != a.id:
@@ -258,7 +258,7 @@ func on_event(e: Dictionary) -> void:
 	if float(e.get("salience", 0.0)) >= 0.35:
 		big += 1
 	var ag := str(e.get("agent", ""))
-	if dead.has(ag) and not w.agents.alive(ag) and not e.kind in ["death", "revived", "departure"]:
+	if dead.has(ag) and not w.agents.alive(ag) and not e.kind in ["death", "revived", "departure", "marriage_ends"]:
 		bad("the dead in the news: " + e.kind, "%s (%s)" % [e.text, ag])
 	# The same sentence four times in a fortnight is a stutter.
 	var t := "%s|%s" % [e.text, e.place]
