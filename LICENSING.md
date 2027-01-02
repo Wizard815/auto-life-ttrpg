@@ -36,6 +36,13 @@ from this code, the license follows your changes, however large. If you build
 your own simulation from scratch that does similar things, the license doesn't
 apply to it: features, ideas and game rules can't be owned.
 
+## SRD material (CC BY 4.0, not Shield)
+
+`alexandria/data/srd5e-rules.json` and `alexandria/data/srd51-index.json` hold numbers, names, challenge ratings and
+prices from the System Reference Document 5.1 and 5.2.1 by Wizards of the Coast LLC. They stay under the
+[Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) license they came with, and
+each file carries its attribution. The Shield license covers this repo's own code that uses them, not them.
+
 ## The name
 
 "Auto-Life TTRPG" as the name of this add-on belongs to its maker. A fork must
