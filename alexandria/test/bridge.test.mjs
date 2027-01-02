@@ -188,7 +188,9 @@ test('a sidecar that is down is a clear 502, not a crash', async () => {
 
 test('the MCP tools call the mod routes', () => {
   const names = mod.mcpTools.map((t) => t.name);
-  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_realms', 'auto_life_standing', 'auto_life_since', 'auto_life_clocks', 'auto_life_prep', 'auto_life_meanwhile', 'auto_life_rumours', 'auto_life_rewind', 'auto_life_fronts', 'auto_life_pacts', 'auto_life_dooms', 'auto_life_lock', 'auto_life_played', 'auto_life_magic', 'auto_life_hooks', 'auto_life_town_history', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
+  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_realms', 'auto_life_standing', 'auto_life_since', 'auto_life_clocks', 'auto_life_prep', 'auto_life_meanwhile', 'auto_life_rumours', 'auto_life_rewind', 'auto_life_fronts', 'auto_life_pacts', 'auto_life_dooms', 'auto_life_lock', 'auto_life_played', 'auto_life_magic', 'auto_life_hooks', 'auto_life_town_history', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push',
+    'auto_life_5e_npc', 'auto_life_5e_encounters', 'auto_life_5e_travel', 'auto_life_5e_shop', 'auto_life_5e_downtime', 'auto_life_5e_standing', 'auto_life_5e_dungeon', 'auto_life_5e_link', 'auto_life_5e_fight', 'auto_life_5e_recap']);
+  assert.ok(mod.mcpTools.filter((t) => t.name.startsWith('auto_life_5e')).every((t) => t.gmOnly), '5e tools are GM only');
   const b = mod.mcpTools.find((t) => t.name === 'auto_life_builder');
   assert.ok(b.write && b.gmOnly);
   assert.deepEqual(b.call({ op: 'view' }), { method: 'GET', path: '/codemods/auto-life/builder' });
@@ -620,6 +622,88 @@ test('the world at a glance: sides, the chronicle and stories, GM only', async (
   const v = (await r.call('GET', '/realms', { world: 'wr' })).body;
   assert.ok(v.sides.some((s) => s.id === 'crown' && s.towns.length > 0), JSON.stringify(v.sides.slice(0, 2)));
   assert.ok(Array.isArray(v.chronicle) && Array.isArray(v.stories));
+});
+
+test('5e table tools: stat blocks, encounters, travel, shops, downtime, standing, dungeons, recap (GM only)', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'w5');
+  assert.equal((await r.call('POST', '/link', { world: 'w5', body: { world: 'continent', seed: 7 } })).statusCode, 200);
+  await r.call('POST', '/advance', { world: 'w5', body: { days: 60 } });
+  const call = (m, p, o = {}) => r.call(m, p, { world: 'w5', ...o });
+  assert.equal((await call('GET', '/5e/encounters', { role: 'player', query: { region: '' } })).statusCode, 403, 'players are kept out');
+  plugin(d, 'w5', 'srd5e', false);
+  assert.equal((await call('GET', '/5e/settings')).statusCode, 409, 'off when the part is off');
+  plugin(d, 'w5', 'srd5e', true);
+  assert.equal((await call('POST', '/5e/settings', { body: { party: [3, 3, 4, 4] } })).body.settings.party.length, 4);
+  assert.equal((await call('POST', '/5e/settings', { body: { party: [30] } })).statusCode, 400);
+  assert.equal((await call('POST', '/5e/settings', { body: { wizardry: 1 } })).statusCode, 400);
+
+  const enc = (await call('GET', '/5e/encounters', { query: { region: '*' } })).body;
+  assert.ok(enc.rows.length > 0, 'the continent has someone out there');
+  assert.equal(enc.rows.at(-1).d100[1], 100);
+  const gob = enc.rows.find((x) => x.side === 'Goblins' || /goblin/i.test(x.side));
+  if (gob) assert.equal(gob.stat.stat_block, 'Goblin', 'goblins are the SRD goblin by name');
+  const rolled = (await call('GET', '/5e/encounters', { query: { region: '*', roll: '1' } })).body;
+  const near = (await call('GET', '/5e/encounters', { query: { place: enc.rows[0].where || '', days: '0.1' } }));
+  assert.ok(near.statusCode === 200 || near.statusCode === 400, 'around a place with a small reach answers');
+  assert.ok(rolled.roll >= 1 && rolled.roll <= 100 && rolled.result);
+
+  const unknown = enc.rows.find((x) => x.hostile && !x.stat);
+  if (unknown) {
+    const side = (await call('GET', '/5e/encounters', { query: { region: '' } })).body.rows.find((x) => x.what === unknown.what);
+    assert.equal(side.fight.difficulty, 'no stat block: the GM links one');
+  }
+  assert.equal((await call('POST', '/5e/links', { body: { key: 'side:barrow_dead', monster: 'Zombie' } })).body.compendium, 'monster-zombie');
+  assert.equal((await call('POST', '/5e/links', { body: { key: 'side:x', monster: 'Not A Monster' } })).statusCode, 400);
+  assert.equal((await call('POST', '/5e/links', { body: { key: 'bad key', monster: 'Zombie' } })).statusCode, 400);
+  assert.ok((await call('GET', '/5e/links')).body.links.some((l) => l.key === 'side:barrow_dead' && l.stat_block === 'Zombie'));
+
+  const places = (await call('GET', '/places')).body.places;
+  const towns = places.filter((p) => p.market);
+  const a = towns[0];
+  let tr = null;
+  for (const b of towns.slice(1)) { tr = await call('GET', '/5e/travel', { query: { from: a.name ?? a.id, to: b.id, pace: 'fast' } }); if (tr.statusCode === 200) break; }
+  assert.equal(tr.statusCode, 200, JSON.stringify(tr.body));
+  assert.equal(tr.body.pace, 'fast');
+  assert.ok(tr.body.legs.length >= 1 && tr.body.miles > 0 && tr.body.chance_of_a_hostile_meeting >= 0);
+  assert.equal((await call('GET', '/5e/travel', { query: { from: a.id, to: towns[1].id, pace: 'gallop' } })).statusCode, 400);
+
+  const shop = (await call('GET', '/5e/shop', { query: { place: a.id, category: 'Weapon' } })).body;
+  assert.ok(shop.items.length > 0 && shop.items.every((i) => i.category === 'Weapon' && i.gp > 0));
+  const craft = (await call('GET', '/5e/downtime', { query: { activity: 'crafting', item: 'Longsword', place: a.id } })).body;
+  assert.ok(craft.days >= 1 && craft.materials_gp > 0, JSON.stringify(craft));
+  assert.equal((await call('GET', '/5e/downtime', { query: { activity: 'juggling', place: a.id } })).statusCode, 400);
+
+  const npcs = (await call('GET', '/5e/npc', { query: { place: a.id } })).body;
+  assert.ok(Array.isArray(npcs.npcs));
+  const lords = (await call('GET', '/director')).body.people.filter((p) => p.role === 'lord');
+  const one = (await call('GET', '/5e/npc', { query: { agent: lords[0].name } })).body.npc;
+  assert.ok(one.compendium.startsWith('monster-') && one.cr >= 0, JSON.stringify(one));
+
+  await call('POST', '/sway', { body: { of: lords[0].id, approach: 'gift', coins: 50 } });
+  const st = (await call('GET', '/5e/standing')).body.sides;
+  assert.ok(st.length > 0 && st.every((x) => x.standing >= -3 && x.standing <= 3));
+
+  await call('POST', '/standing/deeds', { body: { deeds: [1, 2, 3].map((i) => ({ target: st[0].side, size: 'huge', good: false, why: `raid ${i}` })) } });
+  const rec = (await call('GET', '/5e/standing')).body.sides.find((x) => x.side === st[0].side);
+  assert.equal(rec.standing, -2, `recorded deeds count: ${JSON.stringify(rec)}`);
+
+  const dl = (await call('GET', '/5e/dungeon')).body.dungeons;
+  assert.ok(Array.isArray(dl));
+  if (dl.length) assert.ok((await call('GET', '/5e/dungeon', { query: { id: dl[0].id } })).body.band);
+
+  assert.equal((await call('POST', '/5e/fight', { body: { what: 'goblin ambush', monster: 'Goblin', heads: 6 } })).body.xp, 300);
+  const rc = (await call('GET', '/5e/recap')).body;
+  assert.equal(rc.xp_total, 300);
+  assert.equal(rc.xp_each, 75);
+  assert.ok(Array.isArray(rc.headlines));
+  const closed = (await call('POST', '/5e/recap/close')).body.session_day;
+  await call('POST', '/advance', { body: { days: 1 } });
+  const rc2 = (await call('GET', '/5e/recap')).body;
+  assert.equal(rc2.since_day, closed);
+  assert.equal(rc2.xp_total, 0, 'a new session starts with no fights');
+  assert.ok((await call('GET', '/5e/credits')).body.credits.some((c) => c.includes('SRD 5.1')));
 });
 
 test('ready hooks and town history: GM only, names not ids', async () => {
