@@ -9,6 +9,20 @@ On main to build on; not ready for a live table yet.
 The living world gets an LLM architect, and Minerva can read and sway NPC minds (needs Alexandria with `d.ai` for
 code mods; stacked on the Director).
 
+- **People you play** (kit feature `played`, `LifePlayed`; `GET played`, `POST play|release|deed|answer`, tool
+  `auto_life_played`, "People you play" on the Living world page): the GM takes an NPC; the sim then never acts for
+  them, and answers what the GM says they did (unrest, opinions, feelings between sides, someone setting out after
+  them). A meeting like that is the GM's scene, never an off-screen death. Towns that call on a lord the GM plays ask
+  the GM. Tests: `test_played.gd`, a bridge test.
+- **Small things happen** (kit feature `chances`, `LifeChances`): good, bad and odd town events mixed from scene, cause
+  and twist, about 900,000 combinations; feel sliders `events` and `luck`; `POST chance` and "Make something happen".
+  Test: `test_chances.gd`.
+- **The Director's `lair`**: put monsters or bandits in a place (a dungeon opens), with undo.
+- **The builder** works from a picture alone with places and lore by hand, sets the first day, gives monster and bandit
+  sides their lairs, picks everyday events, and paces wars so towns don't change hands every two weeks. Names can be
+  given name first (`names.order: "given_first"`).
+- **News in plainer words**: "Karand: boom (active)" reads "Good trade comes to Karand"; sides with plural names take
+  plural verbs.
 - **The world learns from your recap** (`alexandria/recap.mjs`, `POST standing/suggest`, GM only): "Suggest from the
   last recap" on the Living world page reads the last recap you approved and fills in the "What the party did" rows.
   It records nothing by itself; names the world doesn't have are listed, and deeds already recorded are left out.

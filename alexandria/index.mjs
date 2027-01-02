@@ -684,6 +684,49 @@ function routes(d) {
     return sidecar(d, 'POST', `/w/${row.life_id}/unlock`, { id: t.who ?? t.place ?? '' });
   }));
 
+  // ---- the people the GM plays: the sim never acts for them, only answers what they do ----
+  r.get('/played', handler(async (_req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    return sidecar(d, 'GET', `/w/${row.life_id}/played`);
+  }));
+  for (const op of ['play', 'release', 'deed']) r.post(`/${op}`, handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const b = req.body ?? {};
+    const p = await lockTarget(row, { who: b.who });
+    if (!p.who || (p.unknown && !/^[a-z0-9_]+$/.test(p.who))) throw fail(400, `No one called "${b.who ?? ''}" is in the living world now. Check the name (auto_life_director lists the living).`);
+    const body = { who: p.who };
+    if (op === 'play') body.note = String(b.note ?? '').slice(0, 200);
+    if (op === 'deed') {
+      Object.assign(body, { what: String(b.what ?? '').slice(0, 300), kind: b.kind ?? 'speech', size: b.size ?? 'major', secret: b.secret === true });
+      if (b.place) body.place = (await lockTarget(row, { place: b.place })).place;
+      // Who or what it was done to: a person, a town, or a side.
+      const t = String(b.target ?? '').trim();
+      if (t) {
+        const v = await sidecar(d, 'GET', `/w/${row.life_id}/director?all=1`);
+        const low = t.toLowerCase();
+        body.target = [...(v.people ?? []), ...(v.towns ?? []), ...(v.factions ?? [])].find((x) => x.id === t || String(x.name ?? '').toLowerCase() === low)?.id ?? t;
+      }
+    }
+    return sidecar(d, 'POST', `/w/${row.life_id}/${op}`, body);
+  }));
+
+  // A town's call for help to a lord the GM plays: yes or no (id from GET /played "calls").
+  r.post('/answer', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    return sidecar(d, 'POST', `/w/${row.life_id}/answer`, { id: String(req.body?.id ?? '').slice(0, 200), yes: req.body?.yes === true });
+  }));
+  // Something small and lifelike happens in a town now: good, bad or odd.
+  r.post('/chance', handler(async (req, res) => {
+    needGM(res);
+    const row = needLink(d, res);
+    const { place } = await lockTarget(row, { place: String(req.body?.place ?? '') });
+    const tone = ['good', 'bad', 'odd'].includes(req.body?.tone) ? req.body.tone : '';
+    return sidecar(d, 'POST', `/w/${row.life_id}/chance`, { place: place ?? '', tone });
+  }));
+
   // ---- magic in the world (GM): auras, and whether a spell cast somewhere misfires ----
   r.get('/pacts', handler(async (_req, res) => {
     needGM(res);
@@ -1000,8 +1043,8 @@ export default {
         'prep', 'next session', 'threat', 'front', 'doom', 'wanted', 'bounty', 'protect', 'alive', "can't die", 'plot armo', 'lock'],
       // Offered whenever one of those words comes up (the toolbox is big; these are the GM's everyday living-world tools).
       // Alexandria takes at most 24 words and 12 tools here (features/mods/format.ts), or the whole rule is refused.
-      tools: ['auto_life_prep', 'auto_life_fronts', 'auto_life_lock', 'auto_life_dooms', 'auto_life_standing'],
-      gm: 'Auto-Life is on: the world lives on as the clock moves. To keep an NPC alive (or a town standing) for the story, lock them with auto_life_lock, not a house rule; to prep a session, read auto_life_prep. Use auto_life_news, auto_life_digest and auto_life_arcs for what the simulation did; never invent world events it did not report. Before you voice a living-world NPC, read auto_life_mind and play them as they really feel. When the party persuades, threatens, lies to, inspires, bribes or gifts an NPC and a check was rolled, record it with auto_life_sway (the total and the DC); the world remembers. auto_life_architect shows what the Architect saw and wants to do.',
+      tools: ['auto_life_prep', 'auto_life_fronts', 'auto_life_lock', 'auto_life_dooms', 'auto_life_standing', 'auto_life_played'],
+      gm: 'Auto-Life is on: the world lives on as the clock moves. To keep an NPC alive (or a town standing) for the story, lock them with auto_life_lock, not a house rule; when the Game Master wants to run an NPC themself (the villain, the patron), use auto_life_played: the sim then only answers what that NPC does; to prep a session, read auto_life_prep. Use auto_life_news, auto_life_digest and auto_life_arcs for what the simulation did; never invent world events it did not report. Before you voice a living-world NPC, read auto_life_mind and play them as they really feel. When the party persuades, threatens, lies to, inspires, bribes or gifts an NPC and a check was rolled, record it with auto_life_sway (the total and the DC); the world remembers. auto_life_architect shows what the Architect saw and wants to do.',
       player: 'At this table the world lives on between sessions. auto_life_news says what you have heard; it can be wrong, as rumours are.',
     },
   }],
@@ -1113,6 +1156,9 @@ export default {
       props: { op: { type: 'string', enum: ['list', 'lock', 'unlock'] }, who: { type: 'string', description: 'a person (name or id)' }, place: { type: 'string', description: 'a town (name or id)' }, mode: { type: 'string', enum: ['law', 'players_only', 'fate_bound'] }, text: { type: 'string', description: 'why, for the GM' } }, required: ['op'],
       call: (a) => (a.op === 'list' ? { method: 'GET', path: path('locks') }
         : { method: 'POST', path: path(a.op === 'unlock' ? 'unlock' : 'lock'), body: { ...(a.who ? { who: a.who } : { place: a.place ?? '' }), mode: a.mode, text: a.text } }) },
+    { name: 'auto_life_played', description: "People the Game Master plays (GM): the living world never acts for them (no travel, jobs, marriage, changing sides, wars, off-screen death); the GM does, and the world answers. Use it when the GM says they want to run or control an NPC themself. op list. op play { who, note } / op release { who }: take one, or hand them back to the world. op deed { who, what, kind, size, place, target, secret }: something they did, in the GM's words; kind help | harm | threat | rally | betray | speech; the answer says how the town, its people and the sides took it, and whether someone sets out after them. A secret deed: nobody is blamed. op answer { id, yes }: a town asked a lord the GM plays for help (the calls in op list); pass on the GM's answer. op chance { place, tone }: something small and lifelike happens in a town now (tone good | bad | odd). To move them or have them marry, join or go to war, use auto_life_director. Record only deeds the GM told you.", write: true, gmOnly: true,
+      props: { op: { type: 'string', enum: ['list', 'play', 'release', 'deed', 'answer', 'chance'] }, who: { type: 'string', description: 'a person (name or id)' }, note: { type: 'string' }, what: { type: 'string', description: 'what they did, as news would tell it' }, kind: { type: 'string', enum: ['help', 'harm', 'threat', 'rally', 'betray', 'speech'] }, size: { type: 'string', enum: ['minor', 'major', 'huge'] }, place: { type: 'string', description: 'where (default: where they are)' }, target: { type: 'string', description: 'a person, town or side it was done to' }, secret: { type: 'boolean' }, id: { type: 'string', description: 'the call to answer' }, yes: { type: 'boolean' }, tone: { type: 'string', enum: ['good', 'bad', 'odd'] } }, required: ['op'],
+      call: ({ op, ...a }) => (op === 'list' ? { method: 'GET', path: path('played') } : { method: 'POST', path: path(op), body: a }) },
     { name: 'auto_life_magic', description: "Magic in the living world (GM): places that hold old power (auras: arcane, fey, holy, infernal, level 1 to 7; the Magic feel slider sets how many and how strong). op view: every aura. op at { place }: the aura at or near a place and the chance a spell cast there misfires (as a d20 of N or less). op misfire { place, who }: a spell was cast there at the table; the sim's dice say whether it misfired and how, from the kit's own table. Use it when a caster works magic somewhere strange.", write: true, gmOnly: true,
       props: { op: { type: 'string', enum: ['view', 'at', 'misfire'] }, place: { type: 'string' }, who: { type: 'string' } }, required: ['op'],
       call: (a) => (a.op === 'misfire' ? { method: 'POST', path: path('misfire'), body: { place: a.place ?? '', who: a.who ?? '' } }

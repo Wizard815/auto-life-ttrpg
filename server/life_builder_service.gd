@@ -23,7 +23,7 @@ extends RefCounted
 
 var service  # LifeService (for the world's folder and making the world)
 
-const DEFAULT := { "conflict": "quiet", "systems": "standard", "km_per_px": 0.5, "km_per_day": 30.0, "peak_m": 3000.0, "near": 3, "max_km": 250.0, "dm": false, "kinds": {}, "labels_are_regions": true,
+const DEFAULT := { "conflict": "quiet", "systems": "standard", "events": "everyday", "start": [1, 1, 1], "km_per_px": 0.5, "km_per_day": 30.0, "peak_m": 3000.0, "near": 3, "max_km": 250.0, "dm": false, "kinds": {}, "labels_are_regions": true,
 	"north_c": 4.0, "south_c": 17.0, "weather": true }
 
 
@@ -187,7 +187,7 @@ func handle(id: String, method: String, op: String, query: Dictionary, body: Dic
 			return [200, { "png": Marshalls.raw_to_base64(img.save_png_to_buffer()), "w": img.get_width(), "h": img.get_height() }]
 		["POST", "build"]:
 			if d.layers.is_empty() or d.places.is_empty():
-				return [409, { "error": "the draft needs the map picture (builder/image) and the export's pins (builder/lk)" }]
+				return [409, { "error": "the draft needs the map picture (builder/image) and places: the export's pins (builder/lk), or your own (builder/place)" }]
 			_refresh(d)
 			var data := world_data(d, int(body.get("seed", 1)))
 			return service._create(id, { "data": data })
@@ -269,22 +269,74 @@ func world_data(d: Dictionary, seed: int) -> Dictionary:
 	var out := {
 		"_read_me": "Built by the Auto-Life world builder from the GM's LegendKeeper map '%s' and its picture. Sides, people, town owners and goods are first guesses from the export's tags and Facts (the GM checks them); markets start as stand-ins by biome." % d.map.get("name", ""),
 		"seed": seed,
-		"calendar": { "start": [1, 1, 1], "days_per_month": 30, "months": 12, "season_of_month": ["winter", "winter", "spring", "spring", "spring", "summer", "summer", "summer", "autumn", "autumn", "autumn", "winter"] },
-		"rules": { "siege_days_per_fort": 4, "allegiance_every": 10, "retake_cooldown": 20, "march_every": 12, "days_cover": 15, "transport_per_day": 0.15,
+		"calendar": { "start": _start(d), "days_per_month": 30, "months": 12, "season_of_month": ["winter", "winter", "spring", "spring", "spring", "summer", "summer", "summer", "autumn", "autumn", "autumn", "winter"] },
+		"rules": { "siege_days_per_fort": 4, "allegiance_every": 10, "retake_cooldown": 120, "march_every": 30, "days_cover": 15, "transport_per_day": 0.15,
 			"flow_reach": 8, "flow_per_pair": 8, "fight_luck": 0.25, "news_speed": 1.0, "overstock": 3 },
-		"diplomacy": { "peace_after_days": 40, "peace_chance": 0.03, "war_chance": 0.01 },
+		"diplomacy": { "peace_after_days": 120, "peace_chance": 0.01, "war_chance": 0.01 },
 		"contract_rules": { "escalate_days": 6, "ask_again_days": 10, "base_reward": 100, "reward_per_strength": 6, "raise_per_day": 0.06 },
 		"goods": goods,
 		"places": map_half.places, "links": map_half.links, "terrain": map_half.terrain, "regions_named": d.regions,
 		"markets": markets, "settlements": settlements, "factions": factions, "agents": agents,
 		"weather": _climate(d, layers) if d.settings.get("weather", true) else {},
 	}
+	# A monster or bandit side with a home on the map lives there (a lair of its "pool" members).
+	var lairs := []
+	for f: String in factions:
+		var home := str(factions[f].get("home", ""))
+		if str(factions[f].get("kind", "")) in ["monster", "bandit"] and not settlements.has(home) and map_half.places.any(func(p): return p.id == home):
+			lairs.append({ "place": home, "faction": f, "members": float(factions[f].get("pool", 20)) })
+	if not lairs.is_empty():
+		out.lairs = lairs
 	_conflict(out, str(d.settings.get("conflict", "quiet")))
 	if not lore.get("names", {}).is_empty():
 		out.names = lore.names
 	if str(d.settings.get("systems", "standard")) == "standard":
 		out.merge(_systems(), false)
+	# What happens by chance (settings.events): everyday (any setting), frontier (guns, rails and saloons too), none.
+	var ev := str(d.settings.get("events", "everyday"))
+	if ev == "none":
+		out.chances = { "per_year": 0 }
+	else:
+		out.chances = { "packs": ["everyday", "frontier"] if ev == "frontier" else ["everyday"] }
+		out.merge(_happenings(out), false)
 	return out
+
+
+## The engine's example happenings (fires, floods, feasts, strikes, sickness, crimes, with their chains) that fit any
+## setting: the ones of a medieval Christian land or of the example's monsters stay out, and goods this world hasn't
+## are left out of the effects ("grain" is this world's food). Its rules for what news weighs come with them.
+const NOT_ANYWHERE := "bishop|saint|knight|reeve|tourney|joust|relic|martinmas|twelfth|candle_feast|carnival|may_day|loaf|hallows|church|chapel|abbey|priest|guild|goblin|troll|wyrm|mage|lance|mystery|minstrel|bear_bait|fools|well_dress|burgher|peasant|dowry|judicial|gold_rush|lord|royal|assizes|forest_law|free_compan|witch|leper|crusade|barrow|warlord|rising|host|usurper|master|armour|blade|rent_day|levy|charter|court|sanctuary|pilgrim|reliquary|holy|siege|champion|hero|lair|gate_|captive|loyalist|smith_famous|sack_of|wall_breach|plague_doctor|envoy|bailiff|sortie|tribute|tithe|quarter_burns|muster|new_year|standout|defector|promotion|new_house|outlaw|law_|ruin|siege"
+
+static func _happenings(world: Dictionary) -> Dictionary:
+	var src := LifeWorld.load_json("res://worlds/continent/world.json") if FileAccess.file_exists("res://worlds/continent/world.json") else {}
+	var re := RegEx.create_from_string(NOT_ANYWHERE)
+	var goods: Dictionary = world.get("goods", {})
+	var out := []
+	for h: Dictionary in src.get("happenings", []):
+		if re.search(str(h.id)) != null or re.search(str(h.text).to_lower()) != null or h.has("subject"):
+			continue
+		var k := h.duplicate(true)
+		k.text = str(k.text).replace("PLACEHOLDER ", "").replace("a great fire burns %s", "a great fire in %s")
+		if not goods.has("grain"):
+			k.text = k.text.replace("grain", "food").replace("Grain", "Food")
+		var skip := false
+		for part in ["stock", "produce"]:
+			var fx: Dictionary = k.get("effects", {}).get(part, {})
+			for g: String in fx.keys():
+				if g == "*" or goods.has(g):
+					continue
+				if g == "grain" and goods.has("food"):
+					fx["food"] = fx[g]
+				elif fx.size() == 1:
+					skip = true   # only about a good this world hasn't got
+				fx.erase(g)
+		if not skip:
+			out.append(k)
+	var ids := out.map(func(h): return h.id)
+	for h: Dictionary in out:
+		if h.has("then"):
+			h.then = h.then.filter(func(t): return t.id in ids)
+	return { "happenings": out, "events": src.get("events", {}).duplicate(true) }
 
 
 ## How far rival factions (a side's Rivals in the lore) go, per world (owner, approved 2026-12-24: quiet is the default):
@@ -294,7 +346,7 @@ func world_data(d: Dictionary, seed: int) -> Dictionary:
 ##   war     every pair of rivals is at war when the world starts, and more can break out
 const CONFLICT := {
 	"quiet": { "aggression": 0.1, "war_chance": 0.0 },
-	"tense": { "aggression": 0.3, "war_chance": 0.01 },
+	"tense": { "aggression": 0.3, "war_chance": 0.003 },
 	"war": { "aggression": 0.5, "war_chance": 0.02 },
 }
 
@@ -338,9 +390,11 @@ static func _systems() -> Dictionary:
 
 ## The first guess from the export's pages, with the GM's changes laid over ({} when there is no export yet).
 func _lore(d: Dictionary) -> Dictionary:
-	if not (d.get("lore") is Dictionary) or d.lore.get("pages", []).is_empty():
+	var read: Dictionary = d.lore if d.get("lore") is Dictionary and d.lore.has("pages") else { "pages": [] }
+	# No export, but the GM wrote sides, towns or people by hand: those are the lore.
+	if read.pages.is_empty() and d.gm.lore.values().all(func(x): return x.is_empty()):
 		return {}
-	var g := LifeLoreReader.guess(d.lore, d.places, { "pcs": d.settings.get("pcs", false) })
+	var g := LifeLoreReader.guess(read, d.places, { "pcs": d.settings.get("pcs", false) })
 	var pl: Dictionary = d.gm.lore
 	for key in ["factions", "settlements"]:
 		var patches: Dictionary = pl.get(key, {})
@@ -353,6 +407,8 @@ func _lore(d: Dictionary) -> Dictionary:
 				var f: Dictionary = { "kind": "kingdom", "might": 1.0, "pool": 60, "recruit_per_town": 0.3, "army_fraction": 0.5, "war_range": 8, "aggression": 0.1, "margin": 1.3 }
 				f.merge(patches[k], true)
 				g.factions[k] = f
+			else:
+				g.settlements[k] = (patches[k] as Dictionary).duplicate(true)   # a town no page tells of
 	var ap: Dictionary = pl.get("agents", {})
 	var out := []
 	for a in g.agents:
@@ -363,11 +419,19 @@ func _lore(d: Dictionary) -> Dictionary:
 		out.append(a)
 	for k in ap:
 		if ap[k] is Dictionary and not out.any(func(a): return a.id == k) and ap[k].has("name"):
-			var a: Dictionary = { "id": k, "role": "commoner", "faction": "free", "born": -30 }
+			var a: Dictionary = { "id": k, "role": "commoner", "faction": "free", "born": int(_start(d)[0]) - 31 }
 			a.merge(ap[k], true)
 			out.append(a)
 	g.agents = out
 	return g
+
+
+## The day the world starts (settings.start: [year, month, day]); years count from it, so a person's "born" does too.
+static func _start(d: Dictionary) -> Array:
+	var x = d.settings.get("start", [1, 1, 1])
+	if not (x is Array) or x.size() != 3:
+		return [1, 1, 1]
+	return [int(x[0]), clampi(int(x[1]), 1, 12), clampi(int(x[2]), 1, 30)]
 
 
 ## A first guess of each region's climate (the engine's "weather" data, simple model): colder to the north of the map
@@ -442,8 +506,11 @@ func _save(id: String, d: Dictionary) -> void:
 ## Places from the pins with the GM's edits laid over; roads proposed only when asked (or when there are none yet),
 ## then the GM's own roads and removals laid over.
 func _refresh(d: Dictionary, new_roads := false) -> void:
-	if d.layers.is_empty() or d.map.is_empty():
+	if d.layers.is_empty():
 		return
+	if d.map.is_empty():
+		# Only a picture: the GM puts the places on it by hand (builder/place).
+		d.map = { "name": "", "size": d.get("image_size", [0, 0]), "pins": [] }
 	var layers := LifeBuilder.unpack(d.layers)
 	var opts: Dictionary = d.settings.duplicate()
 	opts.size = d.map.size

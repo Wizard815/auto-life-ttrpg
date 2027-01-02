@@ -29,6 +29,8 @@ extends LifeModule
 ##   mood { agent, value, why, hours }                 (worlds with reactions)
 ##   money { agent | place, coins }                    give or take money
 ##   trait { agent, trait, value }                     greed, bravery, loyalty, honor, ambition (0..1)
+##   lair { place, faction, members (40) }             monsters or bandits make a lair at a place that is no town (a
+##                                                     dungeon breaks open, a gang moves in); more of them join one there
 ##   role { agent, role } | add_person { id, name, role, faction, home }   people the DM adds or changes
 ## Every act is logged with an id and who did it (by: gm, architect, minerva); undo(id, reason) takes one back with
 ## the opposite act, as news with the GM's reason (a death: they live after all), so the world adapts from there.
@@ -39,7 +41,7 @@ extends LifeModule
 ##   secret, made, by_day, state: going | done | failed, note } }, seq }
 
 const ACTS := ["death", "assassinate", "marry", "move", "join", "owner", "war", "peace", "aggression", "set_lord", "unrest",
-	"thought", "memory", "mood", "money", "trait", "role", "add_person"]
+	"thought", "memory", "mood", "money", "trait", "role", "add_person", "lair"]
 const GOALS := ["go", "kill", "marry", "join", "meet"]
 
 
@@ -66,7 +68,7 @@ func _bad_args(kind: String, args: Dictionary) -> String:
 	for k in args.keys():
 		if args[k] == null:
 			args.erase(k)
-	for k: String in ["value", "days", "hours", "coins", "fee"]:
+	for k: String in ["value", "days", "hours", "coins", "fee", "members"]:
 		if not args.has(k):
 			continue
 		var v = args[k]
@@ -107,6 +109,21 @@ func _bad_args(kind: String, args: Dictionary) -> String:
 
 ## Do it now. Returns { ok, note, ... } (ok false: why not, nothing changed).
 func act(kind: String, args: Dictionary, why := "", secret := false, by := "gm") -> Dictionary:
+	var pl := w.module("played") as LifePlayed
+	if pl == null:
+		return _act(kind, args, why, secret, by)
+	var no := pl.refuses(kind, args, by)
+	if no != "":
+		return _log(kind, args, why, secret, { "ok": false, "note": no }, by)
+	if not by in ["gm", "minerva"]:
+		return _act(kind, args, why, secret, by)
+	# The GM's hand works on the people the GM plays (everyone else's is refused by LifePlayed's rule).
+	var out := [{}]
+	pl.hand(func(): out[0] = _act(kind, args, why, secret, by))
+	return out[0]
+
+
+func _act(kind: String, args: Dictionary, why := "", secret := false, by := "gm") -> Dictionary:
 	if not kind in ACTS:
 		return _log(kind, args, why, secret, { "ok": false, "note": "no act '%s'" % kind }, by)
 	var bad := _bad_args(kind, args)
@@ -276,6 +293,21 @@ func act(kind: String, args: Dictionary, why := "", secret := false, by := "gm")
 				undo = { "op": "act", "kind": "role", "args": { "agent": a.id, "role": str(a.role) }, "after": str(args.role) }
 				a.role = str(args.role)
 				w.agents.changed()
+		"lair":
+			var place := str(args.get("place", ""))
+			var f := str(args.get("faction", ""))
+			var n := clampf(float(args.get("members", 40)), 2.0, 2000.0)
+			if not w.map.places.has(place) or w.s.settlements.has(place) or not w.factions.kind(f) in ["monster", "bandit"]:
+				out = { "ok": false, "note": "a place that is no town and a monster or bandit side are needed" }
+			elif w.s.lairs.has(place) and str(w.s.lairs[place].faction) != f:
+				out = { "ok": false, "note": "the %s live there" % w.s.lairs[place].faction }
+			else:
+				if w.s.lairs.has(place):
+					w.s.lairs[place].members = float(w.s.lairs[place].members) + n
+				else:
+					w.factions.make_lair(place, f, n, false)
+					undo = { "op": "unlair", "place": place, "faction": f }
+				_event("lair_founded", place, "%s gather at %s (about %d strong)" % [f, place, int(w.s.lairs[place].members)], { "faction": f, "major": n >= 60.0 }, vis, because)
 		"add_person":
 			var id := str(args.get("id", ""))
 			var home := str(args.get("home", ""))
@@ -437,6 +469,11 @@ func undo(log_id: int, reason: String, by := "gm") -> Dictionary:
 			if str(u.faction) != "" and not w.faction_alive(str(u.faction)):
 				w.set_alive(str(u.faction), true)
 			_event("town_taken", str(u.place), "%s is held by %s again: %s" % [u.place, u.faction if str(u.faction) != "" else "nobody", reason], { "faction": u.faction, "major": true }, vis, why)
+		"unlair":
+			if str(w.s.lairs.get(str(u.place), {}).get("faction", "")) != str(u.faction):
+				return { "ok": false, "note": "that lair is gone already" }
+			w.s.lairs.erase(str(u.place))
+			_event("lair_starved", str(u.place), "the %s leave %s: %s" % [u.faction, u.place, reason], { "faction": u.faction }, vis, why)
 		"unrest":
 			if not w.s.settlements.has(str(u.place)):
 				return { "ok": false, "note": "that town is gone" }
@@ -563,6 +600,10 @@ func goal(agent: String, kind: String, target: String, opts := {}) -> Dictionary
 	var a := _alive(agent)
 	if a.is_empty():
 		return { "ok": false, "note": "no living person '%s'" % agent }
+	var pl := w.module("played") as LifePlayed
+	var no := pl.refuses("goal", { "agent": agent }, str(opts.get("by", "gm"))) if pl != null else ""
+	if no != "":
+		return { "ok": false, "note": no }
 	if not kind in GOALS:
 		return { "ok": false, "note": "no goal '%s' (one of %s)" % [kind, GOALS] }
 	if _where(kind, target) == "":
@@ -662,7 +703,9 @@ func _step(gid: String) -> void:
 		return
 	if str(a.get("at", "")) != where:
 		# On the road already (the engine moves them, state "away"); otherwise set off.
-		if str(a.get("state", "")) != "away":
+		# (Someone the GM plays is always "away" to the engine: what counts is whether they are on a road.)
+		var pl := w.module("played") as LifePlayed
+		if str(a.get("state", "")) != "away" or (pl != null and pl.is_played(a.id) and not pl.on_road(a.id)):
 			w.agents._travel(a, where)
 		return
 	var vis := ["gm"] if g.secret else []
@@ -670,6 +713,13 @@ func _step(gid: String) -> void:
 		"go":
 			_end(gid, "done", "%s reached %s" % [a.name, where])
 		"kill":
+			var pl := w.module("played") as LifePlayed
+			if pl != null and pl.is_played(g.target) and not str(g.get("by", "gm")) in ["gm", "minerva"]:
+				# Never a death off-screen for someone the GM plays: the GM has a scene.
+				_end(gid, "done", "%s has found %s" % [a.name, _name(g.target)])
+				_event("confrontation", where, "%s has come for %s at %s: play it out" % [a.name, _name(g.target), where],
+					{ "agent": a.id, "victim": g.target, "major": true, "salience": 0.9 }, ["gm"], g.why)
+				return
 			var r := act("death", { "agent": g.target, "why": "assassinated by %s" % a.name, "by": a.id }, g.why, g.secret, str(g.get("by", "gm")))
 			if r.ok:
 				_end(gid, "done", "%s killed %s" % [a.name, _name(g.target)])

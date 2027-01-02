@@ -34,6 +34,11 @@ static func here(w: LifeWorld, place: String, gm: bool, who: Array, name_of: Cal
 		out.notables = w.people.notables_at(place).map(func(id):
 			var a := w.agents.agent(id)
 			return { "id": id, "name": name_of.call(id), "role": str(a.get("role", "")) })
+	var pl := w.module("played") as LifePlayed
+	if gm and pl != null:
+		var mine: Array = pl.list().filter(func(x): return x.at == place and not x.travelling).map(func(x): return { "id": x.id, "name": name_of.call(x.id), "role": x.role, "played": true })
+		if not mine.is_empty():
+			out.notables = out.get("notables", []) + mine
 	if w.draws.on():
 		out.draws = w.draws.draws_at(place).map(func(id): return { "id": id, "name": name_of.call(id.get_slice(":", 0)),
 			"fame": snappedf(w.draws.fame(id), 0.01), "visitors": roundi(w.draws.visitors(id)) })

@@ -33,6 +33,10 @@ const BUILT_IN := {
 		"scales": {} },
 	"magic": { "label": "Magic", "help": "How many places hold old power, how strong, how often it stirs, how often spells misfire there", "min": 0.2, "max": 2.0, "default": 1.0,
 		"scales": {} },
+	"events": { "label": "Events", "help": "How many everyday things happen to people and towns (0 is none)", "min": 0.0, "max": 3.0, "default": 1.0,
+		"scales": {} },
+	"luck": { "label": "Luck", "help": "How much of what happens is good (up) or bad (down)", "min": 0.3, "max": 3.0, "default": 1.0,
+		"scales": {} },
 	"monsters": { "label": "Monsters", "help": "Rising and lair rules that name the \"monsters\" knob", "min": 0.2, "max": 2.0, "default": 1.0,
 		"scales": {} },
 }

@@ -89,5 +89,15 @@ func _init() -> void:
 	sv.handle("POST", "/w/d1/director/act", {}, { "kind": "aggression", "args": { "faction": "crown", "value": 0.4 }, "secret": true })
 	check(not w.s.events[-1].has("vis"), "a secret act with no news of its own hides nobody else's")
 	check(sv.handle("POST", "/w/d1/director/act", {}, { "kind": "unrest", "args": { "place": "millbrook", "value": 0.8 } })[0] == 200 and absf(float(w.s.settlements.millbrook.unrest) - 0.8) < 0.001, "unrest sets that town's")
+	# The GM puts monsters in a place (a dungeon opens), and takes it back.
+	var wild: Array = w.s.factions.keys().filter(func(f): return w.factions.kind(f) in ["monster", "bandit", "horde"])
+	var empty: Array = w.data.places.filter(func(p): return not w.s.settlements.has(p.id) and not w.s.lairs.has(p.id)).map(func(p): return p.id)
+	check(not wild.is_empty() and not empty.is_empty(), "a wild side and an empty place: %s, %s" % [wild, empty])
+	if not wild.is_empty() and not empty.is_empty():
+		var open := sv.handle("POST", "/w/d1/director/act", {}, { "kind": "lair", "args": { "place": empty[0], "faction": wild[0], "members": 40 } })
+		check(open[0] == 200 and w.s.lairs.has(empty[0]) and int(w.factions.lair_strength(empty[0])) >= 1, "a lair opens: %s" % [open])
+		var back := sv.handle("POST", "/w/d1/director/undo", {}, { "id": w.s.director.log[-1].id, "why": "a false alarm" })
+		check(back[0] == 200 and not w.s.lairs.has(empty[0]), "and closes again: %s" % [back])
+	check(sv.handle("POST", "/w/d1/director/act", {}, { "kind": "lair", "args": { "place": "nowhere", "faction": "crown", "members": 5 } })[0] == 400, "no lair nowhere")
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)

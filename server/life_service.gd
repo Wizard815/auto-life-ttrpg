@@ -34,6 +34,13 @@ extends RefCounted
 ##   GET  /w/<id>/locks                       every protection: the world's own and the GM's locks (GM)
 ##   POST /w/<id>/lock    { who | place, mode, against, text }   the GM locks a person (death) or place (ruin)
 ##   POST /w/<id>/unlock  { id }                                 lifts the GM's lock
+##   POST /w/<id>/chance  { place, tone }     something good, bad or odd happens there now (the GM asks)
+##   GET  /w/<id>/played                      the people the GM plays (the sim never acts for them; GM)
+##   POST /w/<id>/play    { who, note }       the GM takes a person
+##   POST /w/<id>/answer  { id, yes }         the GM answers a town's call for help to a lord they play (id from "calls")
+##   POST /w/<id>/release { who }             the GM hands them back to the world
+##   POST /w/<id>/deed    { who, what, kind (help, harm, threat, rally, betray, speech), size (minor, major, huge), place,
+##                          target, secret }  something they did: the world answers ({ answers })
 ##   GET  /w/<id>/magic    ?place              every aura (GM), or the aura at a place and a spell's misfire chance there
 ##   POST /w/<id>/misfire  { place, who }      a spell cast there: did it misfire, and how (the kit's own table)
 ##   POST /w/<id>/preview/<act> {…}          a dry run of a Director move: what would happen, then put back (GM)
@@ -316,6 +323,49 @@ func handle(method: String, path: String, query: Dictionary, body: Dictionary) -
 			return [200, { "day": w.day(), "locks": cn.locks().map(func(l):
 				l.name = _name_of(nm, str(l.get("who", l.get("place", ""))))
 				return l) }]
+		["GET", "played"], ["POST", "play"], ["POST", "release"], ["POST", "deed"], ["POST", "answer"]:
+			# The people the GM plays (LifePlayed): the sim never acts for them, only answers what the GM has them do.
+			var pl := w.module("played") as LifePlayed
+			if pl == null:
+				return [409, { "error": "this world has no Director (data 'director')" }]
+			var res := {}
+			if method == "POST":
+				var who := str(body.get("who", ""))
+				match what:
+					"play":
+						res = pl.play(who, str(body.get("note", "")).substr(0, 200))
+					"release":
+						res = { "ok": pl.release(who), "note": "the GM doesn't play '%s'" % who }
+					"deed":
+						res = pl.deed(body)
+					"answer":
+						res = pl.answer_call(str(body.get("id", "")), bool(body.get("yes", false)))
+				if not res.ok:
+					return [400, { "error": res.note }]
+				_save(id, w)
+			var nm := _names(w)
+			var out := { "day": w.day(), "kinds": LifePlayed.KINDS, "sizes": LifePlayed.SIZES.keys(), "played": pl.list().map(func(x):
+				x.at_name = _name_of(nm, x.at)
+				x.side = _name_of(nm, x.faction)
+				x.still = x.still.map(func(t): return _named(nm, t))
+				return x), "calls": pl.calls().map(func(c):
+				c.text = _named(nm, "%s asks %s for help against the %s at %s (about %d strong)" % [c.town, c.who, c.faction, c.lair, c.strong])
+				return c) }
+			if what in ["play", "deed", "answer"]:
+				out.note = _named(nm, str(res.note))
+			if what == "deed":
+				out.answers = res.answers.map(func(t): return _named(nm, t))
+			return [200, out]
+		["POST", "chance"]:
+			# The GM asks for something to happen in a town now: { place, tone? (good, bad, odd) }.
+			var ch := w.module("chances") as LifeChances
+			if ch == null:
+				return [409, { "error": "this world has no chances (data 'chances')" }]
+			var ev := ch.happen(str(body.get("place", "")), null, str(body.get("tone", "")))
+			if ev.is_empty():
+				return [400, { "error": "nothing fits: no such town, or no one in it" }]
+			_save(id, w)
+			return [200, { "day": w.day(), "id": ev.id, "tone": ev.tone, "text": _named(_names(w), str(ev.text)) }]
 		["GET", "magic"]:
 			# Magic in the world (GM): every aura, or the aura at a place and a spell's misfire chance there.
 			var mg := w.module("magic") as LifeMagic
@@ -1018,6 +1068,10 @@ func _create(id: String, body: Dictionary) -> Array:
 		d.pacts = {}
 	if not d.has("canon"):
 		d.canon = {}
+	if not d.has("played"):
+		d.played = {}
+	if not d.has("chances"):
+		d.chances = {}
 	DirAccess.make_dir_recursive_absolute(_dir(id))
 	_drop_snaps(id)   # a world made again in the old one's place: going back would bring the old one back
 	# world.bin is the exact copy the world is rebuilt from (Godot's JSON reader is off in the last digit for about a
@@ -1055,9 +1109,28 @@ func _make(d: Dictionary) -> LifeWorld:
 		d.pacts = {}
 	if d.has("arcs") and not d.has("canon"):
 		d.canon = {}
+	if d.has("arcs") and d.has("director") and not d.has("played"):
+		d.played = {}
+	if d.has("arcs") and not d.has("chances"):
+		d.chances = {}
 	var w := LifeWorld.new(d)
 	w.set_meta("kit", LifeKit.attach(w))
+	# names.order "given_first" ("Clara Hale"); the engine alone writes the family name first ("Hale Clara").
+	if d.get("names", {}).get("order", "") == "given_first" and not w.namer.is_valid():
+		var ww: WeakRef = weakref(w)
+		w.namer = func(ctx: Dictionary) -> String: return _given_first(ww.get_ref(), ctx)
 	return w
+
+
+static func _given_first(w: LifeWorld, ctx: Dictionary) -> String:
+	var n: Dictionary = w.data.names
+	var gender := str(ctx.get("gender", ""))
+	var given: Array = n.get(gender, []) if gender != "" else n.get("male", []) + n.get("female", [])
+	var sur: Array = n.get("surnames", [])
+	if given.is_empty() or sur.is_empty():
+		return ""
+	var family := str(ctx.get("house", ""))
+	return "%s %s" % [given[w.rng.randi() % given.size()], family if family != "" else sur[w.rng.randi() % sur.size()]]
 
 
 func _world(id: String) -> LifeWorld:
@@ -1120,7 +1193,8 @@ func _shelve(id: String, day: int, undone: bool) -> void:
 ## The GM's own settings (locks, the feel sliders, "dooms wait for me") are the GM's, not the world's: a rewind keeps
 ## them as they are now.
 func _gm_settings(w: LifeWorld) -> Dictionary:
-	return { "locks": w.s.get("canon", {}).get("locks", []).duplicate(true), "macros": w.s.get("macros", {}).duplicate(), "hold": LifeDooms.on(w) }
+	return { "locks": w.s.get("canon", {}).get("locks", []).duplicate(true), "macros": w.s.get("macros", {}).duplicate(), "hold": LifeDooms.on(w),
+		"played": w.s.get("played", {}).duplicate(true) }
 
 
 func _keep_gm_settings(w: LifeWorld, kept: Dictionary) -> void:
@@ -1128,6 +1202,14 @@ func _keep_gm_settings(w: LifeWorld, kept: Dictionary) -> void:
 	if cn != null and w.s.canon.get("locks", []) != kept.locks:
 		# Someone locked who doesn't live yet in the older world: that lock can't be kept.
 		w.s.canon.locks = kept.locks.filter(func(l): return w.s.agents.has(l.who) if l.has("who") else true)
+	var pl := w.module("played") as LifePlayed
+	if pl != null:
+		for id: String in w.s.played.keys():
+			if not kept.played.has(id):
+				pl.release(id)
+		for id: String in kept.played:
+			if not pl.is_played(id):
+				pl.play(id, str(kept.played[id].note))   # someone who doesn't live yet in the older world can't be
 	var mc := w.module("macros") as LifeMacros
 	if mc != null and w.s.macros != kept.macros:
 		mc.set_values(kept.macros)
@@ -1257,7 +1339,11 @@ static func _named(names: Dictionary, text: String) -> String:
 		out += str(names[t]) if names.has(t) else (t.replace("_", " ") if "_" in t else t)
 		at = m.get_end()
 	# The engine marks stand-in prose and names "PLACEHOLDER " (text still to be written): never show the marker.
-	return _said((out + text.substr(at)).replace("PLACEHOLDER ", ""))
+	# A side called "the Republic" in a line that says "the %s" already, or at its start.
+	out = (out + text.substr(at)).replace("PLACEHOLDER ", "").replace("the the ", "the ").replace("The the ", "The ")
+	if out.begins_with("the "):
+		out = "T" + out.substr(1)
+	return _said(out)
 
 
 ## The engine writes some news as a note ("Orow Venwen: exterminated (Outlaws)", "Karand passes levy"): said the way
@@ -1269,7 +1355,35 @@ const FEATS := { "exterminated": "%s drives the last of the %s from the land abo
 static var _feat := RegEx.create_from_string("^(.+?): ([a-z ]+) \\((.*)\\)$")
 static var _law := RegEx.create_from_string("^(.+?) (passes|repeals) (?!to |a |the )([a-z ]+)$")
 
+## What lies on a town or a side for a while ("Karand: boom (pending)"), by its phase.
+const PHASES := { "pending": "There are signs of %s in %s", "active": "%s comes to %s", "recovering": "%s is passing in %s", "over": "%s is over in %s" }
+const STATES := { "boom": "good trade", "unrest": "open unrest" }
+## Sides with a plural name ("The Outlaws takes ...").
+const PLURAL := { "takes": "take", "storms": "storm", "marches": "march", "besieges": "besiege", "gains": "gain", "regains": "regain", "sends": "send", "likes": "like", "hates": "hate", "loses": "lose" }
+
+static var _state := RegEx.create_from_string("^(.+): ([a-z_ ]+) \\((pending|active|recovering|over)\\)$")
+static var _many := RegEx.create_from_string("^(The (?!House )[A-Z][\\w' -]*[^s\\W]s) (takes|storms|marches|besieges|gains|regains|sends|likes|hates|loses)\\b")
+static var _lost := RegEx.create_from_string("^(\\d+) ([a-z ]+) of (.+) are left without a master$")
+
 static func _said(text: String) -> String:
+	var st := _state.search(text)
+	if st != null:
+		var who := st.get_string(1)
+		var ph := st.get_string(3)
+		if st.get_string(2).replace("_", " ") == "war weary":
+			var pl := _many.search(who + " takes") != null
+			var be := "are" if pl else "is"
+			return "%s %s" % [who, { "pending": be + " tiring of war", "active": be + " tired of war", "recovering": be + " getting over the war", "over": ("have" if pl else "has") + " got over the war" }[ph]]
+		var line: String = PHASES[ph] % [STATES.get(st.get_string(2), st.get_string(2).replace("_", " ")), who]
+		return line.left(1).to_upper() + line.substr(1)
+	var many := _many.search(text)
+	if many != null:
+		return many.get_string(1) + " " + PLURAL[many.get_string(2)] + text.substr(many.get_end())
+	var lost := _lost.search(text)
+	if lost != null:
+		var c := lost.get_string(2)
+		var one := lost.get_string(1) == "1"
+		return "%s %s of %s %s left without a master" % [lost.get_string(1), c if one or c.ends_with("s") else c + "s", lost.get_string(3), "is" if one else "are"]
 	var f := _feat.search(text)
 	if f != null:
 		var kind := f.get_string(2)

@@ -130,5 +130,17 @@ func _init() -> void:
 	check(places.size() == 7, "the built world has the draft's places")
 	check(sv.handle("POST", "/w/b2/builder/build", {}, {})[0] == 409, "an empty draft cannot build")
 	check(sv.handle("POST", "/w/b1/builder/nothing", {}, {})[0] == 404, "unknown builder requests are refused")
+	# No export at all: a picture, places put on by hand, lore in the GM's own words.
+	check(sv.handle("POST", "/w/b3/builder/image", {}, { "image": Marshalls.raw_to_base64(picture().save_png_to_buffer()), "cell": 8 })[0] == 200, "a picture alone starts a draft")
+	for pl3: Dictionary in [{ "name": "Ashford", "at": [150, 120], "kind": "town" }, { "name": "Brill", "at": [250, 150], "kind": "village" }, { "name": "The Hole", "at": [200, 200], "kind": "lair" }]:
+		check(sv.handle("POST", "/w/b3/builder/place", {}, pl3)[0] == 200, "%s by hand" % pl3.name)
+	check(sv.handle("POST", "/w/b3/builder/settings", {}, { "events": "frontier", "start": [650, 4, 3] })[0] == 200, "settings: everyday events and a start date")
+	r = sv.handle("POST", "/w/b3/builder/build", {}, { "seed": 4 })
+	check(r[0] == 200, "it builds without an export: %s" % [r[1].get("error", "")])
+	if r[0] == 200:
+		var w3: LifeWorld = sv.worlds["b3"]
+		check(w3.date_string().begins_with("650-04"), "it starts on the GM's day: %s" % w3.date_string())
+		sv.handle("POST", "/w/b3/advance", {}, { "days": 200 })
+		check(w3.s.events.any(func(e): return e.kind == "chance"), "and small things happen in it")
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)

@@ -72,7 +72,7 @@
 <section id="build-box" hidden>
   <h2>5. Build the living world</h2>
   <p class="small muted">Makes this world's living world from the draft and follows the world clock from today. It replaces a living world already linked. Markets start from the biome plus what each town is known for.</p>
-  <div class="row"><label class="small">Rival factions <select id="conflict"><option value="quiet">stay quiet (default)</option><option value="tense">may come to blows</option><option value="war">start at war</option></select></label>
+  <div class="row"><label class="small">Rival factions <select id="conflict"><option value="quiet">stay quiet (default)</option><option value="tense">may come to blows</option><option value="war">start at war</option></select></label> <label class="small">Everyday events <select id="events"><option value="everyday">any setting (default)</option><option value="frontier">frontier too (guns, rails, saloons)</option><option value="none">none</option></select></label>
     <span class="small muted">Rivals come from your lore's Rivals facts. Quiet: no war starts by itself (you can still start one in the Director).</span></div>
   <div class="row"><label class="small">Seed <input id="seed" type="number" value="1" style="width:6em"></label><button id="build">Build the living world</button><span id="build-state" class="small"></span></div>
 </section>
@@ -113,6 +113,7 @@ async function start() {
   el('set-scale').onclick = () => act(async () => { await call('POST', 'builder/scale', { a: el('sa').value, b: el('sb').value, km: Number(el('skm').value) }); await call('POST', 'builder/roads', {}); await refresh(); });
   el('set-kpd').onclick = () => act(async () => { await call('POST', 'builder/settings', { km_per_day: Number(el('kpd').value) }); await call('POST', 'builder/roads', {}); await refresh(); });
   el('propose').onclick = () => act(async () => { await call('POST', 'builder/roads', {}); await refresh(); });
+  el('events').onchange = () => act(() => call('POST', 'builder/settings', { events: el('events').value }));
   el('conflict').onchange = () => act(() => call('POST', 'builder/settings', { conflict: el('conflict').value }));
   el('build').onclick = () => act(async () => {
     el('build-state').textContent = 'Building…';
@@ -169,6 +170,7 @@ async function refresh() {
   el('sa').innerHTML = opts; el('sb').innerHTML = opts;
   if (a) el('sa').value = a; if (b) el('sb').value = b; else if (draft.places[1]) el('sb').value = draft.places[1].id;
   el('kpd').value = draft.settings.km_per_day;
+  el('events').value = draft.settings.events || 'everyday';
   el('conflict').value = draft.settings.conflict || 'quiet';
   el('scale-state').textContent = `One map pixel is ${Number(draft.settings.km_per_px).toFixed(3)} km.`;
   const kinds = ['town', 'village', 'city', 'fort', 'dungeon', 'ruin', 'camp', 'site', 'wild'];

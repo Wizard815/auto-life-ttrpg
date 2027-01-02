@@ -259,6 +259,9 @@ export function makeArchitect(h) {
     // The GM's locks: the world won't kill these people, so the Architect isn't asked to try.
     let locked = new Set();
     try { locked = new Set(((await sidecar(d, 'GET', `/w/${row.life_id}/locks`)).locks ?? []).filter((l) => l.who && (l.against ?? ['death']).includes('death') && l.mode !== 'fate_bound').map((l) => l.who)); } catch { /* no world rules */ }
+    // The people the GM plays: the sidecar refuses any move of the Architect's on them; what they do is the GM's story.
+    let played = [];
+    try { played = (await sidecar(d, 'GET', `/w/${row.life_id}/played`)).played ?? []; } catch { /* an older sidecar */ }
     // Dooms that wait for the GM's word (LifeDooms): the Architect must not bring them about another way.
     let dooms = [];
     try { dooms = (await sidecar(d, 'GET', `/w/${row.life_id}/dooms`)).waiting ?? []; } catch { /* an older sidecar */ }
@@ -287,6 +290,7 @@ export function makeArchitect(h) {
       waiting.length >= MAX_WAITING ? `${waiting.length} cards already wait for the Game Master: make only small moves now.` : '',
       dooms.length ? `Waiting for the Game Master's word (never make a move that brings these about or stops them): ${dooms.map((x) => `${x.text} [${x.id}]`).join('; ')}` : '',
       locked.size ? `Locked by the Game Master (they can't die; never make a move to kill them): ${[...locked].join(', ')}` : '',
+      played.length ? `Played by the Game Master (never move them, speak for them, or act against them; have the world answer what they do): ${played.map((p) => `${p.id} (${p.name}${p.note ? `: ${p.note}` : ''})`).join('; ')}` : '',
       waiting.length ? `Already waiting for the Game Master (don't repeat): ${waiting.join(' | ')}` : '',
       denied.length ? `The Game Master said no to these, and why (don't make moves like them): ${denied.join(' | ')}` : '',
       brief.moods === false ? 'This world has no moods: never use the mood act.' : '',

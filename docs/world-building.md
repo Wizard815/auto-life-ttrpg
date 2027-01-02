@@ -611,3 +611,17 @@ More:
 
 Each step is optional data with its own tests and a fingerprint check (`tests/fingerprint.gd`). A world without the new
 sections runs bit for bit the same.
+
+## Small things that happen (`chances`)
+
+Besides the engine's happenings (fires, fairs, floods), the kit mixes small events from a scene, a cause and a twist
+(`addons/auto_life_world_kit/data/chances.json`): about 900,000 combinations before any name or town is filled in,
+roughly as many good as bad, and some only odd. About 10 per town per year; the same one never comes twice in 180 days.
+They move moods and opinions a little. They never kill, and never name someone the GM plays.
+
+In the builder, **Everyday events** picks the packs: `everyday` fits most settings, `frontier` adds railways, claims and
+cattle, `none` turns them off. In a world file: `"chances": { "packs": ["everyday"] }`. Two feel sliders
+change them while the world runs: **events** (how many, 0 to 3) and **luck** (how many of them are good).
+
+The builder also works without an export: a map picture, places put on by hand and lore written in the builder are
+enough. `start` (`[year, month, day]`) sets the first day.

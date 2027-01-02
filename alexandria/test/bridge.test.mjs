@@ -188,7 +188,7 @@ test('a sidecar that is down is a clear 502, not a crash', async () => {
 
 test('the MCP tools call the mod routes', () => {
   const names = mod.mcpTools.map((t) => t.name);
-  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_realms', 'auto_life_standing', 'auto_life_since', 'auto_life_clocks', 'auto_life_prep', 'auto_life_meanwhile', 'auto_life_rumours', 'auto_life_rewind', 'auto_life_fronts', 'auto_life_pacts', 'auto_life_dooms', 'auto_life_lock', 'auto_life_magic', 'auto_life_hooks', 'auto_life_town_history', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
+  assert.deepEqual(names, ['auto_life_news', 'auto_life_digest', 'auto_life_jobs', 'auto_life_builder', 'auto_life_here', 'auto_life_dungeons', 'auto_life_weather', 'auto_life_record', 'auto_life_director', 'auto_life_mind', 'auto_life_sway', 'auto_life_architect', 'auto_life_news_review', 'auto_life_realms', 'auto_life_standing', 'auto_life_since', 'auto_life_clocks', 'auto_life_prep', 'auto_life_meanwhile', 'auto_life_rumours', 'auto_life_rewind', 'auto_life_fronts', 'auto_life_pacts', 'auto_life_dooms', 'auto_life_lock', 'auto_life_played', 'auto_life_magic', 'auto_life_hooks', 'auto_life_town_history', 'auto_life_feel', 'auto_life_causes', 'auto_life_plots', 'auto_life_status', 'auto_life_arcs', 'auto_life_push']);
   const b = mod.mcpTools.find((t) => t.name === 'auto_life_builder');
   assert.ok(b.write && b.gmOnly);
   assert.deepEqual(b.call({ op: 'view' }), { method: 'GET', path: '/codemods/auto-life/builder' });
@@ -804,6 +804,29 @@ test('locks: the GM locks a person and a town by name, and lifts one', async () 
   const u = await r.call('POST', '/unlock', { world: 'wlk', body: { who: 'Reeve' } });
   assert.equal(u.statusCode, 200, JSON.stringify(u.body));
   assert.deepEqual((await r.call('GET', '/locks', { world: 'wlk' })).body.locks.filter((l) => l.gm).map((l) => l.name), ['Millbrook']);
+});
+
+test('people the GM plays: taken by name, their deeds answered, handed back; players are kept out', async () => {
+  const d = deps();
+  const r = mod.worldRoutes(d);
+  ruleOnFor(d, 'wpl');
+  assert.equal((await r.call('POST', '/link', { world: 'wpl', body: { world: 'vale', seed: 3 } })).statusCode, 200);
+  for (const [m, p] of [['GET', '/played'], ['POST', '/play'], ['POST', '/deed'], ['POST', '/answer'], ['POST', '/chance']]) assert.equal((await r.call(m, p, { world: 'wpl', role: 'player', body: { who: 'Reeve' } })).statusCode, 403, `${p} is the GM's`);
+  const a = await r.call('POST', '/play', { world: 'wpl', body: { who: 'Reeve', note: 'the villain' } });
+  assert.equal(a.statusCode, 200, JSON.stringify(a.body));
+  assert.equal(a.body.played.length, 1);
+  const dd = await r.call('POST', '/deed', { world: 'wpl', body: { who: 'Reeve', what: 'The Reeve burns the granary', kind: 'harm', size: 'huge', place: 'Millbrook' } });
+  assert.equal(dd.statusCode, 200, JSON.stringify(dd.body));
+  assert.ok(dd.body.answers.length, 'the world answers');
+  assert.equal((await r.call('POST', '/play', { world: 'wpl', body: { who: 'Nobody Atall' } })).statusCode, 400);
+  assert.notEqual((await r.call('POST', '/answer', { world: 'wpl', body: { id: 'x|y', yes: true } })).statusCode, 200, 'no such call');
+  const c = await r.call('POST', '/chance', { world: 'wpl', body: { place: 'Millbrook', tone: 'good' } });
+  assert.equal(c.statusCode, 200, JSON.stringify(c.body));
+  assert.ok(c.body.tone === 'good' && c.body.text.length > 20, c.body.text);
+  assert.equal((await r.call('POST', '/release', { world: 'wpl', body: { who: 'Reeve' } })).body.played.length, 0);
+  const t = mod.mcpTools.find((x) => x.name === 'auto_life_played');
+  assert.match(t.call({ op: 'answer', id: 'a|b', yes: false }).path, /answer$/);
+  assert.match(t.call({ op: 'chance', place: 'Millbrook' }).path, /chance$/);
 });
 
 test('dooms: with hold on, a plot waits at the brink until the GM lets it go', async () => {
