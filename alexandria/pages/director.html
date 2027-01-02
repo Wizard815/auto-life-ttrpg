@@ -95,7 +95,7 @@ const FIELDS = {
   unrest: [['place', 'town', ''], ['value', 'number', 'how much 0..1']], thought: [['of', 'person', ''], ['about', 'person', 'thinks of'], ['value', 'number', '-100 hates .. 100 loves']],
   memory: [['agent', 'person', ''], ['text', 'text', 'now remembers']], mood: [['agent', 'person', ''], ['value', 'number', '-1..1']],
   money: [['agent', 'person?', 'person'], ['place', 'town?', 'or town'], ['coins', 'number', 'coins (- takes)']], trait: [['agent', 'person', ''], ['trait', 'trait', ''], ['value', 'number', '0..1']],
-  role: [['agent', 'person', ''], ['role', 'text', 'new role']], add_person: [['name', 'text', 'name'], ['role', 'text', 'role'], ['faction', 'side?', 'side'], ['home', 'place', 'home']],
+  role: [['agent', 'person', ''], ['role', 'text', 'new role']], lair: [['place', 'place', 'place (no town)'], ['faction', 'side', 'monsters or bandits'], ['members', 'number', 'how many']], add_person: [['name', 'text', 'name'], ['role', 'text', 'role'], ['faction', 'side?', 'side'], ['home', 'place', 'home']],
 };
 const picker = (kind, id) => {
   const opt = (list, none) => `<select id="${id}">${none ? '<option value="">(none)</option>' : ''}${list.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}${x.at_name ? ` (${esc(x.at_name)})` : ''}</option>`).join('')}</select>`;

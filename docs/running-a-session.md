@@ -19,7 +19,29 @@ read it, steer it a little, and tell it what the party did.
 4. **Lock who the story needs.** Locks → a name → Lock. The world and the Architect can't kill a locked person or
    ruin a locked town until you lift it ("only the players can" leaves it to the table). Minerva: "make sure X can't
    die before the finale".
-5. **Roll the rumour table** for the town the party is in (d6 or d8): true, told wrong, or just talk.
+5. **Take the people you want to play** ("People you play": a name, then "I play this one"; or tell Minerva "I'll run
+   the baron myself"). See below.
+6. **Roll the rumour table** for the town the party is in (d6 or d8): true, told wrong, or just talk.
+
+## The people you play
+
+You tell the story and play the main people. The simulation moves everyone else, so you don't have to. For someone you
+play, the world never decides anything: they don't travel, take jobs, marry, change sides, start or end a war, or die
+off-screen. Everyone around them goes on living and answers what they do.
+
+- **Say what they did** ("They did something"): in your own words, what kind of thing it was, how big, to whom. The
+  town stirs or calms, the people who saw it think better or worse of them, sides take note. Someone with a grudge may
+  set out after them. When they arrive you get the scene to play out; the simulation never settles it for you.
+- **"No one knows who"** keeps it secret: the town still stirs, and nobody is blamed until you or the party bring it out.
+- **Move them** with the Director (move, goal, marry, join, war, peace), or Minerva: "the baron rides to Sevey".
+- **They wait for your answer**: when a town calls on a lord you play for help against raiders, you choose "Send men" or
+  "Refuse". Until then the town waits.
+- **Hand back** gives them to the world again, as they are now.
+
+A plain lock is different: the world still moves a locked person, it only can't kill them.
+
+To open a dungeon or put raiders in the hills, use the Director's **lair** (a place that is no town, a monster or bandit
+side, how many). To liven up a town, use **Make something happen** above the news: good, bad or odd.
 
 ## At the table
 
@@ -36,6 +58,8 @@ read it, steer it a little, and tell it what the party did.
 1. **Tell the world what the party did**: "What the party did" under Standing, one row per deed (who, good or bad,
    how big, where, which folk saw it, tick "a crime" if it broke their law). Or tell Minerva: "last session the party
    robbed Talica's tax cart in Sevania and saved a Karand merchant" and approve the card.
+   **Suggest from the last recap** fills the rows from the last recap you approved in the Session log. Nothing is
+   recorded until you check the rows and press Record; empty the "who" box to leave one out. It uses your GM model.
 2. **Let days pass** on the world clock as the story says. The living world lives them; the Architect looks every
    few days in Half mode (small nudges at once, big moves wait for you).
 3. **Didn't like one thing?** Undo it in the Director log (or the Architect's "What it did"), and write why: "the

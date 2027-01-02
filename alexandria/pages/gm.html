@@ -34,6 +34,9 @@
 <section id="stand-box" hidden><h2>The party's standing</h2><p class="small muted">How each side feels about the party. After a session, record what the party did: the sim moves standing (and their enemies' too) and remembers why.</p><div id="stand"></div></section>
 <section id="lock-box" hidden><h2>Locks</h2><p class="small muted">Keep a person or a town safe from the living world until you lift it: a locked person can't die by the world's hand (or the Architect's), a locked town can't be ruined. It can still change hands.</p><div id="locks"></div>
 <div class="row small"><input id="lock-who" placeholder="a person or a town" list="lock-names" style="width:14em"><datalist id="lock-names"></datalist><select id="lock-mode"><option value="law">no one, players too</option><option value="players_only">only the players can</option></select><input id="lock-why" placeholder="why (for you)" style="width:12em"><button id="lock-go">Lock</button></div></section>
+<section id="play-box" hidden><h2>People you play</h2><p class="small muted">The living world never acts for these people: you move them, and everyone else answers what they do. Hand one back and the world lives them again.</p><div id="calls"></div><div id="played"></div>
+<div class="row small"><input id="play-who" placeholder="a person" list="lock-names" style="width:14em"><input id="play-note" placeholder="note (for you)" style="width:12em"><button id="play-go">I play this one</button></div>
+<div id="deed-form" hidden><h3 class="small">They did something</h3><div class="row small"><select id="deed-who"></select><input id="deed-what" placeholder="what they did, as the news would tell it" style="width:22em"><select id="deed-kind"><option value="harm">harm</option><option value="help">help</option><option value="threat">threat</option><option value="rally">call to arms</option><option value="betray">betrayal</option><option value="speech">speech</option></select><select id="deed-size"><option value="minor">small</option><option value="major" selected>big</option><option value="huge">huge</option></select><input id="deed-target" placeholder="to whom (person, town or side)" style="width:14em"><input id="deed-place" placeholder="where (default: where they are)" style="width:12em"><label><input type="checkbox" id="deed-secret"> no one knows who</label><button id="deed-go">The world answers</button></div><div id="deed-out" class="small"></div></div></section>
 <section id="clock-box" hidden><h2>Clocks</h2><p class="small muted">The world's threats as clocks, named for what happens when they fill. The ones marked secret are hidden from the players.</p><div id="clocks"></div></section>
 <section id="hook-box" hidden><h2>Ready hooks</h2><p class="small muted">From what the world holds now: relics sides want, lost and plundered items, people with a claim on a seat.</p><div id="hooks"></div></section>
 <section id="feat-box" hidden><h2>What the world runs</h2><div id="features"></div></section>
@@ -44,7 +47,7 @@
 <section id="wx-box" hidden><h2>Weather today</h2><div id="wx"></div></section>
 <section id="jobs-box" hidden><h2>Job board where the party is</h2><div id="jobs"></div></section>
 <section id="review-box" hidden><h2>News waiting for you</h2><p class="small muted">Players hear these only after you show them. Hide what should stay secret for now.</p><div id="review"></div></section>
-<section id="news-box" hidden><h2>Latest news (everything)</h2><div id="news"></div></section>
+<section id="news-box" hidden><h2>Latest news (everything)</h2><div class="row small"><input id="chance-place" placeholder="a town" list="lock-names" style="width:12em"><select id="chance-tone"><option value="">anything</option><option value="good">something good</option><option value="bad">something bad</option><option value="odd">something odd</option></select><button id="chance-go">Make something happen</button> <span id="chance-out"></span></div><div id="news"></div></section>
 <script>
 const MOD = 'auto-life';
 let seq = 0, plugins = {};
@@ -81,7 +84,7 @@ async function load() {
       <label class="small">Seed <input id="seed" type="number" value="1" style="width:6em"></label><button id="go">Start the living world</button></div>
       <p class="small muted">It starts at today's world date and lives every day the clock passes from now on.</p>`;
     el('go').onclick = () => act(() => call('POST', 'link', { world: el('w').value, seed: Number(el('seed').value) || 1 }));
-    ['arch-box', 'feel-box', 'realm-box', 'feat-box', 'arcs-box', 'towns-box', 'jobs-box', 'review-box', 'news-box'].forEach((x) => show(x, false));
+    ['arch-box', 'feel-box', 'realm-box', 'feat-box', 'arcs-box', 'towns-box', 'jobs-box', 'review-box', 'news-box', 'play-box'].forEach((x) => show(x, false));
     return fit();
   }
   const behind = Math.floor((st.clockMinutes - st.syncedMinutes) / 1440);
@@ -95,7 +98,7 @@ async function load() {
   el('unlink').onclick = () => act(() => call('POST', 'unlink', {}));
   show('feat-box', true);
   el('features').innerHTML = `<ul>${(st.report || []).map((f) => `<li><span class="tag">${esc(f.state)}</span> <strong>${esc(f.label || f.feature)}</strong>${f.state === 'off' && f.missing?.length ? ` <span class="small muted">needs ${esc(f.missing.join(', '))}</span>` : ''}${f.state === 'partly on' && f.without?.length ? ` <span class="small muted">works without ${esc(f.without.join(', '))}</span>` : ''}</li>`).join('')}</ul>`;
-  await Promise.all([since(), fronts(), rumours(), prep(), feel(), realms(), clocks(), locks(), standing(), hooks(), architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), review(), news()]);
+  await Promise.all([since(), fronts(), rumours(), prep(), feel(), realms(), clocks(), locks(), played(), standing(), hooks(), architect(), arcs(), towns(), here(), dungeons(), weather(), jobs(), review(), news()]);
   fit();
 }
 
@@ -209,6 +212,24 @@ async function fronts() {
   el('fronts').querySelectorAll('[data-front]').forEach((b) => { b.onclick = async () => { await call('POST', 'front', { id: b.dataset.front }).catch(err); fronts(); clocks(); }; });
   fit();
 }
+async function played() {
+  const v = await call('GET', 'played').catch(() => null);
+  if (!v) return show('play-box', false);
+  show('play-box', true);
+  el('played').innerHTML = v.played.length ? `<ul class="small">${v.played.map((p) => `<li><strong>${esc(p.name)}</strong> ${esc(p.role)}${p.side ? ` of ${esc(p.side)}` : ''} · ${p.travelling ? 'on the road' : `at ${esc(p.at_name)}`}${p.hurt ? ' · hurt' : ''}${p.note ? ` · <span class="muted">${esc(p.note)}</span>` : ''} <button data-release="${esc(p.id)}">Hand back</button>${p.still.length ? `<div class="muted">${p.still.map(esc).join('; ')}</div>` : ''}</li>`).join('')}</ul>` : '<p class="small muted">No one yet.</p>';
+  el('played').querySelectorAll('[data-release]').forEach((b) => { b.onclick = () => act(() => call('POST', 'release', { who: b.dataset.release })); });
+  el('calls').innerHTML = (v.calls || []).length ? `<h3 class="small">They wait for your answer</h3><ul class="small">${v.calls.map((c) => `<li>${esc(c.text)} <button data-call="${esc(c.id)}" data-yes="1">Send men</button> <button data-call="${esc(c.id)}">Refuse</button></li>`).join('')}</ul>` : '';
+  el('calls').querySelectorAll('[data-call]').forEach((b) => { b.onclick = () => act(async () => { const o = await call('POST', 'answer', { id: b.dataset.call, yes: b.dataset.yes === '1' }); el('deed-out').textContent = o.note; }); });
+  el('deed-form').hidden = !v.played.length;
+  const was = el('deed-who').value;
+  el('deed-who').innerHTML = v.played.map((p) => `<option value="${esc(p.id)}"${p.id === was ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
+  el('play-go').onclick = () => { const who = el('play-who').value.trim(); if (!who) return; act(async () => { await call('POST', 'play', { who, note: el('play-note').value }); el('play-who').value = ''; el('play-note').value = ''; }); };
+  el('deed-go').onclick = () => { const what = el('deed-what').value.trim(); if (!what) return; act(async () => {
+    const out = await call('POST', 'deed', { who: el('deed-who').value, what, kind: el('deed-kind').value, size: el('deed-size').value, target: el('deed-target').value, place: el('deed-place').value, secret: el('deed-secret').checked });
+    el('deed-out').innerHTML = `<ul>${out.answers.map((a) => `<li>${esc(a)}</li>`).join('') || '<li class="muted">No one took much notice.</li>'}</ul>`;
+    el('deed-what').value = ''; }); };
+  fit();
+}
 async function locks() {
   const v = await call('GET', 'locks').catch(() => null);
   if (!v) return show('lock-box', false);
@@ -239,10 +260,33 @@ async function standing() {
   const rival = v.rival?.name ? `<p class="small">Rival: <strong>${esc(v.rival.name)}</strong> <span class="muted">at ${esc(v.rival.at_name)}${v.rival.jobs.length ? ` · ${esc(v.rival.jobs[0].text)}` : ''}</span></p>` : '';
   const fans = (v.followers || []).length ? `<p class="small">Might join if asked: ${v.followers.map((f) => `${esc(f.name)} <span class="muted">(${esc(f.role)}, ${esc(f.at_name)})</span>`).join(', ')}</p>` : '';
   el('stand').innerHTML = `${rival}${fans}${folk}${v.renown ? `<p class="small">Renown: <strong>${esc(v.renown.label)}</strong> <span class="muted">${v.renown.points}${v.renown.next > 0 ? ` of ${v.renown.next} for the next tier` : ''}</span></p>` : ''}${v.sides.length ? `<table class="small"><tr><th>Side</th><th>Standing</th><th>Last reason</th></tr>${v.sides.map((x) => `<tr><td>${esc(x.side_name)}</td><td><strong>${esc(x.band)}</strong> <span class="muted">${x.points > 0 ? '+' : ''}${x.points}</span>${x.wanted > 0 ? ` <span class="tag warn">wanted: ${esc(x.label)}</span>${x.hunter_name ? ` <span class="small">hunted by ${esc(x.hunter_name)}</span>` : ''}` : x.heat > 0 ? ` <span class="muted">heat ${x.heat}/9</span>` : ''}</td><td class="muted">${esc(x.log.length ? x.log[x.log.length - 1].why : '')}</td></tr>`).join('')}</table>` : '<p class="small muted">No side has an opinion of the party yet.</p>'}
-    <details><summary class="small">What the party did (after a session)</summary><div id="deeds">${row()}${row()}${row()}</div><div class="row"><button id="deed-more">Another</button> <button id="deed-save">Record</button> <span id="deed-out" class="small muted"></span></div></details>`;
+    <details><summary class="small">What the party did (after a session)</summary><div id="deeds">${row()}${row()}${row()}</div><div class="row"><button id="deed-read">Suggest from the last recap</button> <button id="deed-more">Another</button> <button id="deed-save">Record</button> <span id="deed-out" class="small muted"></span></div></details>`;
   el('deed-more').onclick = () => { el('deeds').insertAdjacentHTML('beforeend', row()); fit(); };
+  // The model only fills the rows in; the GM edits them (an emptied "who" is left out) and presses Record.
+  el('deed-read').onclick = async () => {
+    const say = (t) => { el('deed-out').textContent = t; fit(); };
+    el('deed-read').disabled = true; say('Reading the recap…');
+    const got = await call('POST', 'standing/suggest', {}).catch((e) => { say(e.message || 'That did not work.'); return null; });
+    el('deed-read').disabled = false;
+    if (!got) return;
+    // Rows the GM already started stay.
+    el('deeds').querySelectorAll('.deed').forEach((r) => { if (!r.querySelector('.d-target').value.trim() && !r.querySelector('.d-why').value.trim()) r.remove(); });
+    for (const x of got.deeds) {
+      el('deeds').insertAdjacentHTML('beforeend', row());
+      const r = el('deeds').lastElementChild;
+      const put = (c, name, id) => { const i = r.querySelector(c); i.value = name; i.dataset.name = name; i.dataset.id = id; };
+      put('.d-target', x.target_name, x.target); put('.d-where', x.where_name, x.where);
+      r.querySelector('.d-good').value = x.good ? '1' : '0'; r.querySelector('.d-size').value = x.size;
+      r.querySelector('.d-why').value = x.why; r.querySelector('.d-folk').value = x.folk; r.querySelector('.d-crime').checked = x.crime;
+    }
+    if (!el('deeds').children.length) el('deeds').insertAdjacentHTML('beforeend', row());
+    const from = got.recap.title ? ` from "${got.recap.title}"` : '';
+    say(`${got.deeds.length ? `${got.deeds.length} suggested${from}. Nothing is recorded yet: check them, then Record.` : `Nothing new to record${from}.`}${got.unknown.length ? ` Not in the living world: ${got.unknown.join(', ')}.` : ''}`);
+  };
+  // A suggested name keeps its id (two people can share a name), until the GM types another.
+  const pick = (i) => { const v = i.value.trim(); return v && v === i.dataset.name ? i.dataset.id : v; };
   el('deed-save').onclick = async () => {
-    const deeds = [...el('deeds').querySelectorAll('.deed')].map((r) => ({ target: r.querySelector('.d-target').value.trim(), good: r.querySelector('.d-good').value === '1', size: r.querySelector('.d-size').value, why: r.querySelector('.d-why').value.trim(), crime: r.querySelector('.d-crime').checked, where: r.querySelector('.d-where').value.trim(), folk: r.querySelector('.d-folk').value || undefined })).filter((x) => x.target);
+    const deeds = [...el('deeds').querySelectorAll('.deed')].map((r) => ({ target: pick(r.querySelector('.d-target')), good: r.querySelector('.d-good').value === '1', size: r.querySelector('.d-size').value, why: r.querySelector('.d-why').value.trim(), crime: r.querySelector('.d-crime').checked, where: pick(r.querySelector('.d-where')), folk: r.querySelector('.d-folk').value || undefined })).filter((x) => x.target);
     if (!deeds.length) return;
     const out = await call('POST', 'standing/deeds', { deeds }).catch(err);
     if (out) { el('deed-out').textContent = 'Recorded.'; standing(); }
@@ -387,6 +431,7 @@ async function news() {
   // A big world makes hundreds of small things a month (a roof falls in, a birth): by default only what matters.
   const n = (await call('GET', `news?limit=15${allNews ? '' : '&min=0.35&budget=8'}`).catch(() => ({ events: [] }))).events || [];
   el('news').innerHTML = `<label class="small"><input id="all-news" type="checkbox"${allNews ? ' checked' : ''}> show the small things too</label>` + (n.length ? `<ul>${n.map((e) => `<li><span class="small muted">day ${e.day}</span> ${esc(e.text)}${typeof e.because === 'string' && e.because ? ` <span class="small muted">because ${esc(e.because)}</span>` : ''}</li>`).join('')}</ul>` : '<p class="small muted">Nothing yet.</p>');
+  el('chance-go').onclick = () => { const place = el('chance-place').value.trim(); if (!place) return; act(async () => { el('chance-out').textContent = (await call('POST', 'chance', { place, tone: el('chance-tone').value })).text; }); };
   el('all-news').onchange = () => { allNews = el('all-news').checked; news().then(fit); };
 }
 fit();

@@ -91,6 +91,25 @@
 			"uses": [
 				"magic"
 			]
+		},
+		"played": {
+			"label": "People the GM plays",
+			"script": "life_played.gd",
+			"requires": [
+				"director"
+			],
+			"uses": [
+				"canon"
+			]
+		},
+		"chances": {
+			"label": "Chance: good, bad and strange things, mixed from parts",
+			"script": "life_chances.gd",
+			"requires": [],
+			"uses": [
+				"macros",
+				"played"
+			]
 		}
 	}
 }
